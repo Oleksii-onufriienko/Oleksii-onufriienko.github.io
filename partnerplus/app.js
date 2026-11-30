@@ -104,7 +104,11 @@
           if (r.pushed || r.pulled) await persistNow();
           if (r.changed) hooks.change(r);
           if (Date.now() - lastMeldung > 10 * 60000) { lastMeldung = Date.now(); Cloud.rpc('sync_gemeldet').catch(() => {}); }
-          if (Date.now() - lastHinweise > 10 * 60000) { lastHinweise = Date.now(); Cloud.hinweise().then(h => hooks.hinweise(h)).catch(() => {}); }
+          if (Date.now() - lastHinweise > 10 * 60000) {
+            lastHinweise = Date.now();
+            Cloud.hinweise().then(h => hooks.hinweise(h)).catch(() => {});
+            Cloud.me().then(p => hooks.me(p)).catch(() => {}); // Stufe, Admin, Bereiche können sich geändert haben
+          }
         } catch (e) {
           sync.status = e.offline ? 'offline' : e.auth ? 'auth' : 'error'; sync.msg = e.message || String(e);
         }
@@ -152,7 +156,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.8.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.9.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -195,6 +199,11 @@
       partnerAendern: o => Cloud.rpc('partner_aendern', { p_id: o.id, p_vorname: o.vorname, p_nachname: o.nachname, p_email: o.email, p_telefon: o.telefon || '' }),
       partnerStufe: (id, stufe) => Cloud.rpc('partner_stufe', { p_id: id, p_stufe: stufe }),
       einladung: (id, art) => Cloud.rpc('einladung_erstellen', { p_id: id, p_art: art || 'einladung' }),
+      partnerVerschieben: (id, betreuer) => Cloud.rpc('partner_verschieben', { p_id: id, p_neuer_betreuer: betreuer }),
+      partnerBereiche: (id, aus, ast) => Cloud.rpc('partner_bereiche', { p_id: id, p_aus: aus, p_ganzer_ast: !!ast }),
+      partnerAdmin: (id, wert) => Cloud.rpc('partner_admin', { p_id: id, p_wert: !!wert }),
+      partnerDeaktivieren: id => Cloud.rpc('partner_deaktivieren', { p_id: id }),
+      protokoll: (id, limit) => Cloud.protokoll(id, limit),
       betreuerDarf: async v => { await Cloud.rpc('mein_betreuer_darf_bearbeiten', { p_wert: !!v }); return Cloud.me(); },
       betreuerName: async id => { const r = await Cloud.get('partners?select=vorname,nachname&id=eq.' + encodeURIComponent(id)); return r && r[0] ? `${r[0].vorname} ${r[0].nachname}`.trim() : ''; },
       hinweise: () => Cloud.hinweise(),
@@ -277,7 +286,7 @@
   }
   const call = (m, ...a) => api.call(m, ...a).catch(e => { toast(errText(e)); throw e; });
   // Rückmeldungen aus der Synchronisation an die Oberfläche
-  const hooks = { change: () => {}, status: () => {}, hinweise: () => {} };
+  const hooks = { change: () => {}, status: () => {}, hinweise: () => {}, me: () => {} };
   // Fehlercodes vom Server → Text
   const ERR = {
     offline: ['Keine Verbindung zum Internet', 'Нет соединения с интернетом'],
@@ -301,6 +310,11 @@
     link_ungueltig: ['Der Link ist ungültig oder abgelaufen. Bitte deinen Betreuer um einen neuen.', 'Ссылка недействительна или устарела. Попроси у своего Betreuer новую.'],
     password_short: ['Das Passwort braucht mindestens 10 Zeichen', 'Пароль должен быть не короче 10 знаков'],
     weak_password: ['Das Passwort ist zu schwach (mindestens 10 Zeichen)', 'Слишком слабый пароль (не короче 10 знаков)'],
+    kreis: ['Ein Partner kann nicht in sein eigenes Team verschoben werden', 'Нельзя перенести партнёра внутрь его собственной команды'],
+    eigentuemer_bleibt_admin: ['Der Eigentümer bleibt immer Hauptadministrator', 'Владелец всегда остаётся главным администратором'],
+    letzter_admin: ['Es muss mindestens einen Hauptadministrator geben', 'Должен остаться хотя бы один главный администратор'],
+    bereich_unbekannt: ['Unbekannter Bereich', 'Неизвестный раздел'],
+    schon_dort: ['Ist schon in diesem Team', 'Уже в этой команде'],
   };
   function errText(e) {
     if (!e) return '';
@@ -328,7 +342,11 @@
     { id: 'daten', de: 'Daten & Backup', ru: 'Данные и бэкап' },
   ];
   let cloud = null; // { partner, email, sync } wenn angemeldet
-  const canPartners = () => !!(cloud && cloud.partner && (cloud.partner.is_admin || cloud.partner.stufe !== 'VM'));
+  // Vom Betreuer ausgeschaltete Bereiche (nur Oberfläche; „daten“ wird zu „Konto“, damit Abmelden immer geht)
+  const bereicheAus = () => (cloud && cloud.partner && Array.isArray(cloud.partner.bereiche_aus) ? cloud.partner.bereiche_aus : []);
+  const viewAn = id => !bereicheAus().includes(id) || id === 'daten';
+  const datenAus = () => bereicheAus().includes('daten');
+  const canPartners = () => !!(cloud && cloud.partner && (cloud.partner.is_admin || cloud.partner.stufe !== 'VM') && viewAn('partner'));
   const state = {
     view: 'kontakte', contacts: [],
     f: { chips: new Set(), colors: new Set(), ref: '', q: '', sort: null, dir: 1, example: true },
@@ -336,14 +354,17 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.8', 'Прототип 0.8');
+    $('#brandSub').textContent = t('Prototyp 0.9', 'Прототип 0.9');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
   }
   function renderNav(counts) {
-    $('#nav').innerHTML = VIEWS.filter(v => !v.cloud || canPartners()).map(v => v.sep ? '<div class="sep"></div>' :
+    const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id)))
+      .map(v => (v.id === 'daten' && datenAus() ? { id: 'daten', de: 'Konto', ru: 'Аккаунт' } : v))
+      .filter((v, i, a) => !v.sep || (i > 0 && i < a.length - 1 && !a[i - 1].sep));
+    $('#nav').innerHTML = vs.map(v => v.sep ? '<div class="sep"></div>' :
       `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${tipA(v.de, v.ru)}>${esc(t(v.de, v.ru))}${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
   }
   $('#nav').addEventListener('click', e => { const a = e.target.closest('a[data-view]'); if (a) go(a.dataset.view); });
@@ -373,7 +394,7 @@
   async function render() {
     state.contacts = await call('listContacts');
     refreshNav();
-    if (state.view === 'partner' && !canPartners()) state.view = 'kontakte';
+    if ((state.view === 'partner' && !canPartners()) || !viewAn(state.view)) state.view = (VIEWS.find(v => v.id && !v.cloud && viewAn(v.id)) || { id: 'daten' }).id;
     const fn = { kontakte: viewKontakte, kunden: viewKunden, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, partner: viewPartner, daten: viewDaten }[state.view];
     await fn();
   }
@@ -1097,7 +1118,12 @@
     const btn = (a, de, ru, cls) => `<button class="btn ${cls || ''}" data-a="${a}">${L(de, ru)}</button>`;
     const fmtDate = iso => (iso ? new Date(iso).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : t('noch nie', 'ещё ни разу'));
     let body;
-    if (web) {
+    if (web && cloud && datenAus()) { // Bereich vom Betreuer ausgeschaltet: nur Konto und Programm
+      body = `${head('Konto', 'Аккаунт', 'Dein Zugang und die Synchronisation.', 'Твой доступ и синхронизация.')}
+      ${await cloudSection()}
+      <div class="section"><h3>${L('Programm', 'Программа')}</h3><p>${esc(t('Version', 'Версия'))} ${esc(info.version)} · ${esc(t('Datenbank-Version', 'Версия базы'))} ${info.schema}.</p>
+        <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}</div></div>`;
+    } else if (web) {
       const last = await call('lastExport');
       const cs = await cloudSection();
       body = `
@@ -1214,7 +1240,8 @@
     $('#modal').classList.remove('hidden');
     $('#modal').onclick = e => { if (e.target.closest('[data-close]')) closeModal(); };
     $('#modal').onchange = null;
-    const f = $('#modal input:not([readonly])'); if (f && !TOUCH) setTimeout(() => f.focus(), 30);
+    // erstes Feld fokussieren – aber nicht, wenn schon in ein Feld des Fensters getippt wird
+    const f = $('#modal input:not([readonly])'); if (f && !TOUCH) setTimeout(() => { const a = document.activeElement; if (f.isConnected && !(a && a !== document.body && $('#modal').contains(a))) f.focus(); }, 30);
     return $('#modal .box');
   }
   const closeModal = () => { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; };
@@ -1326,68 +1353,447 @@
   hooks.status = s => { if (cloud) { cloud.sync = Object.assign({}, s); renderCloudBox(); } };
   let changePending = false;
   const editing = () => { const a = document.activeElement; return !$('#modal').classList.contains('hidden') || !!(a && a.closest && a.closest('#main') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('#cellmenu:not([hidden])'); };
-  hooks.change = () => { if (editing()) { changePending = true; return; } render(); };
+  hooks.change = () => { if (state.view === 'partner') return; if (editing()) { changePending = true; return; } render(); };
+  // Eigene Partnerzeile vom Server (alle 10 Minuten): Bereiche, Admin, Stufe können sich geändert haben
+  hooks.me = p => {
+    if (!cloud || !p) return;
+    const merk = x => JSON.stringify([x.bereiche_aus, x.is_admin, x.stufe]);
+    const anders = merk(cloud.partner) !== merk(p);
+    cloud.partner = p;
+    if (!anders) return;
+    renderSide();
+    if (editing() || pt.drag) refreshNav(); else render();
+  };
   document.addEventListener('focusout', () => setTimeout(() => { if (changePending && !editing()) { changePending = false; render(); } }, 300));
 
-  // ---------- Partner (einfache Liste; Baum mit Ziehen folgt in 0.9) ----------
+  // ---------- Partner: Baum mit Ziehen, Karte, Bereiche, Admin, Protokoll (0.9) ----------
   const STATUS = { angelegt: ['angelegt', 'создан'], eingeladen: ['eingeladen', 'приглашён'], aktiv: ['aktiv', 'активен'], deaktiviert: ['ausgeschieden', 'выбыл'] };
+  const STUFE_FARBE = { VM: '#868e96', VBA: '#2f9e44', AL: '#1f5fbf', RGS: '#7048e8', GS: '#e8590c', HGS: '#c92a2a', RD1: '#0c8599', RD2: '#0b7285', DL: '#8f5d00' };
   let stufenCache = null;
-  async function viewPartner() {
-    $('#main').innerHTML = `${head('Partner', 'Партнёры', 'Deine Partner: anlegen, einladen, Stufe, Passwort zurücksetzen.', 'Твои партнёры: создать, пригласить, ступень, сброс пароля.')}<div class="loading">…</div>`;
-    let list, me;
-    try {
-      [list, stufenCache, me] = await Promise.all([api.call('partners'), stufenCache ? Promise.resolve(stufenCache) : api.call('stufen'), api.call('me')]);
-    } catch (e) { $('#main .loading').textContent = errText(e); return; }
+  const pt = { list: [], me: null, byId: {}, kids: {}, wurzeln: [], zu: new Set(), sel: null, off: false, q: '', drag: null, erst: true, nachZiehen: 0 };
+  const MQ_SCHMAL = window.matchMedia ? matchMedia('(max-width: 899px)') : null;
+  const schmal = () => !!(MQ_SCHMAL && MQ_SCHMAL.matches);
+  const rangOf = c => ((stufenCache || []).find(s => s.code === c) || {}).rang || 0;
+  const kann = c => !!((stufenCache || []).find(s => s.code === c) || {}).kann_partner;
+  const sname = c => { const s = (stufenCache || []).find(x => x.code === c); return s ? `${s.code} · ${t(s.name_de, s.name_ru)}` : c; };
+  const initialen = p => (((p.vorname || '')[0] || '') + ((p.nachname || '')[0] || '') || (p.email || '?')[0]).toUpperCase();
+  const avatar = (p, big) => `<span class="av${big ? ' big' : ''}" style="--c:${STUFE_FARBE[p.stufe] || '#868e96'}">${esc(initialen(p))}</span>`;
+  const inAst = (p, a) => p.path === a.path || String(p.path).startsWith(a.path + '.'); // p liegt im Ast von a
+  const unterMir = p => p.id !== pt.me.id && inAst(p, pt.me);
+  const darfBearbeiten = p => p.id !== pt.me.id && (unterMir(p) || pt.me.is_admin);
+  const darfZiehen = p => p.status !== 'deaktiviert' && p.id !== pt.me.id && (pt.me.is_admin || (unterMir(p) && !p.is_owner));
+  /** Warum darf p nicht zu z? null = erlaubt (gleiche Regeln wie partner_verschieben auf dem Server) */
+  function warumNicht(p, z) {
+    if (!z || z.id === p.id) return 'selbst';
+    if (p.betreuer_id === z.id) return 'schon_dort';
+    if (z.status === 'deaktiviert') return 'betreuer_deaktiviert';
+    if (inAst(z, p)) return 'kreis';
+    if (!kann(z.stufe)) return 'vm_ohne_partner';
+    if (!pt.me.is_admin && !(z.id === pt.me.id || unterMir(z))) return 'keine_berechtigung';
+    return null;
+  }
+  const teamGroesse = p => { let n = 0; const st = [...(pt.kids[p.id] || [])]; while (st.length) { const x = st.pop(); if (x.status !== 'deaktiviert') n++; st.push(...(pt.kids[x.id] || [])); } return n; };
+
+  async function ptLaden() {
+    const [list, st, me] = await Promise.all([api.call('partners'), stufenCache ? Promise.resolve(stufenCache) : api.call('stufen'), api.call('me')]);
+    stufenCache = st; pt.list = list || []; pt.me = me;
+    const merk = p => JSON.stringify([p.bereiche_aus, p.is_admin, p.stufe]);
+    const anders = merk(cloud.partner) !== merk(me);
     cloud.partner = me;
-    const rang = c => (stufenCache.find(s => s.code === c) || {}).rang || 0;
-    const sname = c => { const s = stufenCache.find(x => x.code === c); return s ? `${s.code} · ${t(s.name_de, s.name_ru)}` : c; };
-    const above = p => p.id !== me.id && String(p.path).startsWith(me.path + '.');
-    const byId = Object.fromEntries(list.map(p => [p.id, p]));
-    // Reihenfolge: Pfad (Baum), Tiefe aus dem Pfad
-    const depth = p => String(p.path).split('.').length;
-    const minD = Math.min(...list.map(depth));
-    const rows = list.slice().sort((a, b) => String(a.path).localeCompare(String(b.path)));
-    const myRang = rang(me.stufe);
-    const stufenFor = p => stufenCache.filter(s => me.is_admin || s.rang <= myRang).filter(s => s.kann_partner || !list.some(x => x.betreuer_id === p.id && x.status !== 'deaktiviert'));
-    const body = rows.map(p => {
-      const mine = p.id === me.id, canEdit = !mine && (above(p) || me.is_admin);
-      const st = STATUS[p.status] || [p.status, p.status];
-      const stufeCell = canEdit && p.status !== 'deaktiviert'
-        ? `<select class="inp small" data-stufe="${p.id}">${stufenFor(p).map(s => `<option value="${s.code}" ${s.code === p.stufe ? 'selected' : ''}>${esc(s.code)}</option>`).join('')}</select>`
-        : esc(p.stufe);
-      const act = [];
-      if (canEdit && p.status !== 'deaktiviert' && p.status !== 'aktiv') act.push(`<button class="btn small primary" data-inv="${p.id}">${L(p.status === 'eingeladen' ? 'Neuer Link' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка' : 'Пригласить')}</button>`);
-      if (above(p) && p.status === 'aktiv') act.push(`<button class="btn small" data-reset="${p.id}">${L('Passwort zurücksetzen', 'Сбросить пароль')}</button>`);
-      return `<tr class="${mine ? 'me' : ''} ${p.status === 'deaktiviert' ? 'off' : ''}">
-        <td style="padding-left:${10 + (depth(p) - minD) * 22}px">${depth(p) > minD ? '<span class="muted">└ </span>' : ''}<b>${esc(pname(p))}</b>${mine ? ` <span class="pill">${esc(t('ich', 'я'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm"${tipA('Hauptadministrator', 'Главный администратор')}>${esc(t('Admin', 'Админ'))}</span>` : ''}
-          <div class="muted small">${esc(p.email)}${p.telefon ? ' · ' + esc(p.telefon) : ''}</div></td>
-        <td data-tip="${esc(sname(p.stufe))}">${stufeCell}</td>
-        <td><span class="pill st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span></td>
-        <td class="muted small">${p.betreuer_id && byId[p.betreuer_id] ? esc(pname(byId[p.betreuer_id])) : p.betreuer_id ? '…' : esc(t('— Wurzel —', '— корень —'))}</td>
-        <td class="muted small">${esc(fmtDT(p.letzte_sync))}</td>
-        <td class="acts">${act.join(' ')}</td></tr>`;
-    }).join('');
-    const canCreate = me.is_admin || rang(me.stufe) >= 2;
-    $('#main').innerHTML = `${head('Partner', 'Партнёры', me.is_admin ? 'Als Hauptadministrator siehst du alle Partner; Kundendaten nur deine und die deines Teams.' : 'Du siehst dich, deinen Betreuer und dein Team.', me.is_admin ? 'Как главный администратор ты видишь всех партнёров; данные клиентов — только свои и своей команды.' : 'Ты видишь себя, своего Betreuer и свою команду.',
-        canCreate ? `<button class="btn primary" id="pNew">+ ${L('Neuer Partner', 'Новый партнёр')}</button>` : '')}
-      <div class="tablewrap"><table class="grid plist"><thead><tr><th>${L('Name', 'Имя')}</th><th>${L('Stufe', 'Ступень')}</th><th>${L('Status', 'Статус')}</th><th>Betreuer</th><th>${L('Letzte Synchronisation', 'Последняя синхронизация')}</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
-      <p class="muted small">${esc(t('Den Baum mit Verschieben per Ziehen, Bereiche und Admin-Rechte bringt Version 0.9.', 'Дерево с перетаскиванием, разделы и права администратора появятся в версии 0.9.'))}</p>`;
-    const pn = $('#pNew'); if (pn) pn.onclick = () => openNewPartner(list, me, rang);
-    $('#main').querySelectorAll('[data-inv]').forEach(b => b.onclick = () => makeLink(byId[b.dataset.inv], 'einladung', b));
-    $('#main').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => {
-      if (!b.classList.contains('danger')) { b.classList.add('danger'); b.textContent = t('Sicher? Altes Passwort wird ungültig', 'Точно? Старый пароль перестанет работать'); return; }
-      makeLink(byId[b.dataset.reset], 'reset', b);
+    if (anders) { renderSide(); refreshNav(); }
+    pt.byId = Object.fromEntries(pt.list.map(p => [p.id, p]));
+    pt.kids = {};
+    for (const p of pt.list) if (p.betreuer_id && pt.byId[p.betreuer_id]) (pt.kids[p.betreuer_id] = pt.kids[p.betreuer_id] || []).push(p);
+    const ord = (a, b) => (a.status === 'deaktiviert') - (b.status === 'deaktiviert') || rangOf(b.stufe) - rangOf(a.stufe) || pname(a).localeCompare(pname(b), 'de');
+    Object.values(pt.kids).forEach(k => k.sort(ord));
+    pt.wurzeln = pt.list.filter(p => !p.betreuer_id || !pt.byId[p.betreuer_id]).sort(ord);
+    if (pt.sel && !pt.byId[pt.sel]) pt.sel = null;
+    if (pt.erst) { // großer Baum: ab der dritten Ebene zugeklappt
+      pt.erst = false;
+      if (pt.list.length > 60) {
+        const tiefe = p => String(p.path).split('.').length, min = Math.min(...pt.list.map(tiefe));
+        pt.list.forEach(p => { if (tiefe(p) - min >= 2 && pt.kids[p.id]) pt.zu.add(p.id); });
+      }
+    }
+  }
+  async function viewPartner() {
+    const h = () => head('Partner', 'Партнёры', 'Dein Team als Baum.', 'Твоя команда в виде дерева.');
+    if (!pt.me) $('#main').innerHTML = `${h()}<div class="loading">…</div>`;
+    try { await ptLaden(); } catch (e) { $('#main').innerHTML = `${h()}<div class="loading">${esc(errText(e))}</div>`; return; }
+    if (state.view === 'partner') ptZeichnen();
+  }
+  /** Nach einer Aktion: neu laden, Baum und Karte auffrischen (oeffnen: Karte auf schmalem Bildschirm wieder zeigen) */
+  async function ptNeu(oeffnen) {
+    try { await ptLaden(); } catch (e) { toast(errText(e)); }
+    if (state.view !== 'partner' || !$('#main .ptree')) return;
+    const main = $('#main'), y = main.scrollTop;
+    ptZeichnen(oeffnen); main.scrollTop = y;
+  }
+
+  function ptZeichnen(oeffnen) {
+    const me = pt.me;
+    const neu = me.is_admin || kann(me.stufe);
+    const offN = pt.list.filter(p => p.status === 'deaktiviert').length;
+    $('#main').innerHTML = `${head('Partner', 'Партнёры',
+        me.is_admin ? 'Als Hauptadministrator siehst und ordnest du den ganzen Baum. Kundendaten siehst du nur von dir und deinem Team.' : 'Du siehst dich, deinen Betreuer und dein Team.',
+        me.is_admin ? 'Как главный администратор ты видишь и упорядочиваешь всё дерево. Данные клиентов видишь только свои и своей команды.' : 'Ты видишь себя, своего Betreuer и свою команду.',
+        neu ? `<button class="btn primary" id="pNew">+ ${L('Neuer Partner', 'Новый партнёр')}</button>` : '')}
+      <div class="ptools">
+        <input class="inp" id="pSuche" type="search" placeholder="${esc(t('Partner suchen …', 'Найти партнёра …'))}" value="${esc(pt.q)}">
+        ${offN ? `<label class="check"><input type="checkbox" id="pOff" ${pt.off ? 'checked' : ''}> ${esc(t(`Ausgeschiedene zeigen (${offN})`, `Показать выбывших (${offN})`))}</label>` : ''}
+        <span class="grow"></span>
+        <button class="btn small" id="pAuf"></button>
+        <button class="btn small" id="pLog">${L('Protokoll', 'Журнал')}</button>
+      </div>
+      <p class="muted small phint">${esc(TOUCH
+        ? t('Verschieben: am Griff ⠿ festhalten und auf den neuen Betreuer ziehen. Antippen öffnet die Karte.', 'Перенос: зажми ⠿ и перетащи на нового Betreuer. Нажатие открывает карточку.')
+        : t('Verschieben: Partner auf den neuen Betreuer ziehen (das ganze Team geht mit). Klick öffnet die Karte.', 'Перенос: перетащи партнёра на нового Betreuer (вся его команда переходит с ним). Клик открывает карточку.'))}</p>
+      <div class="playout"><ul class="ptree" id="pTree"></ul><aside class="ppanel" id="pPanel"></aside></div>`;
+    const tree = $('#pTree');
+    ptBaum(); ptPanel(!!oeffnen);
+    const pn = $('#pNew'); if (pn) pn.onclick = () => openNewPartner(pt.list, me, rangOf, pt.sel);
+    $('#pSuche').oninput = e => { pt.q = e.target.value; ptBaum(); };
+    const po = $('#pOff'); if (po) po.onchange = () => { pt.off = po.checked; ptBaum(); };
+    $('#pAuf').onclick = () => {
+      if (pt.zu.size) pt.zu.clear(); else pt.list.forEach(p => { if (pt.kids[p.id] && !pt.wurzeln.includes(p)) pt.zu.add(p.id); });
+      ptBaum();
+    };
+    $('#pLog').onclick = openProtokoll;
+    tree.addEventListener('click', e => {
+      if (pt.nachZiehen) { pt.nachZiehen = 0; return; } // Klick, der direkt aus dem Loslassen kommt
+      const tg = e.target.closest('[data-tg]');
+      if (tg) { const id = tg.dataset.tg; if (pt.zu.has(id)) pt.zu.delete(id); else pt.zu.add(id); ptBaum(); return; }
+      const n = e.target.closest('.pnode[data-id]'); if (!n) return;
+      pt.sel = n.dataset.id; ptMarkSel(); ptPanel(true);
     });
-    $('#main').querySelectorAll('[data-stufe]').forEach(s => s.onchange = async () => {
-      try { await call('partnerStufe', s.dataset.stufe, s.value); toast(t('Stufe gespeichert', 'Ступень сохранена')); } catch (e) { /* */ }
-      viewPartner();
+    tree.addEventListener('keydown', e => {
+      const n = e.target.closest && e.target.closest('.pnode[data-id]');
+      if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pt.sel = n.dataset.id; ptMarkSel(); ptPanel(true); }
+    });
+    ptZiehen(tree);
+  }
+  if (MQ_SCHMAL && MQ_SCHMAL.addEventListener) MQ_SCHMAL.addEventListener('change', () => {
+    if (state.view !== 'partner' || !pt.me || !$('#main .ptree')) return;
+    if ($('#modal .pp')) closeModal();
+    ptPanel(false);
+  });
+
+  function ptBaum() {
+    const tree = $('#pTree'); if (!tree) return;
+    const me = pt.me, q = pt.q.trim().toLowerCase();
+    let sicht = null; // Suche: Treffer und ihre Betreuer darüber
+    if (q) {
+      sicht = new Set();
+      for (const p of pt.list) if ((pname(p) + ' ' + p.email + ' ' + p.stufe).toLowerCase().includes(q)) { let x = p; while (x && !sicht.has(x.id)) { sicht.add(x.id); x = pt.byId[x.betreuer_id]; } }
+    }
+    const zeigen = p => (pt.off || p.status !== 'deaktiviert') && (!sicht || sicht.has(p.id));
+    const knoten = p => {
+      const kids = (pt.kids[p.id] || []).filter(zeigen);
+      const zu = !q && kids.length && pt.zu.has(p.id);
+      const st = STATUS[p.status] || [p.status, p.status];
+      const ctx = !me.is_admin && p.id !== me.id && !unterMir(p); // mein Betreuer: nur zur Orientierung
+      const n = ctx ? 0 : teamGroesse(p); // vom Betreuer sehe ich nur mich, nicht sein ganzes Team
+      return `<li>
+        <div class="pnode${p.id === me.id ? ' me' : ''}${p.status === 'deaktiviert' ? ' off' : ''}${ctx ? ' ctx' : ''}${pt.sel === p.id ? ' sel' : ''}" data-id="${p.id}" tabindex="0">
+          ${kids.length ? `<button class="tg" data-tg="${p.id}" aria-label="${esc(zu ? t('aufklappen', 'развернуть') : t('zuklappen', 'свернуть'))}">${zu ? '▸' : '▾'}</button>` : '<span class="tg"></span>'}
+          ${avatar(p)}
+          <span class="pn-main"><span class="pn-name">${esc(pname(p))}${p.id === me.id ? ` <span class="pill">${esc(t('ich', 'я'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm">${esc(t('Admin', 'Админ'))}</span>` : ''}${ctx ? ` <span class="pill">${esc(t('dein Betreuer', 'твой Betreuer'))}</span>` : ''}</span>
+            <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · <span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${n ? ` · ${esc(t(`${n} im Team`, `в команде ${n}`))}` : ''}${zu ? ` · <span class="zu">${esc(t('zugeklappt', 'свёрнуто'))}</span>` : ''}</span></span>
+          ${darfZiehen(p) ? '<span class="grip" data-grip title="⠿">⠿</span>' : ''}
+        </div>
+        ${kids.length && !zu ? `<ul class="tkids">${kids.map(knoten).join('')}</ul>` : ''}
+      </li>`;
+    };
+    const w = pt.wurzeln.filter(zeigen);
+    tree.innerHTML = w.map(knoten).join('') || `<li class="muted pempty">${esc(q ? t('Keine Treffer.', 'Ничего не найдено.') : t('Noch keine Partner.', 'Партнёров пока нет.'))}</li>`;
+    const auf = $('#pAuf'); if (auf) auf.innerHTML = pt.zu.size ? L('Alle aufklappen', 'Развернуть всё') : L('Alle zuklappen', 'Свернуть всё');
+  }
+  function ptMarkSel() {
+    document.querySelectorAll('#pTree .pnode.sel').forEach(n => n.classList.remove('sel'));
+    const n = pt.sel && document.querySelector(`#pTree .pnode[data-id="${pt.sel}"]`); if (n) n.classList.add('sel');
+  }
+
+  // Ziehen mit Maus, Finger oder Stift (Pointer Events; auf Touch nur am Griff, damit Scrollen geht)
+  function ptZiehen(tree) {
+    tree.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || pt.drag) return;
+      const node = e.target.closest('.pnode[data-id]'); if (!node) return;
+      const p = pt.byId[node.dataset.id]; if (!p || !darfZiehen(p)) return;
+      const griff = !!e.target.closest('[data-grip]');
+      if (e.pointerType !== 'mouse' && !griff) return;
+      if (!griff && e.target.closest('button, input, select, a')) return;
+      if (griff) e.preventDefault();
+      const d = { p, node, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, an: false, ziel: null, zielEl: null, ghost: null, raf: 0 };
+      pt.drag = d;
+      const main = $('#main');
+      const suchen = () => {
+        const el = document.elementFromPoint(d.x, d.y), n = el && el.closest('#pTree .pnode[data-id]');
+        const z = n ? pt.byId[n.dataset.id] : null;
+        if (d.zielEl && d.zielEl !== n) d.zielEl.classList.remove('drop-ok', 'drop-no');
+        d.zielEl = n; d.ziel = z;
+        const why = d.ghost.querySelector('.why'); d.ghost.classList.remove('ok', 'no');
+        if (n && z && z.id !== d.p.id) {
+          const r = warumNicht(d.p, z);
+          n.classList.toggle('drop-ok', !r); n.classList.toggle('drop-no', !!r);
+          d.ghost.classList.add(r ? 'no' : 'ok');
+          why.textContent = r ? errText({ code: r }) : t(`zu ${pname(z)}`, `к ${pname(z)}`);
+        } else why.textContent = t('auf den neuen Betreuer ziehen', 'перетащи на нового Betreuer');
+      };
+      const anfangen = () => {
+        d.an = true;
+        const n = teamGroesse(p);
+        d.ghost = document.createElement('div'); d.ghost.className = 'pghost';
+        d.ghost.innerHTML = `${avatar(p)}<span><span>${esc(pname(p))}${n ? ` <span class="muted">+${n}</span>` : ''}</span><span class="why"></span></span>`;
+        document.body.appendChild(d.ghost);
+        node.classList.add('dragging'); document.body.classList.add('pdragging');
+        const loop = () => { // am Rand automatisch scrollen
+          const r = main.getBoundingClientRect(), v = d.y < r.top + 48 ? -1 : d.y > r.bottom - 48 ? 1 : 0;
+          if (v) { main.scrollTop += v * 12; suchen(); }
+          d.raf = requestAnimationFrame(loop);
+        };
+        d.raf = requestAnimationFrame(loop);
+      };
+      const bewegen = ev => {
+        if (ev.pointerId !== d.id) return;
+        d.x = ev.clientX; d.y = ev.clientY;
+        if (!d.an) { if (Math.hypot(d.x - d.x0, d.y - d.y0) < (griff ? 3 : 7)) return; anfangen(); }
+        ev.preventDefault();
+        d.ghost.style.transform = `translate(${Math.round(d.x + 14)}px, ${Math.round(d.y + 12)}px)`;
+        suchen();
+      };
+      const ende = (ev, fallen) => {
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== d.id) return;
+        window.removeEventListener('pointermove', bewegen); window.removeEventListener('pointerup', hoch);
+        window.removeEventListener('pointercancel', weg); window.removeEventListener('keydown', taste);
+        cancelAnimationFrame(d.raf);
+        const ziel = d.an && fallen ? d.ziel : null;
+        if (d.ghost) d.ghost.remove();
+        if (d.zielEl) d.zielEl.classList.remove('drop-ok', 'drop-no');
+        node.classList.remove('dragging'); document.body.classList.remove('pdragging');
+        pt.drag = null;
+        if (!d.an) return;
+        pt.nachZiehen = 1; setTimeout(() => { pt.nachZiehen = 0; }, 0);
+        if (!ziel) return;
+        const r = warumNicht(p, ziel);
+        if (r) { if (r !== 'selbst') toast(errText({ code: r })); return; }
+        verschiebenFragen(p, ziel, false);
+      };
+      const hoch = ev => ende(ev, true), weg = ev => ende(ev, false);
+      const taste = ev => { if (ev.key === 'Escape') ende(null, false); };
+      window.addEventListener('pointermove', bewegen, { passive: false });
+      window.addEventListener('pointerup', hoch); window.addEventListener('pointercancel', weg); window.addEventListener('keydown', taste);
     });
   }
 
-  function openNewPartner(list, me, rang) {
+  function bestaetigen(titel, text, ok, gefahr) {
+    return new Promise(res => {
+      const box = modal(`<header><b>${esc(titel)}</b><button class="btn small" data-close>✕</button></header>
+        <div class="body form"><p style="white-space:pre-line">${esc(text)}</p></div>
+        <footer><button class="btn" data-a="nein">${L('Abbrechen', 'Отмена')}</button><button class="btn ${gefahr ? 'danger' : 'primary'}" data-a="ja">${esc(ok)}</button></footer>`);
+      let fertig = false;
+      const fin = v => { if (fertig) return; fertig = true; closeModal(); res(v); };
+      box.querySelector('[data-a=ja]').onclick = () => fin(true);
+      box.querySelector('[data-a=nein]').onclick = () => fin(false);
+      box.querySelector('[data-close]').onclick = () => fin(false);
+    });
+  }
+  async function verschiebenFragen(p, z, ausKarte) {
+    const n = teamGroesse(p);
+    const hinweis = !inAst(p, pt.me) && (z.id === pt.me.id || inAst(z, pt.me)); // fremden Partner zu sich holen → Hinweise an alle
+    const ok = await bestaetigen(t('Partner verschieben', 'Перенести партнёра'),
+      t(`${pname(p)}${n ? ` mit ${n} Partner${n === 1 ? '' : 'n'} im Team` : ''} zu ${pname(z)} verschieben?`, `Перенести ${pname(p)}${n ? ` вместе с командой (${n})` : ''} к ${pname(z)}?`)
+      + (hinweis ? '\n\n' + t('Der Partner, sein bisheriger Betreuer und der Eigentümer bekommen einen Hinweis.', 'Партнёр, его прежний Betreuer и владелец получат уведомление.') : ''),
+      t('Verschieben', 'Перенести'));
+    if (!ok) { if (ausKarte) ptPanel(true); return; }
+    try { await api.call('partnerVerschieben', p.id, z.id); pt.zu.delete(z.id); toast(t(`Verschoben zu ${pname(z)}`, `Перенесено к ${pname(z)}`)); } catch (e) { toast(errText(e)); }
+    await ptNeu(ausKarte);
+  }
+
+  // ---------- Karte eines Partners ----------
+  function ptPanel(oeffnen) {
+    const p = pt.sel && pt.byId[pt.sel];
+    const side = $('#pPanel');
+    if (schmal()) { // iPad hochkant, Handy: Karte als Fenster
+      if (side) { side.hidden = true; side.innerHTML = ''; }
+      const offen = $('#modal .pp');
+      if (!p) { if (offen) closeModal(); return; }
+      if (!offen && !oeffnen) return;
+      if (!offen && !$('#modal').classList.contains('hidden')) return; // ein anderes Fenster ist offen
+      const box = modal(`<div class="pp">${panelHtml(p, true)}</div>`);
+      box.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { pt.sel = null; ptMarkSel(); }));
+      panelBind(box, p);
+      return;
+    }
+    if (!side) return;
+    side.hidden = false;
+    side.innerHTML = p ? `<div class="pp">${panelHtml(p, false)}</div>`
+      : `<div class="pp-empty muted">${esc(t('Tippe auf einen Partner, um seine Karte zu öffnen: Zugang, Stufe, Bereiche, Protokoll.', 'Нажми на партнёра, чтобы открыть его карточку: доступ, ступень, разделы, журнал.'))}</div>`;
+    if (p) panelBind(side, p);
+  }
+  function panelHtml(p, fenster) {
+    const me = pt.me, self = p.id === me.id, edit = darfBearbeiten(p), off = p.status === 'deaktiviert';
+    const st = STATUS[p.status] || [p.status, p.status];
+    const b = pt.byId[p.betreuer_id];
+    const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length, alle = teamGroesse(p);
+    const ctx = !me.is_admin && !self && !unterMir(p);
+    const out = [];
+    out.push(`<div class="pp-head">${avatar(p, true)}<div><b class="pp-name">${esc(pname(p))}</b><div class="muted small">${esc(sname(p.stufe))}</div></div>${fenster ? '<button class="btn small" data-close>✕</button>' : ''}</div>`);
+    out.push(`<dl class="pp-facts">
+      <dt>${L('E-Mail', 'E-mail')}</dt><dd>${esc(p.email)}</dd>
+      ${p.telefon ? `<dt>${L('Telefon', 'Телефон')}</dt><dd>${esc(p.telefon)}</dd>` : ''}
+      <dt>${L('Status', 'Статус')}</dt><dd><span class="pill st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${p.is_admin ? ` <span class="pill adm">${esc(t('Hauptadministrator', 'Главный администратор'))}</span>` : ''}</dd>
+      <dt>Betreuer</dt><dd>${b ? esc(pname(b)) : p.betreuer_id ? '…' : esc(t('— Wurzel —', '— корень —'))}</dd>
+      ${ctx ? '' : `<dt>${L('Team', 'Команда')}</dt><dd>${esc(t(`${direkt} direkt, ${alle} insgesamt`, `${direkt} напрямую, всего ${alle}`))}</dd>
+      <dt>${L('Synchronisiert', 'Синхронизация')}</dt><dd>${esc(fmtDT(p.letzte_sync))}</dd>`}
+    </dl>`);
+    // Zugang
+    const zug = [];
+    if (edit && !off && p.status !== 'aktiv') zug.push(`<button class="btn small primary" data-pa="inv">${L(p.status === 'eingeladen' ? 'Neuer Einladungslink' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка-приглашение' : 'Пригласить')}</button>`);
+    if (unterMir(p) && !off && p.status === 'aktiv') zug.push(`<button class="btn small" data-pa="reset">${L('Passwort zurücksetzen', 'Сбросить пароль')}</button>`);
+    if (zug.length) out.push(`<div class="pp-sec"><h4>${L('Zugang', 'Доступ')}</h4><div class="toolbar">${zug.join('')}</div></div>`);
+    // Stufe und Verschieben
+    if (edit && !off) {
+      const stufen = stufenCache.filter(s => me.is_admin || s.rang <= rangOf(me.stufe)).filter(s => s.kann_partner || !direkt || s.code === p.stufe);
+      out.push(`<div class="pp-sec"><h4>${L('Stufe', 'Ступень')}</h4><select class="inp" data-pa="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === p.stufe ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></div>`);
+    }
+    if (darfZiehen(p)) {
+      const ziele = pt.list.filter(z => !warumNicht(p, z)).sort((a, c) => String(a.path).localeCompare(String(c.path)));
+      const tiefe = z => String(z.path).split('.').length, min = Math.min(...pt.list.map(tiefe));
+      if (ziele.length) out.push(`<div class="pp-sec"><h4>${L('Verschieben zu …', 'Перенести к …')}</h4><div class="pp-row"><select class="inp" data-pa="ziel">${ziele.map(z => `<option value="${z.id}">${'  '.repeat(tiefe(z) - min)}${esc(pname(z))} (${esc(z.stufe)})</option>`).join('')}</select><button class="btn small" data-pa="move">${L('Verschieben', 'Перенести')}</button></div></div>`);
+    }
+    // Bereiche
+    if (edit && !off) {
+      const aus = p.bereiche_aus || [];
+      out.push(`<div class="pp-sec"><h4>${L('Bereiche', 'Разделы')}</h4>
+        <p class="muted small">${esc(t('Ausgeschaltete Bereiche erscheinen nicht im Menü. Die Daten bleiben erhalten und werden weiter synchronisiert.', 'Выключенные разделы не показываются в меню. Данные сохраняются и синхронизируются дальше.'))}</p>
+        <div class="pp-ber">${VIEWS.filter(v => v.id).map(v => `<label class="check"><input type="checkbox" data-ber="${v.id}" ${aus.includes(v.id) ? '' : 'checked'}> ${esc(t(v.de, v.ru))}</label>`).join('')}</div>
+        ${alle ? `<label class="check"><input type="checkbox" data-pa="ast"> ${esc(t(`Genauso für das ganze Team darunter (${alle})`, `Так же для всей команды ниже (${alle})`))}</label>` : ''}
+        <div class="toolbar"><button class="btn small primary" data-pa="bereiche">${L('Bereiche speichern', 'Сохранить разделы')}</button></div></div>`);
+    } else if (self && (p.bereiche_aus || []).length) {
+      out.push(`<div class="pp-sec"><p class="muted small">${esc(t('Einige Bereiche hat dein Betreuer für dich ausgeschaltet.', 'Некоторые разделы для тебя выключил твой Betreuer.'))}</p></div>`);
+    }
+    // Stammdaten (selbst, Betreuer darüber, Admin)
+    if ((self || edit) && !off) {
+      const mailFix = p.status === 'aktiv';
+      out.push(`<details class="pp-sec"><summary>${L('Name, E-Mail, Telefon ändern', 'Изменить имя, e-mail, телефон')}</summary>
+        <form class="form" data-pa="stamm">
+          <label>${L('Vorname', 'Имя')}<input class="inp" name="vorname" value="${esc(p.vorname)}"></label>
+          <label>${L('Nachname', 'Фамилия')}<input class="inp" name="nachname" value="${esc(p.nachname)}"></label>
+          <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" value="${esc(p.email)}" ${mailFix ? 'readonly' : ''}></label>
+          ${mailFix ? `<p class="muted small">${esc(t('Die E-Mail ist der Login und bleibt nach der ersten Anmeldung fest.', 'E-mail — это логин, после первого входа он не меняется.'))}</p>` : ''}
+          <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel" value="${esc(p.telefon)}"></label>
+          <div class="toolbar"><button class="btn small primary" type="submit">${L('Speichern', 'Сохранить')}</button></div>
+        </form></details>`);
+    }
+    // Hauptadministrator
+    if (me.is_admin && !self && !off) {
+      out.push(`<div class="pp-sec"><label class="check"><input type="checkbox" data-pa="admin" ${p.is_admin ? 'checked' : ''} ${p.is_owner ? 'disabled' : ''}> <b>${esc(t('Hauptadministrator', 'Главный администратор'))}</b></label>
+        <p class="muted small">${esc(t('Sieht und ordnet den ganzen Partner-Baum. Kundendaten sieht er nur von sich und seinem Team.', 'Видит и упорядочивает всё дерево партнёров. Данные клиентов видит только свои и своей команды.'))}${p.is_owner ? ' ' + esc(t('Eigentümer: bleibt immer Admin.', 'Владелец: всегда остаётся админом.')) : ''}</p></div>`);
+    }
+    // Ausgeschieden
+    if (edit && !off && !p.is_owner) out.push(`<div class="pp-sec"><div class="toolbar"><button class="btn small danger" data-pa="deakt">${L('Ausgeschieden: Zugang sperren', 'Выбыл(а): закрыть доступ')}</button></div></div>`);
+    if (off) out.push(`<div class="pp-sec"><p class="muted small">${esc(t('Ausgeschieden. Der Zugang ist gesperrt.', 'Выбыл(а). Доступ закрыт.'))}</p></div>`);
+    out.push(`<div class="pp-sec"><h4>${L('Protokoll', 'Журнал')}</h4><div class="pp-log muted">…</div></div>`);
+    return out.join('');
+  }
+  function panelBind(box, p) {
+    const q = s => box.querySelector(s);
+    const b = pt.byId[p.betreuer_id];
+    const inv = q('[data-pa=inv]'); if (inv) inv.onclick = async () => { await makeLink(p, 'einladung', inv); ptNeu(false); };
+    const rs = q('[data-pa=reset]');
+    if (rs) rs.onclick = async () => {
+      if (!rs.classList.contains('danger')) { rs.classList.add('danger'); rs.textContent = t('Sicher? Altes Passwort wird ungültig', 'Точно? Старый пароль перестанет работать'); return; }
+      await makeLink(p, 'reset', rs); ptNeu(false);
+    };
+    const su = q('select[data-pa=stufe]');
+    if (su) su.onchange = async () => { try { await api.call('partnerStufe', p.id, su.value); toast(t('Stufe gespeichert', 'Ступень сохранена')); } catch (e) { toast(errText(e)); } ptNeu(true); };
+    const mv = q('[data-pa=move]');
+    if (mv) mv.onclick = () => { const z = pt.byId[q('select[data-pa=ziel]').value]; if (z) verschiebenFragen(p, z, true); };
+    const bs = q('[data-pa=bereiche]');
+    if (bs) bs.onclick = async () => {
+      const aus = [...box.querySelectorAll('input[data-ber]')].filter(i => !i.checked).map(i => i.dataset.ber);
+      const ast = !!(q('input[data-pa=ast]') && q('input[data-pa=ast]').checked);
+      busy(bs, true);
+      try { await api.call('partnerBereiche', p.id, aus, ast); toast(t('Bereiche gespeichert', 'Разделы сохранены')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const fm = q('form[data-pa=stamm]');
+    if (fm) fm.onsubmit = async e => {
+      e.preventDefault();
+      const btn = fm.querySelector('button[type=submit]'); busy(btn, true);
+      try {
+        await api.call('partnerAendern', { id: p.id, vorname: fm.vorname.value.trim(), nachname: fm.nachname.value.trim(), email: fm.email.value.trim(), telefon: fm.telefon.value.trim() });
+        toast(t('Gespeichert', 'Сохранено')); await ptNeu(true);
+        if (p.id === pt.me.id) renderCloudBox();
+      } catch (ex) { toast(errText(ex)); busy(btn, false); }
+    };
+    const ad = q('input[data-pa=admin]');
+    if (ad) ad.onchange = async () => {
+      const v = ad.checked;
+      const ok = await bestaetigen(t('Hauptadministrator', 'Главный администратор'),
+        v ? t(`${pname(p)} zum Hauptadministrator machen? Er kann dann den ganzen Partner-Baum sehen und ordnen und weitere Admins ernennen. Kundendaten anderer Teams sieht er nicht.`, `Сделать ${pname(p)} главным администратором? Тогда он(а) сможет видеть и упорядочивать всё дерево партнёров и назначать других админов. Данные клиентов чужих команд он(а) не видит.`)
+          : t(`${pname(p)} den Status Hauptadministrator entziehen?`, `Снять с ${pname(p)} статус главного администратора?`),
+        v ? t('Zum Admin machen', 'Сделать админом') : t('Status entziehen', 'Снять статус'), !v);
+      if (!ok) { ptPanel(true); return; }
+      try { await api.call('partnerAdmin', p.id, v); toast(t('Gespeichert', 'Сохранено')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const de = q('[data-pa=deakt]');
+    if (de) de.onclick = async () => {
+      const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length;
+      const ok = await bestaetigen(t('Partner ist ausgeschieden', 'Партнёр выбыл'),
+        t(`${pname(p)}: Zugang sofort sperren?`, `${pname(p)}: сразу закрыть доступ?`) + '\n'
+        + (direkt ? t(`Die ${direkt} direkten Partner gehen zu ${b ? pname(b) : '—'}.`, `Его прямые партнёры (${direkt}) перейдут к ${b ? pname(b) : '—'}.`) + '\n' : '')
+        + t('Das lässt sich in der App nicht rückgängig machen.', 'В программе это нельзя отменить.'),
+        t('Zugang sperren', 'Закрыть доступ'), true);
+      if (!ok) { ptPanel(true); return; }
+      try { await api.call('partnerDeaktivieren', p.id); toast(t('Zugang gesperrt', 'Доступ закрыт')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const lg = q('.pp-log');
+    if (lg) api.call('protokoll', p.id, 30).then(rows => { if (lg.isConnected) { lg.classList.remove('muted'); lg.innerHTML = logListe(rows, false); } })
+      .catch(e => { if (lg.isConnected) lg.textContent = errText(e); });
+  }
+
+  // ---------- Protokoll ----------
+  function logText(e) {
+    const d = e.details || {}, nm = id => (id && pt.byId[id] ? pname(pt.byId[id]) : '—');
+    switch (e.aktion) {
+      case 'angelegt': return t(`angelegt (${d.stufe || ''})`, `создан(а) (${d.stufe || ''})`);
+      case 'stammdaten': return t('Name/E-Mail/Telefon geändert', 'изменены имя/e-mail/телефон');
+      case 'stufe': return t(`Stufe ${d.von} → ${d.nach}`, `ступень ${d.von} → ${d.nach}`);
+      case 'verschoben': return t(`verschoben: ${nm(d.von)} → ${nm(d.nach)}`, `перенесён(а): ${nm(d.von)} → ${nm(d.nach)}`);
+      case 'bereiche': {
+        const aus = (d.aus || []).map(id => { const v = VIEWS.find(x => x.id === id); return v ? t(v.de, v.ru) : id; });
+        return (aus.length ? t('Bereiche aus: ', 'выключены разделы: ') + aus.join(', ') : t('alle Bereiche an', 'все разделы включены')) + (d.ganzer_ast ? t(' (ganzes Team)', ' (вся команда)') : '');
+      }
+      case 'admin_an': return t('ist jetzt Hauptadministrator', 'стал(а) главным администратором');
+      case 'admin_aus': return t('Status Hauptadministrator entzogen', 'снят статус главного администратора');
+      case 'deaktiviert': return t('ausgeschieden, Zugang gesperrt', 'выбыл(а), доступ закрыт');
+      case 'einladung': return t('Einladungslink erstellt', 'создана ссылка-приглашение');
+      case 'passwort_reset': return t('Link für neues Passwort erstellt', 'создана ссылка для нового пароля');
+      case 'erste_anmeldung': return t('erste Anmeldung', 'первый вход');
+      case 'neues_passwort': return t('neues Passwort festgelegt', 'задан новый пароль');
+      case 'betreuer_darf_bearbeiten': return t('erlaubt dem Betreuer, die Daten zu ändern', 'разрешил(а) Betreuer менять данные');
+      case 'betreuer_darf_nicht_bearbeiten': return t('Betreuer darf die Daten nicht mehr ändern', 'запретил(а) Betreuer менять данные');
+      default: return e.aktion;
+    }
+  }
+  function logListe(rows, mitPartner) {
+    if (!rows || !rows.length) return `<div class="muted">${esc(t('Noch keine Einträge.', 'Записей пока нет.'))}</div>`;
+    const wer = e => (!e.akteur ? 'System' : e.akteur === e.partner_id ? t('selbst', 'сам(а)') : pt.byId[e.akteur] ? pname(pt.byId[e.akteur]) : t('Administrator', 'администратор'));
+    return `<ol class="loglist">${rows.map(e => `<li><span class="muted small">${esc(fmtDT(e.zeit))}</span> ${mitPartner ? `<b>${esc(e.partner_id && pt.byId[e.partner_id] ? pname(pt.byId[e.partner_id]) : '—')}</b>: ` : ''}${esc(logText(e))} <span class="muted small">· ${esc(wer(e))}</span></li>`).join('')}</ol>`;
+  }
+  async function openProtokoll() {
+    const box = modal(`<header><b>${L('Protokoll', 'Журнал')}</b><button class="btn small" data-close>✕</button></header><div class="body pp-log big">…</div>`, true);
+    try { const rows = await api.call('protokoll', null, 100); box.querySelector('.pp-log').innerHTML = logListe(rows, true); } catch (e) { box.querySelector('.pp-log').textContent = errText(e); }
+  }
+
+  function openNewPartner(list, me, rang, vorwahl) {
     const myRang = rang(me.stufe);
     const stufen = stufenCache.filter(s => me.is_admin || s.rang <= myRang);
-    const betreuer = list.filter(p => p.status !== 'deaktiviert' && (stufenCache.find(s => s.code === p.stufe) || {}).kann_partner && (me.is_admin || p.id === me.id));
+    const betreuer = list.filter(p => p.status !== 'deaktiviert' && kann(p.stufe) && (me.is_admin || p.id === me.id));
+    const vor = betreuer.some(p => p.id === vorwahl) ? vorwahl : me.id;
     const box = modal(`<header><b>${L('Neuer Partner', 'Новый партнёр')}</b><button class="btn small" data-close>✕</button></header>
       <form class="body form grid2" id="npForm">
         <label>${L('Vorname', 'Имя')}<input class="inp" name="vorname" required></label>
@@ -1395,7 +1801,7 @@
         <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" required></label>
         <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel"></label>
         <label>${L('Stufe', 'Ступень')}<select class="inp" name="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === 'VM' ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></label>
-        <label>Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
+        <label>Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === vor ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
         <div class="err" hidden style="grid-column:1/-1"></div>
       </form>
       <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="npForm">${L('Anlegen und Einladungslink erstellen', 'Создать и сделать ссылку-приглашение')}</button></footer>`);
@@ -1406,8 +1812,10 @@
       try {
         const root = f.betreuer.value === '__root';
         const id = await api.call('partnerAnlegen', { vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim(), telefon: f.telefon.value.trim(), stufe: f.stufe.value, betreuer: root ? null : f.betreuer.value, wurzel: root });
+        if (!root) pt.zu.delete(f.betreuer.value);
+        pt.sel = id;
         await makeLink({ id, vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim() }, 'einladung');
-        if (state.view === 'partner') viewPartner();
+        if (state.view === 'partner') ptNeu(false);
       } catch (ex) { err.textContent = errText(ex); err.hidden = false; busy(btn, false); }
     };
   }

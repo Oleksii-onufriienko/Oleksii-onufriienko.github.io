@@ -141,6 +141,8 @@
     partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at&order=path'),
     hinweise: () => get('hinweise?select=*&gelesen=eq.false&order=zeit'),
     hinweisGelesen: id => authed('/rest/v1/hinweise?id=eq.' + id, { method: 'PATCH', body: { gelesen: true }, headers: { Prefer: 'return=minimal' } }),
+    /** Protokoll: für einen Partner oder (ohne id) alles, was ich sehen darf – neueste zuerst */
+    protokoll: (partnerId, limit) => get('protokoll?select=id,zeit,akteur,partner_id,aktion,details' + (partnerId ? '&partner_id=eq.' + encodeURIComponent(partnerId) : '') + '&order=zeit.desc&limit=' + (limit || 50)),
 
     // ----- Einladung (ohne Anmeldung) -----
     einladungInfo: tok => http('/rest/v1/rpc/einladung_info', { method: 'POST', body: { p_token: tok } }),
