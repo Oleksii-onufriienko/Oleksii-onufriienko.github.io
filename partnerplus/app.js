@@ -71,8 +71,13 @@
       ? { wasmBinary: Uint8Array.from(atob(window.SQLJS_WASM_B64), c => c.charCodeAt(0)) }
       : { locateFile: f => f });
     const store = await openStore();
-    let bytes = await store.get('db');
-    if (!bytes) { // ältere Vorschau-Daten aus localStorage übernehmen
+    // Cloud: angemeldet → eigene Datenbank je Partner ('db:<id>'); sonst die lokale ('db', mit Beispieldaten)
+    const Cloud = window.PPCloud, Sync = window.PPSync;
+    const cloudOn = !!(Cloud && Sync && Cloud.loggedIn());
+    const pid = cloudOn ? Cloud.partnerId() : null;
+    const DBKEY = cloudOn ? 'db:' + pid : 'db', SNAPKEY = cloudOn ? 'snapshots:' + pid : 'snapshots';
+    let bytes = await store.get(DBKEY);
+    if (!bytes && !cloudOn) { // ältere Vorschau-Daten aus localStorage übernehmen
       try { const s = localStorage.getItem('pp-db'); if (s) bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) { /* */ }
     }
     let db;
@@ -80,10 +85,48 @@
     let core = new window.Core(db);
     if (bytes && core.schemaVersion() < window.Core.MIGRATIONS.length) await snapshot('vor-update');
     core.migrate();
-    if (!bytes) core.seed(now.getFullYear());
+    if (!bytes && !cloudOn) core.seed(now.getFullYear());
     let timer = null;
-    const persistNow = async () => { clearTimeout(timer); timer = null; await store.set('db', db.export()); };
-    const persist = () => { clearTimeout(timer); timer = setTimeout(persistNow, 250); };
+    const persistNow = async () => { clearTimeout(timer); timer = null; await store.set(DBKEY, db.export()); };
+    const persist = () => { clearTimeout(timer); timer = setTimeout(persistNow, 250); scheduleSync(2500); };
+    // ---- Synchronisation (nur angemeldet) ----
+    const sync = { on: cloudOn, status: cloudOn ? 'wait' : 'local', at: null, pending: 0, msg: '' };
+    let syncing = null, syncTimer = null, lastMeldung = 0, lastHinweise = 0;
+    function scheduleSync(ms) { if (!cloudOn) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
+    function syncNow() {
+      if (!cloudOn) return Promise.resolve(sync);
+      if (syncing) { scheduleSync(1500); return syncing; }
+      syncing = (async () => {
+        sync.status = 'busy'; hooks.status(sync);
+        try {
+          const r = await Sync.run(core, Cloud, pid);
+          sync.status = 'ok'; sync.at = new Date().toISOString(); sync.msg = '';
+          if (r.pushed || r.pulled) await persistNow();
+          if (r.changed) hooks.change(r);
+          if (Date.now() - lastMeldung > 10 * 60000) { lastMeldung = Date.now(); Cloud.rpc('sync_gemeldet').catch(() => {}); }
+          if (Date.now() - lastHinweise > 10 * 60000) { lastHinweise = Date.now(); Cloud.hinweise().then(h => hooks.hinweise(h)).catch(() => {}); }
+        } catch (e) {
+          sync.status = e.offline ? 'offline' : e.auth ? 'auth' : 'error'; sync.msg = e.message || String(e);
+        }
+        try { sync.pending = Sync.pendingCount(core); } catch (e) { /* */ }
+        syncing = null; hooks.status(sync); return sync;
+      })();
+      return syncing;
+    }
+    if (cloudOn) {
+      setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+      window.addEventListener('online', () => syncNow());
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+      setTimeout(syncNow, 400);
+    }
+    // Sehen die Daten wie die Beispieldaten aus? (Namen aus seed())
+    const looksLikeDemo = c => {
+      const names = c.all('SELECT name FROM contacts').map(r => r.name); if (!names.length) return true;
+      const tmp = new window.Core(new SQL.Database()); tmp.migrate(); tmp.seed(now.getFullYear());
+      const demo = new Set(tmp.all('SELECT name FROM contacts').map(r => r.name)); tmp.db.close();
+      return names.filter(n => demo.has(n)).length >= names.length * 0.8;
+    };
+    const dataCount = o => Object.entries(o || {}).filter(([k]) => k !== 'settings').reduce((a, [, v]) => a + v, 0);
     window.addEventListener('pagehide', () => { if (timer) persistNow(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && timer) persistNow(); });
     await persistNow();
@@ -92,23 +135,70 @@
     try { if (navigator.storage && navigator.storage.persist) persisted = await navigator.storage.persist(); } catch (e) { /* */ }
     // Automatischer Schnappschuss pro Tag (die letzten 10 im Gerät)
     async function snapshot(reason) {
-      const list = (await store.get('snapshots')) || [];
+      const list = (await store.get(SNAPKEY)) || [];
       list.unshift({ ts: new Date().toISOString(), reason, data: (db || null) ? db.export() : bytes });
       while (list.length > 10) list.pop();
-      await store.set('snapshots', list);
+      await store.set(SNAPKEY, list);
     }
-    const snaps = (await store.get('snapshots')) || [];
+    const snaps = (await store.get(SNAPKEY)) || [];
     if (!snaps.length || snaps[0].ts.slice(0, 10) !== new Date().toISOString().slice(0, 10)) await snapshot('start');
     const stamp = () => new Date().toISOString().slice(0, 10);
     const replaceDb = async u8 => {
       const test = new SQL.Database(u8); const c2 = new window.Core(test);
       c2.one('SELECT COUNT(*) AS n FROM contacts'); // prüft, ob es eine gültige Partner+-Datei ist
       await snapshot('vor-wiederherstellung');
-      db = test; core = c2; core.migrate(); await persistNow();
+      db = test; core = c2; core.migrate();
+      if (cloudOn) { core.run('DELETE FROM _outbox'); Sync.markAllDirty(core); } // Cloud bekommt genau diesen Stand
+      await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.7.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA }),
-      resetDemo: async () => { await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.8.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
+      // ---- Cloud ----
+      cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
+      syncNow: () => syncNow(),
+      /** Anmelden. ready=true: Datenbank für dieses Konto gibt es schon auf dem Gerät → neu laden. */
+      cloudLogin: async (email, password) => {
+        const p = await Cloud.signIn(email, password);
+        if (cloudOn && p.id === pid) return { ready: true, same: true, partner: p };
+        if (await store.get('db:' + p.id)) return { ready: true, partner: p };
+        const server = await Cloud.serverCounts(p.id);
+        if (dataCount(server)) return { ready: false, partner: p, server };
+        const local = cloudOn ? null : Sync.counts(core);
+        return { ready: false, partner: p, server: null, local, localContacts: local ? (local.contacts || 0) : 0, demo: cloudOn ? true : looksLikeDemo(core) };
+      },
+      /** Erste Anmeldung auf diesem Gerät: 'server' (holen), 'local' (Daten dieses Geräts hochladen) oder 'empty'. */
+      cloudSetup: async choice => {
+        const p = Cloud.session.partner;
+        const d2 = choice === 'local' && !cloudOn ? new SQL.Database(db.export()) : new SQL.Database();
+        const c2 = new window.Core(d2); c2.migrate();
+        if (choice === 'local' && !cloudOn) {
+          await snapshot('vor-cloud');
+          c2.run('DELETE FROM _outbox');
+          await Cloud.push(p.id, Sync.allRecords(c2));
+          const want = Sync.counts(c2), got = await Cloud.serverCounts(p.id);
+          const miss = Object.keys(want).filter(k => (got[k] || 0) < want[k]);
+          if (miss.length) throw new Error(t('Upload unvollständig: ', 'Загрузка неполная: ') + miss.join(', ') + t('. Bitte nochmal versuchen.', '. Попробуйте ещё раз.'));
+          Sync.setMeta(c2, 'rev', await Cloud.maxRev(p.id));
+        } else if (choice === 'empty') {
+          for (const k of ['lang', 'theme']) { const r = core.one('SELECT value FROM settings WHERE key=?', [k]); if (r) c2.saveSetting(k, r.value); }
+        }
+        await Sync.run(c2, Cloud, p.id);
+        await store.set('db:' + p.id, d2.export());
+        return Sync.counts(c2);
+      },
+      cloudLogout: async () => { await persistNow(); await Cloud.signOut(); return true; },
+      me: () => Cloud.me(),
+      partners: () => Cloud.partners(),
+      stufen: () => Cloud.stufen(),
+      partnerAnlegen: o => Cloud.rpc('partner_anlegen', { p_vorname: o.vorname, p_nachname: o.nachname, p_email: o.email, p_telefon: o.telefon || '', p_stufe: o.stufe, p_betreuer: o.betreuer || null, p_neue_wurzel: !!o.wurzel }),
+      partnerAendern: o => Cloud.rpc('partner_aendern', { p_id: o.id, p_vorname: o.vorname, p_nachname: o.nachname, p_email: o.email, p_telefon: o.telefon || '' }),
+      partnerStufe: (id, stufe) => Cloud.rpc('partner_stufe', { p_id: id, p_stufe: stufe }),
+      einladung: (id, art) => Cloud.rpc('einladung_erstellen', { p_id: id, p_art: art || 'einladung' }),
+      betreuerDarf: async v => { await Cloud.rpc('mein_betreuer_darf_bearbeiten', { p_wert: !!v }); return Cloud.me(); },
+      betreuerName: async id => { const r = await Cloud.get('partners?select=vorname,nachname&id=eq.' + encodeURIComponent(id)); return r && r[0] ? `${r[0].vorname} ${r[0].nachname}`.trim() : ''; },
+      hinweise: () => Cloud.hinweise(),
+      hinweisGelesen: id => Cloud.hinweisGelesen(id),
       lastExport: () => store.get('lastExport'),
       exportExcel: async () => {
         if (!window.ExcelJS) throw new Error(t('In dieser Vorschau nicht verfügbar', 'В этом превью недоступно'));
@@ -133,8 +223,8 @@
         const f = await pickFile('.partnerplus,.sqlite,application/octet-stream'); if (!f) return null;
         await replaceDb(new Uint8Array(await f.arrayBuffer())); return f.name;
       },
-      listBackups: async () => ((await store.get('snapshots')) || []).map(s => ({ file: `${s.ts.slice(0, 16).replace('T', ' ')} · ${s.reason}`, id: s.ts, size: s.data ? s.data.length : 0 })),
-      restoreBackup: async id => { const s = ((await store.get('snapshots')) || []).find(x => x.ts === id || `${x.ts.slice(0, 16).replace('T', ' ')} · ${x.reason}` === id); if (!s) throw new Error('?'); await replaceDb(s.data); return true; },
+      listBackups: async () => ((await store.get(SNAPKEY)) || []).map(s => ({ file: `${s.ts.slice(0, 16).replace('T', ' ')} · ${s.reason}`, id: s.ts, size: s.data ? s.data.length : 0 })),
+      restoreBackup: async id => { const s = ((await store.get(SNAPKEY)) || []).find(x => x.ts === id || `${x.ts.slice(0, 16).replace('T', ' ')} · ${x.reason}` === id); if (!s) throw new Error('?'); await replaceDb(s.data); return true; },
       checkUpdates: async () => {
         if (!('serviceWorker' in navigator)) return { message: t('Updates kommen automatisch beim nächsten Öffnen.', 'Обновления приходят автоматически при следующем открытии.') };
         const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update();
@@ -185,7 +275,40 @@
       document.body.appendChild(i); i.click();
     });
   }
-  const call = (m, ...a) => api.call(m, ...a).catch(e => { toast(e.message || String(e)); throw e; });
+  const call = (m, ...a) => api.call(m, ...a).catch(e => { toast(errText(e)); throw e; });
+  // Rückmeldungen aus der Synchronisation an die Oberfläche
+  const hooks = { change: () => {}, status: () => {}, hinweise: () => {} };
+  // Fehlercodes vom Server → Text
+  const ERR = {
+    offline: ['Keine Verbindung zum Internet', 'Нет соединения с интернетом'],
+    invalid_credentials: ['E-Mail oder Passwort falsch', 'Неверный e-mail или пароль'],
+    invalid_grant: ['E-Mail oder Passwort falsch', 'Неверный e-mail или пароль'],
+    kein_partner: ['Für dieses Konto gibt es keinen Partner-Zugang', 'Для этой учётной записи нет доступа партнёра'],
+    nicht_angemeldet: ['Bitte anmelden', 'Пожалуйста, войдите'],
+    keine_berechtigung: ['Keine Berechtigung', 'Нет прав'],
+    email_fehlt: ['E-Mail fehlt', 'Не указан e-mail'],
+    email_vergeben: ['Diese E-Mail ist schon vergeben', 'Этот e-mail уже занят'],
+    email_nach_anmeldung: ['Die E-Mail kann nach der ersten Anmeldung nicht mehr geändert werden', 'E-mail нельзя менять после первого входа'],
+    stufe_unbekannt: ['Unbekannte Stufe', 'Неизвестная ступень'],
+    stufe_zu_hoch: ['Die Stufe darf nicht höher sein als deine eigene', 'Ступень не может быть выше твоей'],
+    vm_ohne_partner: ['Ein VM kann keine Partner haben', 'У VM не может быть партнёров'],
+    hat_noch_partner: ['Hat noch eigene Partner – erst umhängen', 'У партнёра ещё есть свои партнёры, сначала перенеси их'],
+    betreuer_unbekannt: ['Betreuer nicht gefunden', 'Betreuer не найден'],
+    betreuer_deaktiviert: ['Betreuer ist deaktiviert', 'Betreuer отключён'],
+    schon_angemeldet: ['Hat sich schon angemeldet – nutze „Passwort zurücksetzen“', 'Уже входил(а) — используй «Сбросить пароль»'],
+    noch_nicht_angemeldet: ['Hat sich noch nicht angemeldet – nutze „Einladen“', 'Ещё не входил(а) — используй «Пригласить»'],
+    partner_deaktiviert: ['Partner ist deaktiviert', 'Партнёр отключён'],
+    link_ungueltig: ['Der Link ist ungültig oder abgelaufen. Bitte deinen Betreuer um einen neuen.', 'Ссылка недействительна или устарела. Попроси у своего Betreuer новую.'],
+    password_short: ['Das Passwort braucht mindestens 10 Zeichen', 'Пароль должен быть не короче 10 знаков'],
+    weak_password: ['Das Passwort ist zu schwach (mindestens 10 Zeichen)', 'Слишком слабый пароль (не короче 10 знаков)'],
+  };
+  function errText(e) {
+    if (!e) return '';
+    const k = e.offline ? 'offline' : [e.code, e.message].find(x => x && ERR[x]);
+    if (k) return t(ERR[k][0], ERR[k][1]);
+    if (/Invalid login credentials/i.test(e.message || '')) return t(ERR.invalid_credentials[0], ERR.invalid_credentials[1]);
+    return e.message || String(e);
+  }
 
   function toast(msg) {
     const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
@@ -201,8 +324,11 @@
     { id: 'woche', de: 'Wochenplan', ru: 'План недели' },
     { sep: true },
     { id: 'auswertung', de: 'Auswertung', ru: 'Анализ' },
+    { id: 'partner', de: 'Partner', ru: 'Партнёры', cloud: true },
     { id: 'daten', de: 'Daten & Backup', ru: 'Данные и бэкап' },
   ];
+  let cloud = null; // { partner, email, sync } wenn angemeldet
+  const canPartners = () => !!(cloud && cloud.partner && (cloud.partner.is_admin || cloud.partner.stufe !== 'VM'));
   const state = {
     view: 'kontakte', contacts: [],
     f: { chips: new Set(), colors: new Set(), ref: '', q: '', sort: null, dir: 1, example: true },
@@ -210,13 +336,14 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.7', 'Прототип 0.7');
+    $('#brandSub').textContent = t('Prototyp 0.8', 'Прототип 0.8');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
-    $('#sideFoot').textContent = api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
+    $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
+    renderCloudBox();
   }
   function renderNav(counts) {
-    $('#nav').innerHTML = VIEWS.map(v => v.sep ? '<div class="sep"></div>' :
+    $('#nav').innerHTML = VIEWS.filter(v => !v.cloud || canPartners()).map(v => v.sep ? '<div class="sep"></div>' :
       `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${tipA(v.de, v.ru)}>${esc(t(v.de, v.ru))}${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
   }
   $('#nav').addEventListener('click', e => { const a = e.target.closest('a[data-view]'); if (a) go(a.dataset.view); });
@@ -246,7 +373,8 @@
   async function render() {
     state.contacts = await call('listContacts');
     refreshNav();
-    const fn = { kontakte: viewKontakte, kunden: viewKunden, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, daten: viewDaten }[state.view];
+    if (state.view === 'partner' && !canPartners()) state.view = 'kontakte';
+    const fn = { kontakte: viewKontakte, kunden: viewKunden, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, partner: viewPartner, daten: viewDaten }[state.view];
     await fn();
   }
 
@@ -971,8 +1099,11 @@
     let body;
     if (web) {
       const last = await call('lastExport');
+      const cs = await cloudSection();
       body = `
-      ${head('Daten & Backup', 'Данные и бэкап', 'Die Daten liegen nur auf diesem Gerät. Sichere sie regelmäßig als Datei (z. B. in iCloud Drive).', 'Данные хранятся только на этом устройстве. Регулярно сохраняйте их файлом (например, в iCloud Drive).')}
+      ${cloud ? head('Daten & Backup', 'Данные и бэкап', 'Deine Daten liegen in der Cloud (Frankfurt) und zusätzlich auf diesem Gerät.', 'Твои данные хранятся в облаке (Франкфурт) и дополнительно на этом устройстве.')
+        : head('Daten & Backup', 'Данные и бэкап', 'Die Daten liegen nur auf diesem Gerät. Sichere sie regelmäßig als Datei (z. B. in iCloud Drive).', 'Данные хранятся только на этом устройстве. Регулярно сохраняйте их файлом (например, в iCloud Drive).')}
+      ${cs}
       <div class="section"><h3>${L('Sicherung als Datei', 'Резервная копия файлом')}</h3>
         <p>${esc(t('Wichtig: Wenn Safari-Daten gelöscht werden oder das iPad zurückgesetzt wird, sind die Daten nur über diese Datei wiederherstellbar. Speichere sie über „Teilen → In Dateien sichern“ in iCloud Drive.', 'Важно: если очистить данные Safari или сбросить iPad, данные можно вернуть только из этого файла. Сохраните его через «Поделиться → Сохранить в Файлы» в iCloud Drive.'))}</p>
         <p>${esc(t('Letzte Sicherung: ', 'Последняя копия: '))}<b>${esc(fmtDate(last))}</b>${info.persisted ? '' : ` · <span class="muted">${esc(t('Speicher nicht dauerhaft geschützt – App über „Zum Home-Bildschirm“ öffnen.', 'Хранилище не защищено от очистки — открывайте программу с экрана «Домой».'))}</span>`}</p>
@@ -984,7 +1115,7 @@
         <p>${esc(t('Einmal pro Tag, vor Import und vor Wiederherstellung (die letzten 10, auf diesem Gerät). Hilft bei Fehlern, ersetzt aber nicht die Sicherung als Datei.', 'Раз в день, перед импортом и восстановлением (последние 10, на этом устройстве). Помогает при ошибках, но не заменяет копию файлом.'))}</p>
         <div class="backups">${backups.map(b => `<div><span>${esc(b.file)}</span><span><span class="muted">${Math.round(b.size / 1024)} KB</span> <button class="btn small" data-restore="${esc(b.id)}">${L('Wiederherstellen', 'Восстановить')}</button></span></div>`).join('') || `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}</div></div>
       <div class="section"><h3>${L('Programm', 'Программа')}</h3><p>${esc(t('Version', 'Версия'))} ${esc(info.version)} · ${esc(t('Datenbank-Version', 'Версия базы'))} ${info.schema}. ${esc(t('Updates werden automatisch geladen; die Daten bleiben erhalten.', 'Обновления загружаются автоматически, данные сохраняются.'))}</p>
-        <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}${btn('resetDemo', 'Alles löschen und Beispieldaten laden', 'Удалить всё и загрузить примеры', 'danger')}</div></div>`;
+        <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}${cloud ? '' : btn('resetDemo', 'Alles löschen und Beispieldaten laden', 'Удалить всё и загрузить примеры', 'danger')}</div></div>`;
     } else {
       body = `
       ${head('Daten & Backup', 'Данные и бэкап', 'Deine Daten gehören dir und liegen in einer eigenen Datei auf deinem Computer.', 'Ваши данные принадлежат вам и лежат в отдельном файле на вашем компьютере.')}
@@ -1003,6 +1134,7 @@
         <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}</div></div>`;
     }
     $('#main').innerHTML = body;
+    bindCloudSection();
     document.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
       const a = b.dataset.a;
       if (a === 'resetDemo' && !b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = t('Wirklich alles löschen? Nochmal tippen', 'Точно удалить всё? Нажмите ещё раз'); return; }
@@ -1022,6 +1154,12 @@
   // Erinnerung (nur Web/iPad): Sicherung älter als 7 Tage
   async function renderBanner() {
     const el = $('#banner'); if (!el) return;
+    if (cloud) {
+      el.hidden = !hinweise.length;
+      el.innerHTML = hinweise.length ? `<span>🔔 ${esc(lang === 'ru' ? hinweise[0].text_ru : hinweise[0].text_de)}${hinweise.length > 1 ? ` <span class="muted">(+${hinweise.length - 1})</span>` : ''}</span><button class="btn small primary" id="bannerBtn">OK</button>` : '';
+      const hb = $('#bannerBtn'); if (hb) hb.onclick = async () => { const h = hinweise.shift(); renderBanner(); try { await api.call('hinweisGelesen', h.id); } catch (e) { /* */ } };
+      return;
+    }
     if (api.mode !== 'web' || !window.PP_PWA) { el.hidden = true; return; }
     const last = await call('lastExport');
     const due = !last || (Date.now() - new Date(last).getTime()) > 7 * 86400000;
@@ -1036,6 +1174,301 @@
   }
   async function refreshCounts() { state.contacts = await call('listContacts'); refreshNav(); }
 
+  // =====================================================================
+  // Cloud: Anmeldung, erster Start, Einladung, Hinweise, Partner
+  // =====================================================================
+  const fmtTime = iso => (iso ? new Date(iso).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'de-DE', { hour: '2-digit', minute: '2-digit' }) : '');
+  const fmtDT = iso => (iso ? new Date(iso).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const pname = p => `${p.vorname || ''} ${p.nachname || ''}`.trim() || p.email;
+  function syncText(s) {
+    if (!s) return '';
+    switch (s.status) {
+      case 'ok': return s.pending ? t(`${s.pending} Änderungen warten`, `${s.pending} изменений ждут отправки`) : t('Synchronisiert ', 'Синхронизировано ') + fmtTime(s.at);
+      case 'busy': return t('Synchronisiere …', 'Синхронизация …');
+      case 'offline': return t('Offline – auf dem Gerät gespeichert', 'Нет сети — сохранено на устройстве');
+      case 'auth': return t('Anmeldung abgelaufen – bitte neu anmelden', 'Вход устарел — войди снова');
+      case 'error': return t('Fehler bei der Synchronisation', 'Ошибка синхронизации');
+      default: return t('Verbinde …', 'Подключение …');
+    }
+  }
+  function renderCloudBox() {
+    const el = $('#cloud'); if (!el) return;
+    if (!api || api.mode !== 'web' || !window.PPCloud) { el.hidden = true; return; }
+    el.hidden = false;
+    if (!cloud) {
+      el.innerHTML = `<button class="cloud-btn" data-cloud="login"${tipA('Mit Einladung deines Betreuers anmelden', 'Войти по приглашению твоего Betreuer')}>☁ ${esc(t('Anmelden', 'Войти'))}</button>`;
+      return;
+    }
+    const s = cloud.sync || {};
+    el.innerHTML = `<button class="cloud-btn on st-${esc(s.status)}" data-cloud="${s.status === 'auth' ? 'login' : 'sync'}"${tipA('Jetzt synchronisieren', 'Синхронизировать сейчас')}>
+      <span class="cl-name">☁ ${esc(pname(cloud.partner))}</span><span class="cl-st">${esc(syncText(s))}</span></button>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-cloud]'); if (!b) return;
+    if (b.dataset.cloud === 'login') openLogin(cloud ? cloud.email : '');
+    else if (b.dataset.cloud === 'sync') call('syncNow').catch(() => {});
+  });
+
+  function modal(html, wide) {
+    $('#modal').innerHTML = `<div class="box ${wide ? 'wide' : 'narrow'}">${html}</div>`;
+    $('#modal').classList.remove('hidden');
+    $('#modal').onclick = e => { if (e.target.closest('[data-close]')) closeModal(); };
+    $('#modal').onchange = null;
+    const f = $('#modal input:not([readonly])'); if (f && !TOUCH) setTimeout(() => f.focus(), 30);
+    return $('#modal .box');
+  }
+  const closeModal = () => { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; };
+  const busy = (btn, on) => { if (!btn) return; btn.disabled = on; btn.classList.toggle('busy', on); };
+
+  // ---------- Anmelden ----------
+  function openLogin(email) {
+    const box = modal(`<header><b>${L('Anmelden', 'Вход')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="loginForm" autocomplete="on">
+        <p class="muted">${esc(t('Mit der E-Mail und dem Passwort, das du über den Einladungslink deines Betreuers festgelegt hast.', 'С e-mail и паролем, который ты задал(а) по ссылке-приглашению от своего Betreuer.'))}</p>
+        <label>${L('E-Mail', 'E-mail')}<input class="inp" name="email" type="email" autocomplete="username" required value="${esc(email || '')}"></label>
+        <label>${L('Passwort', 'Пароль')}<input class="inp" name="password" type="password" autocomplete="current-password" required></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer><span class="muted" style="margin-right:auto">${esc(t('Noch kein Zugang? Dein Betreuer schickt dir einen Link.', 'Ещё нет доступа? Betreuer пришлёт тебе ссылку.'))}</span>
+        <button class="btn primary" form="loginForm" type="submit">${L('Anmelden', 'Войти')}</button></footer>`);
+    box.querySelector('#loginForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try {
+        const r = await api.call('cloudLogin', f.email.value, f.password.value);
+        await afterLogin(r);
+      } catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+      busy(btn, false);
+    };
+  }
+
+  // Nach der Anmeldung: Datenbank für dieses Konto vorbereiten (einmal je Gerät)
+  async function afterLogin(r) {
+    if (r.same) { closeModal(); cloud = await api.call('cloudState'); renderSide(); call('syncNow').catch(() => {}); return; }
+    if (r.ready) { location.reload(); return; }
+    if (r.server) return runSetup('server', r);
+    const n = r.localContacts || 0;
+    const box = modal(`<header><b>${esc(t(`Willkommen, ${r.partner.vorname}!`, `Добро пожаловать, ${r.partner.vorname}!`))}</b></header>
+      <div class="body form">
+        <p>${esc(t('Ab jetzt liegen deine Daten in der Cloud (Rechenzentrum Frankfurt) und auf jedem Gerät, auf dem du dich anmeldest. Womit möchtest du beginnen?', 'Теперь твои данные хранятся в облаке (дата-центр во Франкфурте) и на каждом устройстве, где ты входишь. С чего начнём?'))}</p>
+        <label class="choice"><input type="radio" name="w" value="local" ${r.demo ? '' : 'checked'} ${n ? '' : 'disabled'}>
+          <span><b>${esc(t(`Daten von diesem Gerät übernehmen (${n} Kontakte)`, `Взять данные с этого устройства (${n} контактов)`))}</b><br>
+          <span class="muted">${esc(r.demo ? t('Achtung: Hier sind nur die erfundenen Beispieldaten.', 'Внимание: здесь только выдуманные примеры.') : t('Alles wird hochgeladen und geprüft. Eine Kopie bleibt auf dem Gerät.', 'Всё будет загружено и проверено. Копия останется на устройстве.'))}</span></span></label>
+        <label class="choice"><input type="radio" name="w" value="empty" ${r.demo ? 'checked' : ''}>
+          <span><b>${esc(t('Mit leerer Datenbank beginnen', 'Начать с пустой базы'))}</b><br>
+          <span class="muted">${esc(t('Die Daten auf diesem Gerät bleiben unberührt und sind ohne Anmeldung weiter erreichbar.', 'Данные на этом устройстве не трогаются и доступны без входа, как раньше.'))}</span></span></label>
+        <p class="muted">${esc(t('Tipp iPad: Wenn deine echten Daten in Partner+ auf dem Home-Bildschirm liegen, melde dich dort an und wähle dort „übernehmen“.', 'Совет для iPad: если твои настоящие данные в Partner+ на экране «Домой», войди там и выбери там «взять данные».'))}</p>
+        <div class="err" hidden></div>
+      </div>
+      <footer><button class="btn" data-a="cancel">${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="go">${L('Weiter', 'Далее')}</button></footer>`);
+    box.querySelector('[data-a=cancel]').onclick = async () => { await api.call('cloudLogout'); closeModal(); };
+    box.querySelector('[data-a=go]').onclick = () => runSetup(box.querySelector('input[name=w]:checked').value, r);
+  }
+  async function runSetup(choice, r) {
+    const box = modal(`<header><b>${L('Einrichten', 'Настройка')}</b></header>
+      <div class="body form"><p class="progress">${esc(choice === 'server' ? t('Deine Daten werden geladen …', 'Загружаю твои данные …') : choice === 'local' ? t('Daten werden hochgeladen und geprüft …', 'Загружаю и проверяю данные …') : t('Wird eingerichtet …', 'Настраиваю …'))}</p><div class="err" hidden></div></div>
+      <footer><button class="btn" data-a="back" hidden>${L('Zurück', 'Назад')}</button><button class="btn primary" data-a="retry" hidden>${L('Nochmal versuchen', 'Попробовать ещё раз')}</button></footer>`);
+    try {
+      const counts = await api.call('cloudSetup', choice);
+      box.querySelector('.progress').textContent = t(`Fertig: ${counts.contacts || 0} Kontakte. Partner+ startet neu …`, `Готово: ${counts.contacts || 0} контактов. Partner+ перезапускается …`);
+      setTimeout(() => location.reload(), 900);
+    } catch (ex) {
+      const err = box.querySelector('.err'); err.textContent = errText(ex); err.hidden = false;
+      const rb = box.querySelector('[data-a=retry]'); rb.hidden = false; rb.onclick = () => runSetup(choice, r);
+      const bb = box.querySelector('[data-a=back]'); bb.hidden = false; bb.onclick = () => afterLogin(r);
+    }
+  }
+
+  // ---------- Einladungslink (#einladung=…) ----------
+  async function openInvite(tok) {
+    const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ } };
+    let inv = null;
+    try { inv = await window.PPCloud.einladungInfo(tok); } catch (e) { toast(errText(e)); return; }
+    if (!inv) {
+      modal(`<header><b>Partner+</b><button class="btn small" data-close>✕</button></header><div class="body form"><p>${esc(t(ERR.link_ungueltig[0], ERR.link_ungueltig[1]))}</p></div><footer><button class="btn primary" data-close>OK</button></footer>`);
+      clearHash(); return;
+    }
+    const reset = inv.art === 'reset';
+    const box = modal(`<header><b>${esc(reset ? t('Neues Passwort festlegen', 'Новый пароль') : t('Willkommen bei Partner+', 'Добро пожаловать в Partner+'))}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="invForm">
+        <p>${esc(reset ? t(`Hallo ${inv.vorname}, lege ein neues Passwort fest.`, `Привет, ${inv.vorname}! Задай новый пароль.`)
+          : inv.betreuer ? t(`Hallo ${inv.vorname}, ${inv.betreuer} lädt dich zu Partner+ ein. Lege dein Passwort fest – damit meldest du dich auf allen Geräten an.`, `Привет, ${inv.vorname}! ${inv.betreuer} приглашает тебя в Partner+. Задай свой пароль — с ним ты будешь входить на всех устройствах.`)
+          : t(`Hallo ${inv.vorname}, lege dein Passwort fest – damit meldest du dich auf allen Geräten an.`, `Привет, ${inv.vorname}! Задай свой пароль — с ним ты будешь входить на всех устройствах.`))}</p>
+        <label>${L('E-Mail (dein Login)', 'E-mail (твой логин)')}<input class="inp" name="email" type="email" autocomplete="username" readonly value="${esc(inv.email)}"></label>
+        <label>${L('Passwort (mindestens 10 Zeichen)', 'Пароль (не короче 10 знаков)')}<input class="inp" name="p1" type="password" autocomplete="new-password" required></label>
+        <label>${L('Passwort wiederholen', 'Повтори пароль')}<input class="inp" name="p2" type="password" autocomplete="new-password" required></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer><span class="muted" style="margin-right:auto">${esc(t('Link gültig bis ', 'Ссылка действует до ') + fmtDT(inv.gueltig_bis))}</span><button class="btn primary" form="invForm" type="submit">${esc(reset ? t('Passwort speichern', 'Сохранить пароль') : t('Passwort festlegen und anmelden', 'Задать пароль и войти'))}</button></footer>`);
+    box.querySelector('#invForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true;
+      if (f.p1.value.length < 10) { err.textContent = t(ERR.password_short[0], ERR.password_short[1]); err.hidden = false; return; }
+      if (f.p1.value !== f.p2.value) { err.textContent = t('Die Passwörter sind nicht gleich', 'Пароли не совпадают'); err.hidden = false; return; }
+      busy(btn, true);
+      try {
+        await window.PPCloud.einladungAnnehmen(tok, f.p1.value);
+        clearHash();
+        const r = await api.call('cloudLogin', inv.email, f.p1.value);
+        await afterLogin(r);
+      } catch (ex) {
+        const k = ex.body && ex.body.error; err.textContent = k && ERR[k] ? t(ERR[k][0], ERR[k][1]) : errText(ex); err.hidden = false;
+      }
+      busy(btn, false);
+    };
+  }
+
+  // ---------- Hinweise vom Server (z. B. „du wurdest verschoben“) ----------
+  let hinweise = [];
+  hooks.hinweise = h => { hinweise = h || []; renderBanner(); };
+  hooks.status = s => { if (cloud) { cloud.sync = Object.assign({}, s); renderCloudBox(); } };
+  let changePending = false;
+  const editing = () => { const a = document.activeElement; return !$('#modal').classList.contains('hidden') || !!(a && a.closest && a.closest('#main') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('#cellmenu:not([hidden])'); };
+  hooks.change = () => { if (editing()) { changePending = true; return; } render(); };
+  document.addEventListener('focusout', () => setTimeout(() => { if (changePending && !editing()) { changePending = false; render(); } }, 300));
+
+  // ---------- Partner (einfache Liste; Baum mit Ziehen folgt in 0.9) ----------
+  const STATUS = { angelegt: ['angelegt', 'создан'], eingeladen: ['eingeladen', 'приглашён'], aktiv: ['aktiv', 'активен'], deaktiviert: ['ausgeschieden', 'выбыл'] };
+  let stufenCache = null;
+  async function viewPartner() {
+    $('#main').innerHTML = `${head('Partner', 'Партнёры', 'Deine Partner: anlegen, einladen, Stufe, Passwort zurücksetzen.', 'Твои партнёры: создать, пригласить, ступень, сброс пароля.')}<div class="loading">…</div>`;
+    let list, me;
+    try {
+      [list, stufenCache, me] = await Promise.all([api.call('partners'), stufenCache ? Promise.resolve(stufenCache) : api.call('stufen'), api.call('me')]);
+    } catch (e) { $('#main .loading').textContent = errText(e); return; }
+    cloud.partner = me;
+    const rang = c => (stufenCache.find(s => s.code === c) || {}).rang || 0;
+    const sname = c => { const s = stufenCache.find(x => x.code === c); return s ? `${s.code} · ${t(s.name_de, s.name_ru)}` : c; };
+    const above = p => p.id !== me.id && String(p.path).startsWith(me.path + '.');
+    const byId = Object.fromEntries(list.map(p => [p.id, p]));
+    // Reihenfolge: Pfad (Baum), Tiefe aus dem Pfad
+    const depth = p => String(p.path).split('.').length;
+    const minD = Math.min(...list.map(depth));
+    const rows = list.slice().sort((a, b) => String(a.path).localeCompare(String(b.path)));
+    const myRang = rang(me.stufe);
+    const stufenFor = p => stufenCache.filter(s => me.is_admin || s.rang <= myRang).filter(s => s.kann_partner || !list.some(x => x.betreuer_id === p.id && x.status !== 'deaktiviert'));
+    const body = rows.map(p => {
+      const mine = p.id === me.id, canEdit = !mine && (above(p) || me.is_admin);
+      const st = STATUS[p.status] || [p.status, p.status];
+      const stufeCell = canEdit && p.status !== 'deaktiviert'
+        ? `<select class="inp small" data-stufe="${p.id}">${stufenFor(p).map(s => `<option value="${s.code}" ${s.code === p.stufe ? 'selected' : ''}>${esc(s.code)}</option>`).join('')}</select>`
+        : esc(p.stufe);
+      const act = [];
+      if (canEdit && p.status !== 'deaktiviert' && p.status !== 'aktiv') act.push(`<button class="btn small primary" data-inv="${p.id}">${L(p.status === 'eingeladen' ? 'Neuer Link' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка' : 'Пригласить')}</button>`);
+      if (above(p) && p.status === 'aktiv') act.push(`<button class="btn small" data-reset="${p.id}">${L('Passwort zurücksetzen', 'Сбросить пароль')}</button>`);
+      return `<tr class="${mine ? 'me' : ''} ${p.status === 'deaktiviert' ? 'off' : ''}">
+        <td style="padding-left:${10 + (depth(p) - minD) * 22}px">${depth(p) > minD ? '<span class="muted">└ </span>' : ''}<b>${esc(pname(p))}</b>${mine ? ` <span class="pill">${esc(t('ich', 'я'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm"${tipA('Hauptadministrator', 'Главный администратор')}>${esc(t('Admin', 'Админ'))}</span>` : ''}
+          <div class="muted small">${esc(p.email)}${p.telefon ? ' · ' + esc(p.telefon) : ''}</div></td>
+        <td data-tip="${esc(sname(p.stufe))}">${stufeCell}</td>
+        <td><span class="pill st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span></td>
+        <td class="muted small">${p.betreuer_id && byId[p.betreuer_id] ? esc(pname(byId[p.betreuer_id])) : p.betreuer_id ? '…' : esc(t('— Wurzel —', '— корень —'))}</td>
+        <td class="muted small">${esc(fmtDT(p.letzte_sync))}</td>
+        <td class="acts">${act.join(' ')}</td></tr>`;
+    }).join('');
+    const canCreate = me.is_admin || rang(me.stufe) >= 2;
+    $('#main').innerHTML = `${head('Partner', 'Партнёры', me.is_admin ? 'Als Hauptadministrator siehst du alle Partner; Kundendaten nur deine und die deines Teams.' : 'Du siehst dich, deinen Betreuer und dein Team.', me.is_admin ? 'Как главный администратор ты видишь всех партнёров; данные клиентов — только свои и своей команды.' : 'Ты видишь себя, своего Betreuer и свою команду.',
+        canCreate ? `<button class="btn primary" id="pNew">+ ${L('Neuer Partner', 'Новый партнёр')}</button>` : '')}
+      <div class="tablewrap"><table class="grid plist"><thead><tr><th>${L('Name', 'Имя')}</th><th>${L('Stufe', 'Ступень')}</th><th>${L('Status', 'Статус')}</th><th>Betreuer</th><th>${L('Letzte Synchronisation', 'Последняя синхронизация')}</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+      <p class="muted small">${esc(t('Den Baum mit Verschieben per Ziehen, Bereiche und Admin-Rechte bringt Version 0.9.', 'Дерево с перетаскиванием, разделы и права администратора появятся в версии 0.9.'))}</p>`;
+    const pn = $('#pNew'); if (pn) pn.onclick = () => openNewPartner(list, me, rang);
+    $('#main').querySelectorAll('[data-inv]').forEach(b => b.onclick = () => makeLink(byId[b.dataset.inv], 'einladung', b));
+    $('#main').querySelectorAll('[data-reset]').forEach(b => b.onclick = () => {
+      if (!b.classList.contains('danger')) { b.classList.add('danger'); b.textContent = t('Sicher? Altes Passwort wird ungültig', 'Точно? Старый пароль перестанет работать'); return; }
+      makeLink(byId[b.dataset.reset], 'reset', b);
+    });
+    $('#main').querySelectorAll('[data-stufe]').forEach(s => s.onchange = async () => {
+      try { await call('partnerStufe', s.dataset.stufe, s.value); toast(t('Stufe gespeichert', 'Ступень сохранена')); } catch (e) { /* */ }
+      viewPartner();
+    });
+  }
+
+  function openNewPartner(list, me, rang) {
+    const myRang = rang(me.stufe);
+    const stufen = stufenCache.filter(s => me.is_admin || s.rang <= myRang);
+    const betreuer = list.filter(p => p.status !== 'deaktiviert' && (stufenCache.find(s => s.code === p.stufe) || {}).kann_partner && (me.is_admin || p.id === me.id));
+    const box = modal(`<header><b>${L('Neuer Partner', 'Новый партнёр')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form grid2" id="npForm">
+        <label>${L('Vorname', 'Имя')}<input class="inp" name="vorname" required></label>
+        <label>${L('Nachname', 'Фамилия')}<input class="inp" name="nachname"></label>
+        <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" required></label>
+        <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel"></label>
+        <label>${L('Stufe', 'Ступень')}<select class="inp" name="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === 'VM' ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></label>
+        <label>Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === me.id ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
+        <div class="err" hidden style="grid-column:1/-1"></div>
+      </form>
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="npForm">${L('Anlegen und Einladungslink erstellen', 'Создать и сделать ссылку-приглашение')}</button></footer>`);
+    box.querySelector('#npForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try {
+        const root = f.betreuer.value === '__root';
+        const id = await api.call('partnerAnlegen', { vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim(), telefon: f.telefon.value.trim(), stufe: f.stufe.value, betreuer: root ? null : f.betreuer.value, wurzel: root });
+        await makeLink({ id, vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim() }, 'einladung');
+        if (state.view === 'partner') viewPartner();
+      } catch (ex) { err.textContent = errText(ex); err.hidden = false; busy(btn, false); }
+    };
+  }
+
+  // Einmal-Link erzeugen und teilen (WhatsApp, Nachrichten, Kopieren)
+  async function makeLink(p, art, btn) {
+    busy(btn, true);
+    let tok;
+    try { tok = await api.call('einladung', p.id, art); } catch (e) { toast(errText(e)); busy(btn, false); return; }
+    busy(btn, false);
+    const link = window.PPCloud.link(tok);
+    const me = cloud.partner;
+    const text = art === 'reset'
+      ? t(`Hallo ${p.vorname}, hier ist dein Link für ein neues Partner+-Passwort (48 Stunden gültig): ${link}`, `Привет, ${p.vorname}! Вот ссылка для нового пароля в Partner+ (действует 48 часов): ${link}`)
+      : t(`Hallo ${p.vorname}, ich lade dich zu Partner+ ein. Öffne den Link und lege dein Passwort fest (7 Tage gültig). Dein Login: ${p.email}\n${link}\n${pname(me)}`, `Привет, ${p.vorname}! Приглашаю тебя в Partner+. Открой ссылку и задай пароль (действует 7 дней). Твой логин: ${p.email}\n${link}\n${pname(me)}`);
+    const box = modal(`<header><b>${esc(art === 'reset' ? t('Link für neues Passwort', 'Ссылка для нового пароля') : t('Einladungslink', 'Ссылка-приглашение'))} · ${esc(pname(p))}</b><button class="btn small" data-close>✕</button></header>
+      <div class="body form">
+        <p class="muted">${esc(t('Der Link funktioniert genau einmal. Schick ihn nur an diese Person, z. B. per WhatsApp.', 'Ссылка работает один раз. Отправь её только этому человеку, например в WhatsApp.'))}</p>
+        <textarea class="inp linktext" readonly rows="5">${esc(text)}</textarea>
+      </div>
+      <footer><button class="btn" data-a="copy">${L('Kopieren', 'Копировать')}</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a>${navigator.share ? `<button class="btn primary" data-a="share">${L('Teilen …', 'Поделиться …')}</button>` : ''}<button class="btn" data-close>${L('Fertig', 'Готово')}</button></footer>`);
+    const copy = box.querySelector('[data-a=copy]');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(text); } catch (e) { const ta = box.querySelector('textarea'); ta.select(); document.execCommand('copy'); }
+      toast(t('Kopiert', 'Скопировано'));
+    };
+    const sh = box.querySelector('[data-a=share]');
+    if (sh) sh.onclick = async () => { try { await navigator.share({ text }); } catch (e) { /* abgebrochen */ } };
+  }
+
+  // ---------- Abschnitt „Cloud“ auf der Seite Daten ----------
+  async function cloudSection() {
+    if (!window.PPCloud || api.mode !== 'web') return '';
+    if (!cloud) return `<div class="section"><h3>${L('Cloud', 'Облако')}</h3>
+      <p>${esc(t('Du arbeitest ohne Anmeldung: die Daten liegen nur auf diesem Gerät. Mit der Einladung deines Betreuers meldest du dich an – dann sind deine Daten in der Cloud gesichert und auf allen Geräten gleich.', 'Ты работаешь без входа: данные только на этом устройстве. По приглашению своего Betreuer ты входишь — тогда данные сохраняются в облаке и одинаковы на всех устройствах.'))}</p>
+      <div class="toolbar"><button class="btn primary" data-cloud="login">☁ ${L('Anmelden', 'Войти')}</button></div></div>`;
+    const p = cloud.partner, s = cloud.sync || {};
+    const bn = p.betreuer_id ? await api.call('betreuerName', p.betreuer_id).catch(() => '') : '';
+    return `<div class="section"><h3>${L('Cloud', 'Облако')}</h3>
+      <p>${esc(t('Angemeldet als ', 'Вход выполнен: '))}<b>${esc(pname(p))}</b> (${esc(cloud.email || p.email)}) · ${esc(p.stufe)}${p.is_admin ? ' · ' + esc(t('Hauptadministrator', 'главный администратор')) : ''}</p>
+      <p>${esc(syncText(s))}${s.status === 'error' && s.msg ? ` <span class="muted">(${esc(s.msg)})</span>` : ''}</p>
+      ${p.betreuer_id ? `<label class="check"><input type="checkbox" id="bDarf" ${p.betreuer_darf_bearbeiten ? 'checked' : ''}> ${esc(t(`Mein Betreuer ${bn} darf meine Daten ändern`, `Мой Betreuer ${bn} может изменять мои данные`))}</label>
+        <p class="muted small">${esc(t('Sehen kann dein Betreuer deine Daten immer; ändern nur, wenn du das hier erlaubst.', 'Видеть твои данные Betreuer может всегда, изменять — только если ты разрешишь здесь.'))}</p>` : ''}
+      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div></div>`;
+  }
+  function bindCloudSection() {
+    const cb = $('#bDarf');
+    if (cb) cb.onchange = async () => { try { cloud.partner = await call('betreuerDarf', cb.checked); toast(t('Gespeichert', 'Сохранено')); } catch (e) { cb.checked = !cb.checked; } };
+    document.querySelectorAll('[data-a2]').forEach(b => b.onclick = async () => {
+      if (b.dataset.a2 === 'syncNow') { await call('syncNow'); viewDaten(); return; }
+      if (b.dataset.a2 === 'logout') {
+        if (!b.classList.contains('confirm')) {
+          b.classList.add('confirm');
+          b.textContent = cloud.sync && cloud.sync.pending ? t('Noch nicht alles gesendet – trotzdem abmelden?', 'Ещё не всё отправлено — всё равно выйти?') : t('Wirklich abmelden? Nochmal tippen', 'Точно выйти? Нажми ещё раз');
+          return;
+        }
+        await call('cloudLogout'); location.reload();
+      }
+    });
+  }
+
   // ---------- Start ----------
   (async function start() {
     try {
@@ -1048,9 +1481,12 @@
       document.documentElement.lang = lang;
       info = await call('info');
       if (!info.products && window.Core) info.products = window.Core.PRODUCT_GROUPS;
+      if (api.mode === 'web' && info.cloud) cloud = await api.call('cloudState');
       renderSide();
       await render();
       renderBanner();
+      const inv = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash);
+      if (inv && window.PPCloud) openInvite(inv[1]);
     } catch (e) {
       $('#main').innerHTML = `<div class="loading">${esc(t('Fehler beim Start: ', 'Ошибка запуска: '))}${esc(e.message || e)}</div>`;
     }

@@ -1,0 +1,152 @@
+/*
+ * Partner+ – Verbindung zur Cloud (Supabase: Anmeldung, Datenbank-API, Einladungs-Funktion).
+ * Bewusst ohne Bibliothek: nur fetch, damit die App offline klein und vorhersehbar bleibt.
+ * Der „publishable key“ ist öffentlich; die Rechte prüft die Datenbank (RLS).
+ */
+(function (root) {
+  'use strict';
+  const URL = 'https://hazlaagqgrqxeoeplzdp.supabase.co';
+  const KEY = 'sb_publishable_KzmMudoOt-vyYZJ16HbilQ_AUtjKxyk';
+  const SKEY = 'pp-cloud';
+  const SITE = 'https://oleksii-onufriienko.github.io/partnerplus/';
+
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { session = null; }
+  const save = () => { try { if (session) localStorage.setItem(SKEY, JSON.stringify(session)); else localStorage.removeItem(SKEY); } catch (e) { /* */ } };
+
+  class CloudError extends Error {
+    constructor(msg, extra) { super(msg); Object.assign(this, extra || {}); }
+  }
+
+  async function http(path, opts) {
+    opts = opts || {};
+    const headers = Object.assign({ apikey: KEY }, opts.headers || {});
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    let res;
+    try {
+      res = await fetch(URL + path, { method: opts.method || 'GET', headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    } catch (e) {
+      throw new CloudError('offline', { offline: true });
+    }
+    const text = await res.text();
+    let json = null; try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+    if (!res.ok) {
+      const code = (json && (json.error_code || json.code || json.error)) || String(res.status);
+      const msg = (json && (json.message || json.msg || json.error_description || json.error)) || text || String(res.status);
+      throw new CloudError(msg, { status: res.status, code, body: json });
+    }
+    return json;
+  }
+
+  function takeTokens(j) {
+    session = Object.assign(session || {}, {
+      access_token: j.access_token, refresh_token: j.refresh_token,
+      expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600),
+      user_id: j.user && j.user.id, email: j.user && j.user.email,
+    });
+    save();
+  }
+
+  let refreshing = null;
+  async function refresh() {
+    if (!session || !session.refresh_token) throw new CloudError('nicht_angemeldet', { auth: true });
+    if (!refreshing) {
+      refreshing = http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: session.refresh_token } })
+        .then(takeTokens)
+        .catch(e => { if (e.status === 400 || e.status === 401 || e.status === 403) { e.auth = true; session.expired = true; save(); } throw e; })
+        .finally(() => { refreshing = null; });
+    }
+    return refreshing;
+  }
+  async function token() {
+    if (!session || !session.access_token) throw new CloudError('nicht_angemeldet', { auth: true });
+    if (session.expires_at - 60 < Date.now() / 1000) await refresh();
+    return session.access_token;
+  }
+  /** Aufruf mit Anmeldung; bei abgelaufenem Token einmal erneuern und wiederholen. */
+  async function authed(path, opts) {
+    opts = opts || {};
+    const go = async () => http(path, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + await token() }) }));
+    try { return await go(); } catch (e) {
+      if (e.status === 401 && !opts._retry) { await refresh(); opts._retry = true; return go(); }
+      throw e;
+    }
+  }
+  const rpc = (name, args) => authed('/rest/v1/rpc/' + name, { method: 'POST', body: args || {} });
+  const get = path => authed('/rest/v1/' + path);
+
+  const Cloud = {
+    URL, SITE,
+    get session() { return session; },
+    loggedIn: () => !!(session && session.access_token && session.partner),
+    partnerId: () => session && session.partner && session.partner.id,
+
+    async signIn(email, password) {
+      const j = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: String(email || '').trim().toLowerCase(), password } });
+      session = null; takeTokens(j);
+      const rows = await get('partners?select=*&user_id=eq.' + encodeURIComponent(session.user_id));
+      if (!rows || !rows.length) { await Cloud.signOut(); throw new CloudError('kein_partner', { code: 'kein_partner' }); }
+      session.partner = rows[0]; save();
+      return session.partner;
+    },
+    async signOut() {
+      try { if (session && session.access_token) await http('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token } }); } catch (e) { /* offline: trotzdem lokal abmelden */ }
+      session = null; save();
+    },
+    /** Eigene Partnerzeile neu laden (Stufe, Admin, Bereiche …) */
+    async me() {
+      const rows = await get('partners?select=*&id=eq.' + encodeURIComponent(Cloud.partnerId()));
+      if (rows && rows[0]) { session.partner = rows[0]; save(); }
+      return session.partner;
+    },
+    rpc, get,
+
+    // ----- Daten (Tabelle records) -----
+    async push(ownerId, records) {
+      for (let i = 0; i < records.length; i += 200) {
+        const part = records.slice(i, i + 200).map(r => ({ owner_id: ownerId, tbl: r.tbl, uid: r.uid, data: r.data == null ? null : r.data, deleted: !!r.deleted }));
+        await authed('/rest/v1/records?on_conflict=owner_id,tbl,uid', { method: 'POST', body: part, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
+      }
+    },
+    async pull(ownerId, since) {
+      const out = []; let from = since || 0;
+      for (;;) {
+        const rows = await get(`records?select=tbl,uid,data,deleted,rev&owner_id=eq.${encodeURIComponent(ownerId)}&rev=gt.${from}&order=rev.asc&limit=1000`);
+        out.push(...rows);
+        if (rows.length < 1000) break;
+        from = rows[rows.length - 1].rev;
+      }
+      return out;
+    },
+    async serverKeys(ownerId) {
+      const out = []; let from = 0;
+      for (;;) {
+        const rows = await get(`records?select=tbl,uid,rev&owner_id=eq.${encodeURIComponent(ownerId)}&deleted=is.false&rev=gt.${from}&order=rev.asc&limit=1000`);
+        out.push(...rows);
+        if (rows.length < 1000) break;
+        from = rows[rows.length - 1].rev;
+      }
+      return out;
+    },
+    async maxRev(ownerId) {
+      const r = await get(`records?select=rev&owner_id=eq.${encodeURIComponent(ownerId)}&order=rev.desc&limit=1`);
+      return r && r[0] ? r[0].rev : 0;
+    },
+    async serverCounts(ownerId) {
+      const o = {}; for (const k of await Cloud.serverKeys(ownerId)) o[k.tbl] = (o[k.tbl] || 0) + 1; return o;
+    },
+
+    // ----- Partner, Hinweise -----
+    stufen: () => get('stufen?select=*&order=rang'),
+    partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at&order=path'),
+    hinweise: () => get('hinweise?select=*&gelesen=eq.false&order=zeit'),
+    hinweisGelesen: id => authed('/rest/v1/hinweise?id=eq.' + id, { method: 'PATCH', body: { gelesen: true }, headers: { Prefer: 'return=minimal' } }),
+
+    // ----- Einladung (ohne Anmeldung) -----
+    einladungInfo: tok => http('/rest/v1/rpc/einladung_info', { method: 'POST', body: { p_token: tok } }),
+    einladungAnnehmen: (tok, password) => http('/functions/v1/einladung-annehmen', { method: 'POST', body: { token: tok, password } }),
+    link: (tok) => SITE + '#einladung=' + tok,
+  };
+
+  root.PPCloud = Cloud;
+})(typeof self !== 'undefined' ? self : this);
