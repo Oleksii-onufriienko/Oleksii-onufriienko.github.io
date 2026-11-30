@@ -196,7 +196,6 @@
   const VIEWS = [
     { id: 'kontakte', de: 'Kontakt-Potenzial', ru: 'Потенциал контактов' },
     { id: 'kunden', de: 'Kundenbestand', ru: 'Клиентская база' },
-    { id: 'gaeste', de: 'BIS-Gäste', ru: 'Гости BIS' },
     { id: 'ffg', de: 'Potenzial FFG', ru: 'Потенциал FFG' },
     { id: 'umsatz', de: 'Umsatzplanung', ru: 'Планирование оборота' },
     { id: 'woche', de: 'Wochenplan', ru: 'План недели' },
@@ -207,10 +206,11 @@
   const state = {
     view: 'kontakte', contacts: [],
     f: { chips: new Set(), colors: new Set(), ref: '', q: '', sort: null, dir: 1, example: true },
+    kb: { last: '', sort: null, dir: 1 }, ffgS: { sort: null, dir: 1 },
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.5.3', 'Прототип 0.5.3');
+    $('#brandSub').textContent = t('Prototyp 0.6', 'Прототип 0.6');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -246,7 +246,7 @@
   async function render() {
     state.contacts = await call('listContacts');
     refreshNav();
-    const fn = { kontakte: viewKontakte, kunden: viewKunden, gaeste: viewGaeste, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, daten: viewDaten }[state.view];
+    const fn = { kontakte: viewKontakte, kunden: viewKunden, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, daten: viewDaten }[state.view];
     await fn();
   }
 
@@ -255,6 +255,35 @@
     ? `<button class="dot ${sel.includes(s.key) ? 'on' : ''}" style="--c:${s.color}" data-sel="${s.key}" data-tip="${esc(selLabel(s))}"></button>`
     : (sel.includes(s.key) ? `<span class="dot on" style="--c:${s.color}" data-tip="${esc(selLabel(s))}"></span>` : '')).join('')}</span>`;
   const legend = () => `<div class="legend"><b>${L('Selektion:', 'Селекция:')}</b>${SEL.map(s => `<span class="item"><span class="dot on" style="--c:${s.color}"></span>${L(s.label, s.ru)}</span>`).join('')}<span class="muted">· ${L('Mehrere Kreise pro Person möglich.', 'Можно несколько кружков на одного человека.')}</span></div>`;
+  // Sortierung per Klick auf Spaltenkopf: auf → ab → aus. Leere Werte immer ans Ende.
+  function sortRows(rows, s, get) {
+    if (!s.sort) return rows;
+    const g = get || ((r, k) => r[k]);
+    return rows.slice().sort((a, b) => {
+      const x = g(a, s.sort), y = g(b, s.sort);
+      const ex = x == null || x === '', ey = y == null || y === '';
+      if (ex || ey) return ex === ey ? 0 : ex ? 1 : -1;
+      if (typeof x === 'number' && typeof y === 'number') return (x - y) * s.dir;
+      return String(x).localeCompare(String(y), 'de', { numeric: true }) * s.dir;
+    });
+  }
+  const sortMark = (s, k) => (s.sort === k ? (s.dir > 0 ? ' ▲' : ' ▼') : '');
+  function bindSort(root, s, rerender, firstDir) {
+    root.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.sort, d0 = firstDir ? firstDir(k) : 1;
+      if (s.sort === k) { if (s.dir === d0) s.dir = -d0; else { s.sort = null; s.dir = 1; } } else { s.sort = k; s.dir = d0; }
+      rerender();
+    });
+  }
+  // Feste Spalten links (Klasse "sl"): Abstand je Zeile aus den Breiten davor
+  function stickCols(root) {
+    root.querySelectorAll('table').forEach(tbl => {
+      for (const tr of tbl.rows) {
+        let left = 0; const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
+        cs.forEach((c, i) => { c.style.left = left + 'px'; left += c.offsetWidth; c.classList.toggle('sl-last', i === cs.length - 1); });
+      }
+    });
+  }
   const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
   function armDelete(btn, action) {
     if (btn.classList.contains('confirm')) { action(); return; }
@@ -282,7 +311,8 @@
     { f: 'bis', de: 'BIS', ru: 'BIS', t: 'x', ex: '×', tipDe: 'Berufsinformationsseminar besucht', tipRu: 'Был на BIS (информационный семинар о профессии)' },
     { f: 'efs', de: 'EFS', ru: 'EFS', t: 'x', ex: '×', tipDe: 'Einführungsseminar besucht (2. Teil nach dem BIS)', tipRu: 'Был на EFS (вводный семинар, вторая часть после BIS)' },
     { f: 'kunde', de: 'Kunde', ru: 'Клиент', t: 'x', ex: '×', tipDe: 'Ist Kunde → erscheint im Kundenbestand', tipRu: 'Клиент → появляется в клиентской базе' },
-    { f: 'vip_vm', de: 'VIP / VM', ru: 'VIP / VM', t: 'x', ex: '×', tipDe: 'VIP-Kunde', tipRu: 'VIP-клиент' },
+    { f: 'vm', de: 'VM', ru: 'VM', t: 'x', ex: '', tipDe: 'Ist Vermögensberater (VM) geworden', tipRu: 'Стал финансовым консультантом (VM)' },
+    { f: 'vip', de: 'VIP', ru: 'VIP', t: 'x', ex: '×', tipDe: 'VIP-Kunde', tipRu: 'VIP-клиент' },
     { f: 'bemerkungen', de: 'Bemerkungen', ru: 'Заметки', t: 'text', w: 220, ex: 'Will Haus kaufen' },
   ];
   const colHead = col => {
@@ -298,7 +328,8 @@
     { id: 'efs', de: 'EFS', ru: 'EFS', test: c => c.efs },
     { id: 'kunde', de: 'Kunden', ru: 'Клиенты', test: c => c.kunde },
     { id: 'nichtkunde', de: 'Noch kein Kunde', ru: 'Ещё не клиент', test: c => !c.kunde },
-    { id: 'vip', de: 'VIP / VM', ru: 'VIP / VM', test: c => c.vip_vm },
+    { id: 'vm', de: 'VM', ru: 'VM', test: c => c.vm },
+    { id: 'vip', de: 'VIP', ru: 'VIP', test: c => c.vip },
     { id: 'ohnesel', de: 'Ohne Selektion', ru: 'Без селекции', test: c => !c.selektion },
   ];
   function filtered() {
@@ -322,13 +353,13 @@
     return rows;
   }
   function contactRow(c, i) {
-    return `<tr data-id="${c.id}"><td class="nr">${i + 1}</td>${COLS.map(col => {
+    return `<tr data-id="${c.id}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
       const v = c[col.f];
       if (col.t === 'x') return `<td class="c">${xBtn(col.f, v)}</td>`;
       if (col.t === 'sel') return `<td>${dots(c.selektion || '', true)}</td>`;
       const cls = col.t === 'num' ? 'cell num' : 'cell';
       const list = col.t === 'ref' ? ' list="refs"' : '';
-      return `<td style="min-width:${col.w}px"><input class="${cls}" data-f="${col.f}" value="${esc(v)}"${list}${col.t === 'num' ? ' inputmode="numeric"' : ''}></td>`;
+      return `<td class="${col.f === 'name' ? 'sl' : ''}" style="min-width:${col.w}px"><input class="${cls}" data-f="${col.f}" value="${esc(v)}"${list}${col.t === 'num' ? ' inputmode="numeric"' : ''}></td>`;
     }).join('')}<td>${delBtn('data-delc')}</td></tr>`;
   }
   async function viewKontakte() {
@@ -352,10 +383,10 @@
         ${f.chips.size || f.colors.size || f.ref || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : ''}
         <span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length} контактов` : `<b>${rows.length}</b> von ${state.contacts.length} Kontakten`}</span>
       </div>
-      <div class="tablewrap"><table class="grid" id="ct"><thead><tr><th class="nr">#</th>
-        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th>
+      <div class="tablewrap"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
+        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th>
       </tr></thead><tbody>
-        ${f.example ? `<tr class="example"><td class="nr"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots('RBGO', false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
+        ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots('RBGO', false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
         ${rows.map(contactRow).join('') || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
       </tbody></table></div>
       <datalist id="refs">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
@@ -381,6 +412,7 @@
       if (f.sort === k) { if (f.dir === 1) f.dir = -1; else { f.sort = null; f.dir = 1; } } else { f.sort = k; f.dir = 1; }
       viewKontakte();
     });
+    stickCols(m);
     const tbody = m.querySelector('#ct tbody');
     tbody.addEventListener('change', async e => {
       const inp = e.target.closest('input[data-f]'); if (!inp) return;
@@ -422,36 +454,66 @@
   // Kundenbestand
   // =====================================================================
   async function viewKunden() {
-    const groups = (info.products) || window.Core.PRODUCT_GROUPS;
+    const groups = window.Core.PRODUCT_GROUPS;
     const products = groups.flatMap(g => g.items);
-    const kunden = await call('listKunden');
+    const all = await call('listKunden');
     const today = new Date().toISOString().slice(0, 10);
+    const ago = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
+    const kb = state.kb;
+    const LAST = [
+      { id: '', de: 'Alle', ru: 'Все', test: () => true },
+      { id: '3', de: 'Letzter Termin > 3 Monate', ru: 'Последняя встреча > 3 мес.', test: k => k.letzter && k.letzter < ago(3) },
+      { id: '6', de: 'Letzter Termin > 6 Monate', ru: 'Последняя встреча > 6 мес.', test: k => k.letzter && k.letzter < ago(6) },
+      { id: 'none', de: 'Ohne Datum', ru: 'Без даты', test: k => !k.letzter },
+    ];
+    const lf = LAST.find(x => x.id === kb.last) || LAST[0];
+    const getK = (k, key) => key.startsWith('p:') ? (k.products.includes(key.slice(2)) ? 1 : 0) : key === 'vip' ? (k.vip ? 1 : 0) : /^empf/.test(key) ? (k[key] || 0) : k[key];
+    const kunden = sortRows(all.filter(lf.test), kb, getK);
     const n = kunden.length;
     const cov = products.map(p => kunden.filter(k => k.products.includes(p)).length);
     const shade = v => { const r = n ? v / n : 0; return `background:rgba(42,120,214,${0.08 + r * 0.75});color:${r > 0.5 ? '#fff' : 'var(--ink)'}`; };
+    // Abschnitte: Produktgruppen + Service + Empfehlungen + VIP; jede Gruppe bekommt Trennlinie links und abwechselnd einen leichten Farbton
+    const SECT = [
+      ...groups.map(g => ({ de: g.group, ru: g.ru || g.group, cols: g.items.map(p => ({ key: 'p:' + p, de: p, ru: p, kind: 'p', p })) })),
+      { de: 'Service', ru: 'Сервис', cols: [{ key: 'letzter', de: 'Letzter', ru: 'Последний', kind: 'date' }, { key: 'naechster', de: 'Nächster', ru: 'Следующий', kind: 'date' }, { key: 'grund', de: 'Grund', ru: 'Причина', kind: 'text' }] },
+      { de: 'Empfehlungen', ru: 'Рекомендации', cols: [{ key: 'empf_kunden', de: 'Kunden', ru: 'Клиенты', kind: 'num' }, { key: 'empf_partner', de: 'Partner', ru: 'Партнёры', kind: 'num' }] },
+      { de: 'VIP', ru: 'VIP', cols: [{ key: 'vip', de: 'VIP-Kunde', ru: 'VIP-клиент', kind: 'vip' }] },
+    ];
+    const cc = (si, ci) => `gt${si % 2}${ci === 0 ? ' g0' : ''}`;
+    const cell = (k, c) => {
+      if (c.kind === 'p') return `<button class="pc ${k.products.includes(c.p) ? 'on' : ''}" data-p="${esc(c.p)}" aria-label="${esc(c.p)}"></button>`;
+      if (c.kind === 'vip') return `<button class="pc vipc ${k.vip ? 'on' : ''}" data-vip aria-label="VIP"></button>`;
+      if (c.kind === 'date') { const od = c.key === 'naechster' && k.naechster && k.naechster < today; return `<input class="cell ${od ? 'overdue' : ''}" type="date" data-k="${c.key}" value="${esc(k[c.key])}"${od ? ` data-tip="${esc(t('Termin überfällig', 'Встреча просрочена'))}"` : ''}>`; }
+      if (c.kind === 'num') return `<input class="cell num" data-k="${c.key}" value="${k[c.key] || 0}" inputmode="numeric" style="width:38px">`;
+      return `<input class="cell" data-k="${c.key}" value="${esc(k[c.key])}" style="width:120px">`;
+    };
+    const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
     $('#main').innerHTML = `
-      ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die letzte Zeile zeigt Lücken im Bestand.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Нижняя строка показывает пробелы.')}
+      ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die letzte Zeile zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Нижняя строка показывает пробелы. Клик по заголовку колонки сортирует.')}
+      <div class="toolbar"><span class="muted">${L('Letzter Termin:', 'Последняя встреча:')}</span>
+        ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
+        <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
       <div class="tablewrap"><table class="grid kb"><thead>
-        <tr><th rowspan="2" class="nr">#</th><th rowspan="2" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}</th><th rowspan="2">${L('VM Name', 'Консультант')}</th>
-          ${groups.map(g => `<th class="grp" colspan="${g.items.length}">${L(g.group, g.ru || g.group)}</th>`).join('')}
-          <th class="grp" colspan="3">${L('Service', 'Сервис')}</th><th class="grp" colspan="3">${L('Empfehlungen', 'Рекомендации')}</th></tr>
-        <tr>${groups.map(g => g.items.map((p, i) => `<th class="v ${i === 0 ? 'g0' : ''}">${p}</th>`).join('')).join('')}
-          <th class="g0">${L('Letzter', 'Последний')}</th><th>${L('Nächster', 'Следующий')}</th><th>${L('Grund', 'Причина')}</th><th class="v g0">${L('Kunden', 'Клиенты')}</th><th class="v">${L('Partner', 'Партнёры')}</th><th class="v">VIP</th></tr>
+        <tr><th rowspan="2" class="nr sl">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable sl" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
+          ${SECT.map((g, si) => `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
+        <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</th>`).join('')).join('')}</tr>
       </thead><tbody>
-        ${kunden.map((k, i) => `<tr data-id="${k.id}"><td class="nr">${i + 1}</td><td><b>${esc(k.name)}</b></td>
-          <td><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>
-          ${groups.map(g => g.items.map((p, i) => `<td class="p ${i === 0 ? 'g0' : ''}"><button class="pc ${k.products.includes(p) ? 'on' : ''}" data-p="${esc(p)}" aria-label="${esc(p)}"></button></td>`).join('')).join('')}
-          <td class="g0"><input class="cell" type="date" data-k="letzter" value="${esc(k.letzter)}"></td>
-          <td><input class="cell ${k.naechster && k.naechster < today ? 'overdue' : ''}" type="date" data-k="naechster" value="${esc(k.naechster)}"${k.naechster && k.naechster < today ? ` data-tip="${esc(t('Termin überfällig', 'Встреча просрочена'))}"` : ''}></td>
-          <td><input class="cell" data-k="grund" value="${esc(k.grund)}" style="width:120px"></td>
-          ${['empf_kunden', 'empf_partner', 'empf_vip'].map((fl, i) => `<td class="${i === 0 ? 'g0' : ''}"><input class="cell num" data-k="${fl}" value="${k[fl] || 0}" style="width:38px"></td>`).join('')}
-        </tr>`).join('') || `<tr><td colspan="40" class="muted" style="padding:24px;text-align:center">${esc(t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
-      </tbody><tfoot><tr><td></td><td>${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</td><td></td>
-        ${cov.map((v, i) => `<td class="p ${groups.some(g => g.items[0] === products[i]) ? 'g0' : ''}"><div class="cov" style="${shade(v)}" data-tip="${esc(lang === 'ru' ? `${products[i]}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${products[i]}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`)}">${v}</div></td>`).join('')}
-        <td colspan="6"></td></tr></tfoot></table></div>
-      <p class="muted" style="margin-top:8px">${esc(t('Tipp: Spalten mit hellen Zahlen unten sind Lücken – gute Liste für Service-Gespräche.', 'Совет: светлые цифры внизу означают пробелы. Это хороший список для сервисных встреч.'))}</p>`;
-    const tb = $('#main tbody');
+        ${kunden.map((k, i) => `<tr data-id="${k.id}"><td class="nr sl">${i + 1}</td><td class="sl"><b>${esc(k.name)}</b></td>
+          <td class="sl"><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>
+          ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
+        </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
+      </tbody><tfoot><tr><td class="sl"></td><td class="sl">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</td><td class="sl"></td>
+        ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<td class="${cc(si, ci)}"></td>`; const v = cov[products.indexOf(c.p)]; return `<td class="p ${cc(si, ci)}"><div class="cov" style="${shade(v)}" data-tip="${esc(lang === 'ru' ? `${c.p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${c.p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`)}">${v}</div></td>`; }).join('')).join('')}
+        </tr></tfoot></table></div>
+      <p class="muted" style="margin-top:8px">${esc(t('Tipp: Spalten mit hellen Zahlen unten sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Совет: светлые цифры внизу означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}</p>`;
+    const m = $('#main');
+    stickCols(m);
+    bindSort(m, kb, viewKunden, k => (k.startsWith('p:') || k === 'vip' || /^empf/.test(k) ? -1 : 1));
+    m.querySelectorAll('[data-last]').forEach(b => b.onclick = () => { kb.last = b.dataset.last; viewKunden(); });
+    const tb = m.querySelector('tbody');
     tb.addEventListener('click', async e => {
+      const v = e.target.closest('[data-vip]');
+      if (v) { const id = +v.closest('tr').dataset.id; const on = !v.classList.contains('on'); await call('saveContact', { id, vip: on ? 1 : 0 }); v.classList.toggle('on', on); refreshCounts(); return; }
       const b = e.target.closest('[data-p]'); if (!b) return;
       const id = +b.closest('tr').dataset.id; const on = !b.classList.contains('on');
       await call('setProduct', id, b.dataset.p, on); b.classList.toggle('on', on);
@@ -518,7 +580,9 @@
     const settings = await call('getSettings');
     const ziel = parseInt(settings.ffg_ziel, 10) || 20;
     const y = state.year, mo = state.month;
-    const list = await call('listFfg', y, mo);
+    const fs = state.ffgS;
+    const score = c => ((c.selektion || '').includes('O') ? 8 : 0) + ((c.selektion || '').includes('R') ? 4 : 0) + ((c.selektion || '').includes('G') ? 2 : 0) + ((c.selektion || '').includes('B') ? 1 : 0);
+    const list = sortRows(await call('listFfg', y, mo), fs, (r, k) => (k === 'selektion' ? score(r) : ['angerufen', 'termin', 'ffg_done'].includes(k) ? (r[k] ? 1 : 0) : r[k]));
     const counts = await Promise.all(MONTHS_DE.map((_, i) => call('listFfg', y, i + 1).then(r => r.length)));
     const done = list.filter(r => r.ffg_done).length;
     $('#main').innerHTML = `
@@ -528,12 +592,14 @@
       <div class="toolbar"><b>${esc(mon(mo - 1))} ${y}:</b> ${list.length} ${esc(t('von', 'из'))} <input class="inp" id="ziel" value="${ziel}" style="width:50px;text-align:right"> ${esc(t('Kontakten geplant', 'контактов запланировано'))}
         <div class="progress" data-tip="${list.length} / ${ziel}"><div style="width:${Math.min(100, list.length / ziel * 100)}%"></div></div>
         <span class="count">${esc(lang === 'ru' ? `Позвонили ${list.filter(r => r.angerufen).length} · Встреча ${list.filter(r => r.termin).length} · FFG проведено ${done}` : `Angerufen ${list.filter(r => r.angerufen).length} · Termin ${list.filter(r => r.termin).length} · FFG geführt ${done}`)}</span></div>
-      <div class="tablewrap"><table class="grid"><thead><tr><th class="nr">#</th><th>${L('Name, Vorname', 'Фамилия, имя')}</th><th>${L('Selektion', 'Селекция')}</th><th>${L('Telefon', 'Телефон')}</th><th class="c">${L('Angerufen', 'Позвонили')}</th><th class="c">${L('Termin', 'Встреча')}</th><th class="c">${L('FFG geführt', 'FFG проведено')}</th><th>${L('Notiz', 'Заметка')}</th><th></th></tr></thead>
-      <tbody>${list.map((r, i) => `<tr data-id="${r.id}"><td class="nr">${i + 1}</td><td><b>${esc(r.name)}</b></td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
+      <div class="tablewrap"><table class="grid"><thead><tr><th class="nr sl">#</th>${[['name', 'Name, Vorname', 'Фамилия, имя', ' sl'], ['selektion', 'Selektion', 'Селекция', ''], ['telefon', 'Telefon', 'Телефон', ''], ['angerufen', 'Angerufen', 'Позвонили', ' c'], ['termin', 'Termin', 'Встреча', ' c'], ['ffg_done', 'FFG geführt', 'FFG проведено', ' c'], ['notiz', 'Notiz', 'Заметка', '']].map(([k, de, ru, cl]) => `<th class="sortable${cl}" data-sort="${k}">${L(de, ru)}${sortMark(fs, k)}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${list.map((r, i) => `<tr data-id="${r.id}"><td class="nr sl">${i + 1}</td><td class="sl"><b>${esc(r.name)}</b></td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
         ${['angerufen', 'termin', 'ffg_done'].map(fl => `<td class="c">${xBtn(fl, r[fl])}</td>`).join('')}
         <td><input class="cell" data-n="notiz" value="${esc(r.notiz)}" style="min-width:220px"></td><td>${delBtn('data-delf')}</td></tr>`).join('') || `<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">${esc(t('Für diesen Monat noch keine Kontakte ausgewählt.', 'На этот месяц контакты ещё не выбраны.'))}</td></tr>`}
       </tbody></table></div>`;
     bindYear(viewFfg);
+    stickCols($('#main'));
+    bindSort($('#main'), fs, viewFfg, k => (['selektion', 'angerufen', 'termin', 'ffg_done'].includes(k) ? -1 : 1));
     document.querySelectorAll('.tabs [data-m]').forEach(b => b.onclick = () => { state.month = +b.dataset.m; viewFfg(); });
     $('#ziel').onchange = async e => { await call('saveSetting', 'ffg_ziel', parseInt(e.target.value, 10) || 20); viewFfg(); };
     $('#pick').onclick = () => pickContacts(list.map(r => r.contact_id), async ids => { await call('addFfg', y, mo, ids); viewFfg(); });
@@ -548,22 +614,44 @@
   }
   function pickContacts(exclude, onDone) {
     const sel = new Set(); let colorF = '';
-    const score = c => (c.selektion.includes('O') ? 8 : 0) + (c.selektion.includes('R') ? 4 : 0) + (c.selektion.includes('G') ? 2 : 0) + (c.selektion.includes('B') ? 1 : 0);
+    const ps = state.pickS || (state.pickS = { sort: null, dir: 1 });
+    const score = c => ((c.selektion || '').includes('O') ? 8 : 0) + ((c.selektion || '').includes('R') ? 4 : 0) + ((c.selektion || '').includes('G') ? 2 : 0) + ((c.selektion || '').includes('B') ? 1 : 0);
     const cnt = () => (lang === 'ru' ? `выбрано: ${sel.size}` : `${sel.size} ausgewählt`);
+    const PC = [
+      { k: 'name', de: 'Name, Vorname', ru: 'Фамилия, имя', cl: ' sl' },
+      { k: 'selektion', de: 'Selektion', ru: 'Селекция', cl: '' },
+      { k: 'eigenkontakt', de: 'Eigenkontakt', ru: 'Свой контакт', cl: ' c' },
+      { k: 'empf_von', de: 'Empf. von', ru: 'Рекоменд. от', cl: '' },
+      { k: 'kundenseminar', de: 'Kund. Seminar', ru: 'Семинар клиентов', cl: ' c' },
+      { k: 'bis', de: 'BIS', ru: 'BIS', cl: ' c' },
+    ];
+    const mark = v => (v ? '<span class="xm">×</span>' : '');
     const draw = () => {
-      const rows = state.contacts.filter(c => !exclude.includes(c.id) && c.name && (!colorF || (c.selektion || '').includes(colorF))).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, 'de'));
-      $('#modal').innerHTML = `<div class="box"><header><b>${esc(lang === 'ru' ? `Выбрать контакты на ${mon(state.month - 1).toLowerCase()}` : `Kontakte für ${mon(state.month - 1)} auswählen`)}</b>
+      let rows = state.contacts.filter(c => !exclude.includes(c.id) && c.name && (!colorF || (c.selektion || '').includes(colorF)));
+      rows = ps.sort ? sortRows(rows, ps, (c, k) => (k === 'selektion' ? score(c) : ['eigenkontakt', 'kundenseminar', 'bis'].includes(k) ? (c[k] ? 1 : 0) : c[k]))
+        : rows.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, 'de'));
+      const tipOf = c => { const parts = []; if (c.bemerkungen) parts.push(c.bemerkungen); parts.push(`${t('Telefon', 'Телефон')}: ${c.telefon || '—'}`); return parts.join('\n'); };
+      $('#modal').innerHTML = `<div class="box wide"><header><b>${esc(lang === 'ru' ? `Выбрать контакты на ${mon(state.month - 1).toLowerCase()}` : `Kontakte für ${mon(state.month - 1)} auswählen`)}</b>
         <div class="toolbar" style="margin:0"><button class="chip ${!colorF ? 'on' : ''}" data-cf="">${esc(t('alle', 'все'))}</button>${SEL.map(s => `<button class="chip ${colorF === s.key ? 'on' : ''}" data-cf="${s.key}" data-tip="${esc(selLabel(s))}"><span class="dot on" style="--c:${s.color};width:12px;height:12px"></span></button>`).join('')}</div></header>
-        <div class="body">${rows.map(c => `<label class="pickrow"><input type="checkbox" data-pid="${c.id}" ${sel.has(c.id) ? 'checked' : ''}><span><b>${esc(c.name)}</b> <span class="muted">${esc(c.bemerkungen || '')}</span></span>${dots(c.selektion || '', false)}<span class="muted">${esc(c.telefon)}</span></label>`).join('') || `<p class="muted">${esc(t('Keine weiteren Kontakte.', 'Больше контактов нет.'))}</p>`}</div>
+        <div class="body pickbody">${rows.length ? `<table class="grid picktbl"><thead><tr><th class="sl pk"></th>${PC.map(c => `<th class="sortable${c.cl}" data-sort="${c.k}">${L(c.de, c.ru)}${sortMark(ps, c.k)}</th>`).join('')}</tr></thead><tbody>
+          ${rows.map(c => `<tr data-pid="${c.id}" class="${sel.has(c.id) ? 'picked' : ''}"><td class="sl pk"><input type="checkbox" data-pid="${c.id}" ${sel.has(c.id) ? 'checked' : ''} aria-label="${esc(c.name)}"></td>
+            <td class="sl"><b class="pname" data-tip="${esc(tipOf(c))}" data-note="1">${esc(c.name)}</b></td><td>${dots(c.selektion || '', false)}</td><td class="c">${mark(c.eigenkontakt)}</td><td>${esc(c.empf_von || '')}</td><td class="c">${mark(c.kundenseminar)}</td><td class="c">${mark(c.bis)}</td></tr>`).join('')}
+          </tbody></table>` : `<p class="muted">${esc(t('Keine weiteren Kontakte.', 'Больше нет контактов.'))}</p>`}</div>
         <footer><span class="muted" style="margin-right:auto">${cnt()}</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-ok>${L('Hinzufügen', 'Добавить')}</button></footer></div>`;
+      const box = $('#modal .box');
+      stickCols(box);
+      bindSort(box, ps, () => { const sc = box.querySelector('.pickbody').scrollTop; draw(); $('#modal .pickbody').scrollTop = sc; }, k => (['selektion', 'eigenkontakt', 'kundenseminar', 'bis'].includes(k) ? -1 : 1));
     };
-    draw(); $('#modal').classList.remove('hidden');
+    $('#modal').classList.remove('hidden'); draw();
+    const toggle = (id, on) => { on ? sel.add(id) : sel.delete(id); const tr = $(`#modal tr[data-pid="${id}"]`); if (tr) { tr.classList.toggle('picked', on); tr.querySelector('input').checked = on; } $('#modal footer .muted').textContent = cnt(); };
     $('#modal').onclick = async e => {
       if (e.target.id === 'modal' || e.target.closest('[data-close]')) { $('#modal').classList.add('hidden'); return; }
       const cf = e.target.closest('[data-cf]'); if (cf) { colorF = cf.dataset.cf; draw(); return; }
-      if (e.target.closest('[data-ok]')) { $('#modal').classList.add('hidden'); if (sel.size) await onDone([...sel]); }
+      if (e.target.closest('[data-ok]')) { $('#modal').classList.add('hidden'); if (sel.size) await onDone([...sel]); return; }
+      if (e.target.closest('input[type=checkbox]')) return;
+      const tr = e.target.closest('tbody tr[data-pid]'); if (tr) { const id = +tr.dataset.pid; toggle(id, !sel.has(id)); }
     };
-    $('#modal').onchange = e => { const cb = e.target.closest('[data-pid]'); if (cb) { const id = +cb.dataset.pid; cb.checked ? sel.add(id) : sel.delete(id); $('#modal footer .muted').textContent = cnt(); } };
+    $('#modal').onchange = e => { const cb = e.target.closest('input[data-pid]'); if (cb) toggle(+cb.dataset.pid, cb.checked); };
   }
   function yearSel() { const y = now.getFullYear(); return `<select class="inp" id="year">${[y - 1, y, y + 1].map(v => `<option ${v === state.year ? 'selected' : ''}>${v}</option>`).join('')}</select>`; }
   function bindYear(fn) { $('#year').onchange = e => { state.year = +e.target.value; fn(); }; }
@@ -811,7 +899,7 @@
   // =====================================================================
   // Auswertung – für das Gespräch mit dem Bitroer
   // =====================================================================
-  const FUNNEL_RU = { 'Kontakte': 'Контакты', 'Kundenseminar': 'Семинар клиентов', 'BIS': 'BIS', 'EFS': 'EFS', 'Kunde': 'Клиент', 'VIP / VM': 'VIP / VM' };
+  const FUNNEL_RU = { 'Kontakte': 'Контакты', 'Kundenseminar': 'Семинар клиентов', 'BIS': 'BIS', 'EFS': 'EFS', 'Kunde': 'Клиент', 'VM': 'VM', 'VIP': 'VIP' };
   async function viewAuswertung() {
     const s = await call('stats', state.year);
     const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);

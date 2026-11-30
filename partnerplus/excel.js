@@ -8,18 +8,13 @@
     const selTxt = s => Core.SELEKTION.filter(o => (s || '').includes(o.key)).map(o => o.label).join(', ');
 
     let ws = wb.addWorksheet('Kontakt-Potenzial');
-    ws.columns = ['Name, Vorname', 'Selektion', 'Alter', 'Beruf / Ausbildung', 'Aktuelle Tätigkeit', 'Bezug zur Person', 'Eigenkontakt', 'Empf. von', 'LP', 'Kinder (Alter)', 'Telefon', 'Kund. Seminar', 'BIS', 'EFS', 'Kunde', 'VIP / VM', 'Bemerkungen'].map(h => ({ header: h, width: Math.max(10, h.length + 4) }));
-    for (const c of core.listContacts()) ws.addRow([c.name, selTxt(c.selektion), c.alter_, c.beruf, c.taetigkeit, c.bezug, x(c.eigenkontakt), c.empf_von, x(c.lp), c.kinder, c.telefon, x(c.kundenseminar), x(c.bis), x(c.efs), x(c.kunde), x(c.vip_vm), c.bemerkungen]);
+    ws.columns = ['Name, Vorname', 'Selektion', 'Alter', 'Beruf / Ausbildung', 'Aktuelle Tätigkeit', 'Bezug zur Person', 'Eigenkontakt', 'Empf. von', 'LP', 'Kinder (Alter)', 'Telefon', 'Kund. Seminar', 'BIS', 'EFS', 'Kunde', 'VM', 'VIP', 'Bemerkungen'].map(h => ({ header: h, width: Math.max(10, h.length + 4) }));
+    for (const c of core.listContacts()) ws.addRow([c.name, selTxt(c.selektion), c.alter_, c.beruf, c.taetigkeit, c.bezug, x(c.eigenkontakt), c.empf_von, x(c.lp), c.kinder, c.telefon, x(c.kundenseminar), x(c.bis), x(c.efs), x(c.kunde), x(c.vm), x(c.vip), c.bemerkungen]);
     head(ws);
 
     ws = wb.addWorksheet('Kundenbestand');
-    ws.columns = ['Name, Vorname', 'VM Name', ...Core.PRODUCTS, 'Letzter', 'Nächster', 'Grund', 'Empf. Kunden', 'Empf. Partner', 'Empf. VIP'].map(h => ({ header: h, width: Math.max(8, h.length + 3) }));
-    for (const k of core.listKunden()) ws.addRow([k.name, k.vm_name, ...Core.PRODUCTS.map(p => x(k.products.includes(p))), k.letzter, k.naechster, k.grund, k.empf_kunden, k.empf_partner, k.empf_vip]);
-    head(ws);
-
-    ws = wb.addWorksheet('BIS-Gäste');
-    ws.columns = ['Name, Vorname', 'Datum', 'BIS', 'EFS', 'Berufsstart', 'Gespräch Eltern/LP', 'Bereits Kunde', 'Eigene FFG', 'Kunde geworden', 'Empfehlungen (Anzahl)', 'VIP Kunde', 'Tel.Nr.'].map(h => ({ header: h, width: Math.max(10, h.length + 3) }));
-    for (const g of core.listGaeste()) ws.addRow([g.name, g.datum, x(g.bis), x(g.efs), x(g.berufsstart), x(g.gespraech_eltern), x(g.bereits_kunde), x(g.eigene_ffg), x(g.kunde_geworden), g.empfehlungen, x(g.vip_kunde), g.telefon]);
+    ws.columns = ['Name, Vorname', 'VM Name', ...Core.PRODUCTS, 'Letzter', 'Nächster', 'Grund', 'Empf. Kunden', 'Empf. Partner', 'VIP'].map(h => ({ header: h, width: Math.max(8, h.length + 3) }));
+    for (const k of core.listKunden()) ws.addRow([k.name, k.vm_name, ...Core.PRODUCTS.map(p => x(k.products.includes(p))), k.letzter, k.naechster, k.grund, k.empf_kunden, k.empf_partner, x(k.vip)]);
     head(ws);
 
     const year = new Date().getFullYear();
@@ -56,9 +51,9 @@
     const map = {
       name: col(/^name/), alter_: col(/^alter/), beruf: col(/^beruf/), taetigkeit: col(/tätigkeit/), bezug: col(/bezug/), eigenkontakt: col(/eigenkontakt/),
       empf_von: col(/^empf/), lp: col(/^lp$/), kinder: col(/kinder/), telefon: col(/^tel/), kundenseminar: col(/seminar/), bis: col(/^bis/), efs: col(/^efs/),
-      kunde: col(/^kunde$/), vip_vm: col(/^vip/), bemerkungen: col(/bemerk/), selektion: col(/selektion/),
+      kunde: col(/^kunde$/), vm: col(/^vm$/), vip: col(/^vip/), bemerkungen: col(/bemerk/), selektion: col(/selektion/),
     };
-    const flags = ['eigenkontakt', 'lp', 'kundenseminar', 'bis', 'efs', 'kunde', 'vip_vm'];
+    const flags = ['eigenkontakt', 'lp', 'kundenseminar', 'bis', 'efs', 'kunde', 'vm', 'vip'];
     const val = c => (c && typeof c === 'object' ? (c.text || c.result || '') : c);
     const existing = new Map(core.listContacts().map(c => [c.name.toLowerCase(), c.id]));
     let added = 0, updated = 0;

@@ -110,10 +110,14 @@
     `,
     // v3 – Kommentar je Wochenplan-Feld
     `ALTER TABLE wochenplan ADD COLUMN comment TEXT NOT NULL DEFAULT '';`,
-    // v4, v5 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v4 – „VIP / VM“ getrennt in VM (Vermögensberater geworden) und VIP (VIP-Kunde); bisheriger Wert → VIP
+    `ALTER TABLE contacts ADD COLUMN vm INTEGER DEFAULT 0;
+    ALTER TABLE contacts ADD COLUMN vip INTEGER DEFAULT 0;
+    UPDATE contacts SET vip = COALESCE(vip_vm, 0);`,
+    // v5, v6 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
-  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'bis', 'efs', 'kunde', 'vip_vm', 'bemerkungen'];
+  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
@@ -188,7 +192,7 @@
 
   // ---------- Kundenbestand ----------
   Core.prototype.listKunden = function () {
-    const rows = this.all(`SELECT c.id, c.name, c.vip_vm, k.* FROM contacts c LEFT JOIN kunden_info k ON k.contact_id=c.id WHERE c.kunde=1 ORDER BY c.name`);
+    const rows = this.all(`SELECT c.id, c.name, c.vip, c.vm, k.* FROM contacts c LEFT JOIN kunden_info k ON k.contact_id=c.id WHERE c.kunde=1 ORDER BY c.name`);
     const prods = this.all('SELECT contact_id, product FROM kunden_products');
     const map = {};
     for (const p of prods) (map[p.contact_id] = map[p.contact_id] || []).push(p.product);
@@ -291,7 +295,8 @@
       { label: 'BIS', value: cnt(x => x.bis) },
       { label: 'EFS', value: cnt(x => x.efs) },
       { label: 'Kunde', value: cnt(x => x.kunde) },
-      { label: 'VIP / VM', value: cnt(x => x.vip_vm) },
+      { label: 'VM', value: cnt(x => x.vm) },
+      { label: 'VIP', value: cnt(x => x.vip) },
     ];
     const quelle = { eigen: cnt(x => x.eigenkontakt), empf: cnt(x => (x.empf_von || '').trim()), ohne: cnt(x => !x.eigenkontakt && !(x.empf_von || '').trim()) };
     const refMap = {};
@@ -367,8 +372,8 @@
       const age = 19 + Math.floor(rnd() * 38);
       const kids = age > 29 && rnd() < 0.45 ? (rnd() < 0.5 ? `${2 + Math.floor(rnd() * 8)} J.` : `${1 + Math.floor(rnd() * 5)} / ${6 + Math.floor(rnd() * 8)} J.`) : '';
       const tel = rnd() < 0.9 ? `01${pickr(['51', '57', '60', '70', '72', '76'])} ${1000000 + Math.floor(rnd() * 8999999)}` : '';
-      this.run(`INSERT INTO contacts (name, selektion, alter_, beruf, taetigkeit, bezug, eigenkontakt, empf_von, lp, kinder, telefon, kundenseminar, bis, efs, kunde, vip_vm, bemerkungen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [nm, sel, age, beruf, tat, pickr(bezuege), eigen ? 1 : 0, empf, rnd() < 0.4 ? 1 : 0, kids, tel, ks ? 1 : 0, bis ? 1 : 0, efs ? 1 : 0, kunde ? 1 : 0, vip ? 1 : 0, pickr(bem)]);
+      this.run(`INSERT INTO contacts (name, selektion, alter_, beruf, taetigkeit, bezug, eigenkontakt, empf_von, lp, kinder, telefon, kundenseminar, bis, efs, kunde, vip, vm, bemerkungen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [nm, sel, age, beruf, tat, pickr(bezuege), eigen ? 1 : 0, empf, rnd() < 0.4 ? 1 : 0, kids, tel, ks ? 1 : 0, bis ? 1 : 0, efs ? 1 : 0, kunde ? 1 : 0, vip ? 1 : 0, kunde && rnd() < 0.12 ? 1 : 0, pickr(bem)]);
       const id = this.lastId();
       if (kunde) {
         const m1 = 1 + Math.floor(rnd() * 10), m2 = Math.min(12, m1 + 3 + Math.floor(rnd() * 6));
