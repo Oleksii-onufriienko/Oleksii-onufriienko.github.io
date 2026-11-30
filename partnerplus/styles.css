@@ -291,7 +291,6 @@ nav a[data-tip] { position: relative; }
 table.grid.picktbl { min-width: 600px; }
 
 /* Kundenbestand: kompakter, Abdeckung oben im Kopf */
-.tablewrap:has(.grid.kb) { max-height: calc(100dvh - 190px); }
 .grid.kb td { height: 30px; }
 .grid.kb .pc { width: 20px; height: 20px; }
 .grid.kb tr.covrow th { padding: 4px 2px; font-weight: 600; border-bottom: 1px solid var(--grp-sep); }
@@ -300,3 +299,4 @@ table.grid.picktbl { min-width: 600px; }
   .grid.kb td { height: 34px; }
   .grid.kb .pc { width: 24px; height: 24px; }
 }
+.grid.kb td.sl, .grid.kb th.sl { padding-left: 10px; }

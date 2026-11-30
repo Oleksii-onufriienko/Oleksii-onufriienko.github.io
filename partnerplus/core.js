@@ -114,10 +114,12 @@
     `ALTER TABLE contacts ADD COLUMN vm INTEGER DEFAULT 0;
     ALTER TABLE contacts ADD COLUMN vip INTEGER DEFAULT 0;
     UPDATE contacts SET vip = COALESCE(vip_vm, 0);`,
-    // v5, v6 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v5 – Potenzial BIS (Kandidat für das Berufsinformationsseminar)
+    `ALTER TABLE contacts ADD COLUMN pot_bis INTEGER DEFAULT 0;`,
+    // v6, v7 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
-  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen'];
+  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
@@ -372,8 +374,8 @@
       const age = 19 + Math.floor(rnd() * 38);
       const kids = age > 29 && rnd() < 0.45 ? (rnd() < 0.5 ? `${2 + Math.floor(rnd() * 8)} J.` : `${1 + Math.floor(rnd() * 5)} / ${6 + Math.floor(rnd() * 8)} J.`) : '';
       const tel = rnd() < 0.9 ? `01${pickr(['51', '57', '60', '70', '72', '76'])} ${1000000 + Math.floor(rnd() * 8999999)}` : '';
-      this.run(`INSERT INTO contacts (name, selektion, alter_, beruf, taetigkeit, bezug, eigenkontakt, empf_von, lp, kinder, telefon, kundenseminar, bis, efs, kunde, vip, vm, bemerkungen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [nm, sel, age, beruf, tat, pickr(bezuege), eigen ? 1 : 0, empf, rnd() < 0.4 ? 1 : 0, kids, tel, ks ? 1 : 0, bis ? 1 : 0, efs ? 1 : 0, kunde ? 1 : 0, vip ? 1 : 0, kunde && rnd() < 0.12 ? 1 : 0, pickr(bem)]);
+      this.run(`INSERT INTO contacts (name, selektion, alter_, beruf, taetigkeit, bezug, eigenkontakt, empf_von, lp, kinder, telefon, kundenseminar, pot_bis, bis, efs, kunde, vip, vm, bemerkungen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [nm, sel, age, beruf, tat, pickr(bezuege), eigen ? 1 : 0, empf, rnd() < 0.4 ? 1 : 0, kids, tel, ks ? 1 : 0, !bis && rnd() < 0.3 ? 1 : 0, bis ? 1 : 0, efs ? 1 : 0, kunde ? 1 : 0, vip ? 1 : 0, kunde && rnd() < 0.12 ? 1 : 0, pickr(bem)]);
       const id = this.lastId();
       if (kunde) {
         const m1 = 1 + Math.floor(rnd() * 10), m2 = Math.min(12, m1 + 3 + Math.floor(rnd() * 6));

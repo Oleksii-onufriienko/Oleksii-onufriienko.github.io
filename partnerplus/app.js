@@ -210,7 +210,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.6.1', 'Прототип 0.6.1');
+    $('#brandSub').textContent = t('Prototyp 0.6.2', 'Прототип 0.6.2');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -291,6 +291,12 @@
       for (const tr of tbl.tHead ? tbl.tHead.rows : []) { const h = tr.offsetHeight; [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === tbl.tHead.rows[0]) c.style.top = (c.parentElement === tbl.tHead.rows[0] ? 0 : top) + 'px'; }); top += h; }
     });
   }
+  // Tabelle bis an den unteren Rand des Fensters
+  function fitTable(root) {
+    const w = root.querySelector('.tablewrap'); if (!w) return;
+    const fit = () => { if (!w.isConnected) return window.removeEventListener('resize', fit); w.style.maxHeight = Math.max(240, innerHeight - w.getBoundingClientRect().top - 16) + 'px'; };
+    fit(); window.addEventListener('resize', fit);
+  }
   const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
   function armDelete(btn, action) {
     if (btn.classList.contains('confirm')) { action(); return; }
@@ -315,6 +321,7 @@
     { f: 'kinder', de: 'Kinder (Alter)', ru: 'Дети (возраст)', t: 'text', w: 90, ex: '10 / 12 J.' },
     { f: 'telefon', de: 'Telefon', ru: 'Телефон', t: 'text', w: 120, ex: '0176 …' },
     { f: 'kundenseminar', de: 'Kund. Seminar', ru: 'Семинар клиентов', t: 'x', ex: '×', tipDe: 'War auf einem Kundenseminar', tipRu: 'Был на семинаре для клиентов' },
+    { f: 'pot_bis', de: 'Potenzial BIS', ru: 'Потенциал BIS', t: 'x', ex: '×', tipDe: 'Kandidat für das Berufsinformationsseminar (BIS)', tipRu: 'Кандидат на BIS (информационный семинар о профессии)' },
     { f: 'bis', de: 'BIS', ru: 'BIS', t: 'x', ex: '×', tipDe: 'Berufsinformationsseminar besucht', tipRu: 'Был на BIS (информационный семинар о профессии)' },
     { f: 'efs', de: 'EFS', ru: 'EFS', t: 'x', ex: '×', tipDe: 'Einführungsseminar besucht (2. Teil nach dem BIS)', tipRu: 'Был на EFS (вводный семинар, вторая часть после BIS)' },
     { f: 'kunde', de: 'Kunde', ru: 'Клиент', t: 'x', ex: '×', tipDe: 'Ist Kunde → erscheint im Kundenbestand', tipRu: 'Клиент → появляется в клиентской базе' },
@@ -494,6 +501,8 @@
       if (c.kind === 'num') return `<input class="cell num" data-k="${c.key}" value="${k[c.key] || 0}" inputmode="numeric" style="width:38px">`;
       return `<input class="cell" data-k="${c.key}" value="${esc(k[c.key])}" style="width:120px">`;
     };
+    const covTip = (p, v) => (lang === 'ru' ? `${p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`);
+    const covDiv = (p, v) => `<div class="cov" data-cov="${esc(p)}" style="${shade(v)}" data-tip="${esc(covTip(p, v))}">${v}</div>`;
     const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
     $('#main').innerHTML = `
       ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.')}
@@ -501,21 +510,20 @@
         ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
         <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
       <div class="tablewrap"><table class="grid kb"><thead>
-        <tr><th rowspan="2" class="nr sl">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable sl" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
+        <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
           ${SECT.map((g, si) => `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
         <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
-        <tr class="covrow"><th class="nr sl"></th><th class="sl">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</th><th class="sl"></th>
-        ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; const v = cov[products.indexOf(c.p)]; return `<th class="p ${cc(si, ci)}"><div class="cov" style="${shade(v)}" data-tip="${esc(lang === 'ru' ? `${c.p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${c.p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`)}">${v}</div></th>`; }).join('')).join('')}
+        <tr class="covrow"><th class="nr"></th><th class="sl"><span class="tr" data-tip="${esc(t('Spalten mit hellen Zahlen in „Abdeckung“ sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Светлые цифры в строке «Покрытие» означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</span></th><th></th>
+        ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
         </tr>
       </thead><tbody>
-        ${kunden.map((k, i) => `<tr data-id="${k.id}"><td class="nr sl">${i + 1}</td><td class="sl"><b>${esc(k.name)}</b></td>
-          <td class="sl"><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>
+        ${kunden.map((k, i) => `<tr data-id="${k.id}"><td class="nr">${i + 1}</td><td class="sl"><b>${esc(k.name)}</b></td>
+          <td><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>
           ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
         </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
-      </tbody></table></div>
-      <p class="muted" style="margin-top:8px">${esc(t('Tipp: Spalten mit hellen Zahlen in „Abdeckung“ sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Совет: светлые цифры в строке «Покрытие» означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}</p>`;
+      </tbody></table></div>`;
     const m = $('#main');
-    stickCols(m); stickHead(m);
+    stickCols(m); stickHead(m); fitTable(m);
     bindSort(m, kb, viewKunden, k => (k.startsWith('p:') || k === 'vip' || /^empf/.test(k) ? -1 : 1));
     m.querySelectorAll('[data-last]').forEach(b => b.onclick = () => { kb.last = b.dataset.last; viewKunden(); });
     const tb = m.querySelector('tbody');
@@ -525,6 +533,10 @@
       const b = e.target.closest('[data-p]'); if (!b) return;
       const id = +b.closest('tr').dataset.id; const on = !b.classList.contains('on');
       await call('setProduct', id, b.dataset.p, on); b.classList.toggle('on', on);
+      // Abdeckung sofort neu zählen
+      const p = b.dataset.p, nOn = [...tb.querySelectorAll('.pc[data-p]')].filter(x => x.dataset.p === p && x.classList.contains('on')).length;
+      const cd = [...m.querySelectorAll('.cov[data-cov]')].find(x => x.dataset.cov === p);
+      if (cd) cd.outerHTML = covDiv(p, nOn);
     });
     tb.addEventListener('change', async e => {
       const i = e.target.closest('[data-k]'); if (!i) return;
