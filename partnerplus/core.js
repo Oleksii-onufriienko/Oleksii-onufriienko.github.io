@@ -116,7 +116,109 @@
     UPDATE contacts SET vip = COALESCE(vip_vm, 0);`,
     // v5 – Potenzial BIS (Kandidat für das Berufsinformationsseminar)
     `ALTER TABLE contacts ADD COLUMN pot_bis INTEGER DEFAULT 0;`,
-    // v6, v7 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v6 – Vorbereitung Synchronisation (Cloud): feste Kennung (uid) je Datensatz und
+    // Ausgangskorb (_outbox) für geänderte/gelöschte Datensätze. Daten bleiben unverändert.
+    // uid: contacts, bis_gaeste, umsatz zufällig; ffg_plan aus Jahr/Monat/Kontakt;
+    // kunden_info = uid des Kontakts; kunden_products = Kontakt-uid:Produkt;
+    // wochenplan = w:Jahr-Woche-Tag-Slot; settings = s:Schlüssel.
+    // Solange in _meta k='stumm' steht (beim Einspielen vom Server), wird nichts in den Ausgangskorb gelegt.
+    // Der Ausgangskorb darf Doppelte enthalten (bewusst ohne UNIQUE: Konfliktregeln äußerer Befehle würden
+    // sonst in Triggern greifen); beim Senden wird je (tbl, uid) der aktuelle Stand einmal geschickt.
+    `
+    ALTER TABLE contacts ADD COLUMN uid TEXT;
+    ALTER TABLE bis_gaeste ADD COLUMN uid TEXT;
+    ALTER TABLE ffg_plan ADD COLUMN uid TEXT;
+    ALTER TABLE umsatz ADD COLUMN uid TEXT;
+    UPDATE contacts SET uid = lower(hex(randomblob(16)));
+    UPDATE bis_gaeste SET uid = lower(hex(randomblob(16)));
+    UPDATE umsatz SET uid = lower(hex(randomblob(16)));
+    UPDATE ffg_plan SET uid = 'ffg:' || year || ':' || month || ':' || COALESCE((SELECT c.uid FROM contacts c WHERE c.id = ffg_plan.contact_id), 'x' || id);
+    UPDATE ffg_plan SET uid = uid || ':' || id WHERE id <> (SELECT MIN(f.id) FROM ffg_plan f WHERE f.uid = ffg_plan.uid);
+    CREATE UNIQUE INDEX contacts_uid ON contacts(uid);
+    CREATE UNIQUE INDEX bis_gaeste_uid ON bis_gaeste(uid);
+    CREATE UNIQUE INDEX ffg_plan_uid ON ffg_plan(uid);
+    CREATE UNIQUE INDEX umsatz_uid ON umsatz(uid);
+
+    CREATE TABLE _outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, uid TEXT NOT NULL);
+    CREATE TABLE _meta (k TEXT PRIMARY KEY, v TEXT);
+
+    CREATE TRIGGER contacts_uid AFTER INSERT ON contacts WHEN NEW.uid IS NULL BEGIN
+      UPDATE contacts SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+    CREATE TRIGGER contacts_ai AFTER INSERT ON contacts WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'contacts', uid FROM contacts WHERE id = NEW.id AND uid IS NOT NULL; END;
+    CREATE TRIGGER contacts_au AFTER UPDATE ON contacts WHEN NEW.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('contacts', NEW.uid); END;
+    CREATE TRIGGER contacts_bd BEFORE DELETE ON contacts WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_info', OLD.uid FROM kunden_info WHERE contact_id = OLD.id;
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_products', OLD.uid || ':' || product FROM kunden_products WHERE contact_id = OLD.id;
+      INSERT INTO _outbox (tbl, uid) SELECT 'bis_gaeste', uid FROM bis_gaeste WHERE contact_id = OLD.id AND uid IS NOT NULL;
+      INSERT INTO _outbox (tbl, uid) SELECT 'ffg_plan', uid FROM ffg_plan WHERE contact_id = OLD.id AND uid IS NOT NULL;
+    END;
+    CREATE TRIGGER contacts_ad AFTER DELETE ON contacts WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('contacts', OLD.uid); END;
+
+    CREATE TRIGGER kunden_info_ai AFTER INSERT ON kunden_info WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_info', uid FROM contacts WHERE id = NEW.contact_id AND uid IS NOT NULL; END;
+    CREATE TRIGGER kunden_info_au AFTER UPDATE ON kunden_info WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_info', uid FROM contacts WHERE id = NEW.contact_id AND uid IS NOT NULL; END;
+    CREATE TRIGGER kunden_info_ad AFTER DELETE ON kunden_info WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_info', uid FROM contacts WHERE id = OLD.contact_id AND uid IS NOT NULL; END;
+
+    CREATE TRIGGER kunden_products_ai AFTER INSERT ON kunden_products WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_products', uid || ':' || NEW.product FROM contacts WHERE id = NEW.contact_id AND uid IS NOT NULL; END;
+    CREATE TRIGGER kunden_products_au AFTER UPDATE ON kunden_products WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_products', uid || ':' || OLD.product FROM contacts WHERE id = OLD.contact_id AND uid IS NOT NULL;
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_products', uid || ':' || NEW.product FROM contacts WHERE id = NEW.contact_id AND uid IS NOT NULL; END;
+    CREATE TRIGGER kunden_products_ad AFTER DELETE ON kunden_products WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'kunden_products', uid || ':' || OLD.product FROM contacts WHERE id = OLD.contact_id AND uid IS NOT NULL; END;
+
+    CREATE TRIGGER bis_gaeste_uid AFTER INSERT ON bis_gaeste WHEN NEW.uid IS NULL BEGIN
+      UPDATE bis_gaeste SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+    CREATE TRIGGER bis_gaeste_ai AFTER INSERT ON bis_gaeste WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'bis_gaeste', uid FROM bis_gaeste WHERE id = NEW.id AND uid IS NOT NULL; END;
+    CREATE TRIGGER bis_gaeste_au AFTER UPDATE ON bis_gaeste WHEN NEW.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('bis_gaeste', NEW.uid); END;
+    CREATE TRIGGER bis_gaeste_ad AFTER DELETE ON bis_gaeste WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('bis_gaeste', OLD.uid); END;
+
+    CREATE TRIGGER ffg_plan_uid AFTER INSERT ON ffg_plan WHEN NEW.uid IS NULL BEGIN
+      UPDATE ffg_plan SET uid = 'ffg:' || NEW.year || ':' || NEW.month || ':' || COALESCE((SELECT c.uid FROM contacts c WHERE c.id = NEW.contact_id), 'x' || NEW.id)
+        || CASE WHEN EXISTS (SELECT 1 FROM ffg_plan f WHERE f.id <> NEW.id AND f.uid = 'ffg:' || NEW.year || ':' || NEW.month || ':' || COALESCE((SELECT c.uid FROM contacts c WHERE c.id = NEW.contact_id), 'x' || NEW.id))
+                THEN ':' || NEW.id ELSE '' END
+      WHERE id = NEW.id; END;
+    CREATE TRIGGER ffg_plan_ai AFTER INSERT ON ffg_plan WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'ffg_plan', uid FROM ffg_plan WHERE id = NEW.id AND uid IS NOT NULL; END;
+    CREATE TRIGGER ffg_plan_au AFTER UPDATE ON ffg_plan WHEN NEW.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('ffg_plan', NEW.uid); END;
+    CREATE TRIGGER ffg_plan_ad AFTER DELETE ON ffg_plan WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('ffg_plan', OLD.uid); END;
+
+    CREATE TRIGGER umsatz_uid AFTER INSERT ON umsatz WHEN NEW.uid IS NULL BEGIN
+      UPDATE umsatz SET uid = lower(hex(randomblob(16))) WHERE id = NEW.id; END;
+    CREATE TRIGGER umsatz_ai AFTER INSERT ON umsatz WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) SELECT 'umsatz', uid FROM umsatz WHERE id = NEW.id AND uid IS NOT NULL; END;
+    CREATE TRIGGER umsatz_au AFTER UPDATE ON umsatz WHEN NEW.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('umsatz', NEW.uid); END;
+    CREATE TRIGGER umsatz_ad AFTER DELETE ON umsatz WHEN OLD.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('umsatz', OLD.uid); END;
+
+    CREATE TRIGGER wochenplan_ai AFTER INSERT ON wochenplan WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('wochenplan', 'w:' || NEW.year || '-' || NEW.week || '-' || NEW.day || '-' || NEW.slot); END;
+    CREATE TRIGGER wochenplan_au AFTER UPDATE ON wochenplan WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('wochenplan', 'w:' || OLD.year || '-' || OLD.week || '-' || OLD.day || '-' || OLD.slot);
+      INSERT INTO _outbox (tbl, uid) VALUES ('wochenplan', 'w:' || NEW.year || '-' || NEW.week || '-' || NEW.day || '-' || NEW.slot); END;
+    CREATE TRIGGER wochenplan_ad AFTER DELETE ON wochenplan WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('wochenplan', 'w:' || OLD.year || '-' || OLD.week || '-' || OLD.day || '-' || OLD.slot); END;
+
+    CREATE TRIGGER settings_ai AFTER INSERT ON settings WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('settings', 's:' || NEW.key); END;
+    CREATE TRIGGER settings_au AFTER UPDATE ON settings WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('settings', 's:' || OLD.key);
+      INSERT INTO _outbox (tbl, uid) VALUES ('settings', 's:' || NEW.key); END;
+    CREATE TRIGGER settings_ad AFTER DELETE ON settings WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
+      INSERT INTO _outbox (tbl, uid) VALUES ('settings', 's:' || OLD.key); END;
+    `,
+    // v7, v8 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
   const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen'];
