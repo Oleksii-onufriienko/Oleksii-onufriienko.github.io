@@ -137,13 +137,6 @@
       })();
       return viewSyncing;
     }
-    // Sehen die Daten wie die Beispieldaten aus? (Namen aus seed())
-    const looksLikeDemo = c => {
-      const names = c.all('SELECT name FROM contacts').map(r => r.name); if (!names.length) return true;
-      const tmp = new window.Core(new SQL.Database()); tmp.migrate(); tmp.seed(now.getFullYear());
-      const demo = new Set(tmp.all('SELECT name FROM contacts').map(r => r.name)); tmp.db.close();
-      return names.filter(n => demo.has(n)).length >= names.length * 0.8;
-    };
     const dataCount = o => Object.entries(o || {}).filter(([k]) => k !== 'settings').reduce((a, [, v]) => a + v, 0);
     window.addEventListener('pagehide', () => { if (timer) persistNow(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && timer) persistNow(); });
@@ -170,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.10.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.10.1', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -181,24 +174,14 @@
         if (cloudOn && p.id === pid) return { ready: true, same: true, partner: p };
         if (await store.get('db:' + p.id)) return { ready: true, partner: p };
         const server = await Cloud.serverCounts(p.id);
-        if (dataCount(server)) return { ready: false, partner: p, server };
-        const local = cloudOn ? null : Sync.counts(core);
-        return { ready: false, partner: p, server: null, local, localContacts: local ? (local.contacts || 0) : 0, demo: cloudOn ? true : looksLikeDemo(core) };
+        return { ready: false, partner: p, server: dataCount(server) ? server : null };
       },
-      /** Erste Anmeldung auf diesem Gerät: 'server' (holen), 'local' (Daten dieses Geräts hochladen) oder 'empty'. */
+      /** Erste Anmeldung auf diesem Gerät: 'server' (Daten holen) oder 'empty' (neu, leer). Die Daten ohne Anmeldung bleiben unberührt. */
       cloudSetup: async choice => {
         const p = Cloud.session.partner;
-        const d2 = choice === 'local' && !cloudOn ? new SQL.Database(db.export()) : new SQL.Database();
+        const d2 = new SQL.Database();
         const c2 = new window.Core(d2); c2.migrate();
-        if (choice === 'local' && !cloudOn) {
-          await snapshot('vor-cloud');
-          c2.run('DELETE FROM _outbox');
-          await Cloud.push(p.id, Sync.allRecords(c2));
-          const want = Sync.counts(c2), got = await Cloud.serverCounts(p.id);
-          const miss = Object.keys(want).filter(k => (got[k] || 0) < want[k]);
-          if (miss.length) throw new Error(t('Upload unvollständig: ', 'Загрузка неполная: ') + miss.join(', ') + t('. Bitte nochmal versuchen.', '. Попробуйте ещё раз.'));
-          Sync.setMeta(c2, 'rev', await Cloud.maxRev(p.id));
-        } else if (choice === 'empty') {
+        if (choice === 'empty') {
           for (const k of ['lang', 'theme']) { const r = core.one('SELECT value FROM settings WHERE key=?', [k]); if (r) c2.saveSetting(k, r.value); }
         }
         await Sync.run(c2, Cloud, p.id);
@@ -206,6 +189,24 @@
         return Sync.counts(c2);
       },
       cloudLogout: async () => { await persistNow(); await Cloud.signOut(); return true; },
+      /** Gibt es auf diesem Gerät Daten ohne Anmeldung (Schlüssel 'db')? */
+      lokalInfo: async () => {
+        if (!cloudOn) return null;
+        const b = await store.get('db'); if (!b) return null;
+        let n = 0; try { const d = new SQL.Database(b); n = new window.Core(d).one('SELECT COUNT(*) AS n FROM contacts').n; d.close(); } catch (e) { return null; }
+        return { contacts: n, konto: core.one('SELECT COUNT(*) AS n FROM contacts').n };
+      },
+      /** Daten ohne Anmeldung ins Konto übernehmen: ersetzt die Daten im Konto (vorher Schnappschuss), dann senden und prüfen */
+      lokalUebernehmen: async () => {
+        const b = await store.get('db'); if (!b) throw new Error(t('Auf diesem Gerät gibt es keine Daten ohne Anmeldung.', 'На этом устройстве нет данных без входа.'));
+        await replaceDb(new Uint8Array(b));
+        for (let i = 0; i < 4 && Sync.pendingCount(core); i++) await syncNow();
+        if (Sync.pendingCount(core)) throw new Error(t('Übernommen, aber noch nicht alles gesendet (Verbindung?). Es wird automatisch weiter versucht.', 'Перенесено, но ещё не всё отправлено (связь?). Программа будет пробовать дальше сама.'));
+        const want = Sync.counts(core), got = await Cloud.serverCounts(pid);
+        const miss = Object.keys(want).filter(k => (got[k] || 0) !== want[k]);
+        if (miss.length) throw new Error(t('Abgleich unvollständig: ', 'Сверка неполная: ') + miss.join(', '));
+        return want;
+      },
       /** Daten eines Partners aus meinem Team öffnen (edit: Server erlaubt es nur dem direkten Betreuer mit Erlaubnis) */
       ansicht: async (id, edit) => {
         const c2 = new window.Core(new SQL.Database()); c2.migrate();
@@ -404,7 +405,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.10', 'Прототип 0.10');
+    $('#brandSub').textContent = t('Prototyp 0.10.1', 'Прототип 0.10.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -1287,7 +1288,7 @@
   });
 
   function modal(html, wide) {
-    $('#modal').innerHTML = `<div class="box ${wide ? 'wide' : 'narrow'}">${html}</div>`;
+    $('#modal').innerHTML = `<div class="box ${wide === 'mid' ? 'mid' : wide ? 'wide' : 'narrow'}">${html}</div>`;
     $('#modal').classList.remove('hidden');
     $('#modal').onclick = e => { if (e.target.closest('[data-close]')) closeModal(); };
     $('#modal').onchange = null;
@@ -1325,27 +1326,12 @@
   async function afterLogin(r) {
     if (r.same) { closeModal(); cloud = await api.call('cloudState'); renderSide(); call('syncNow').catch(() => {}); return; }
     if (r.ready) { location.reload(); return; }
-    if (r.server) return runSetup('server', r);
-    const n = r.localContacts || 0;
-    const box = modal(`<header><b>${esc(t(`Willkommen, ${r.partner.vorname}!`, `Добро пожаловать, ${r.partner.vorname}!`))}</b></header>
-      <div class="body form">
-        <p>${esc(t('Ab jetzt liegen deine Daten in der Cloud (Rechenzentrum Frankfurt) und auf jedem Gerät, auf dem du dich anmeldest. Womit möchtest du beginnen?', 'Теперь твои данные хранятся в облаке (дата-центр во Франкфурте) и на каждом устройстве, где ты входишь. С чего начнём?'))}</p>
-        <label class="choice"><input type="radio" name="w" value="local" ${r.demo ? '' : 'checked'} ${n ? '' : 'disabled'}>
-          <span><b>${esc(t(`Daten von diesem Gerät übernehmen (${n} Kontakte)`, `Взять данные с этого устройства (${n} контактов)`))}</b><br>
-          <span class="muted">${esc(r.demo ? t('Achtung: Hier sind nur die erfundenen Beispieldaten.', 'Внимание: здесь только выдуманные примеры.') : t('Alles wird hochgeladen und geprüft. Eine Kopie bleibt auf dem Gerät.', 'Всё будет загружено и проверено. Копия останется на устройстве.'))}</span></span></label>
-        <label class="choice"><input type="radio" name="w" value="empty" ${r.demo ? 'checked' : ''}>
-          <span><b>${esc(t('Mit leerer Datenbank beginnen', 'Начать с пустой базы'))}</b><br>
-          <span class="muted">${esc(t('Die Daten auf diesem Gerät bleiben unberührt und sind ohne Anmeldung weiter erreichbar.', 'Данные на этом устройстве не трогаются и доступны без входа, как раньше.'))}</span></span></label>
-        <p class="muted">${esc(t('Tipp iPad: Wenn deine echten Daten in Partner+ auf dem Home-Bildschirm liegen, melde dich dort an und wähle dort „übernehmen“.', 'Совет для iPad: если твои настоящие данные в Partner+ на экране «Домой», войди там и выбери там «взять данные».'))}</p>
-        <div class="err" hidden></div>
-      </div>
-      <footer><button class="btn" data-a="cancel">${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="go">${L('Weiter', 'Далее')}</button></footer>`);
-    box.querySelector('[data-a=cancel]').onclick = async () => { await api.call('cloudLogout'); closeModal(); };
-    box.querySelector('[data-a=go]').onclick = () => runSetup(box.querySelector('input[name=w]:checked').value, r);
+    // Neue Partner beginnen leer; Daten vom Server werden geladen. Daten ohne Anmeldung lassen sich später unter „Daten & Backup“ übernehmen.
+    return runSetup(r.server ? 'server' : 'empty', r);
   }
   async function runSetup(choice, r) {
     const box = modal(`<header><b>${L('Einrichten', 'Настройка')}</b></header>
-      <div class="body form"><p class="progress">${esc(choice === 'server' ? t('Deine Daten werden geladen …', 'Загружаю твои данные …') : choice === 'local' ? t('Daten werden hochgeladen und geprüft …', 'Загружаю и проверяю данные …') : t('Wird eingerichtet …', 'Настраиваю …'))}</p><div class="err" hidden></div></div>
+      <div class="body form"><p class="progress">${esc(choice === 'server' ? t('Deine Daten werden geladen …', 'Загружаю твои данные …') : t('Dein Konto wird eingerichtet …', 'Настраиваю твой аккаунт …'))}</p><div class="err" hidden></div></div>
       <footer><button class="btn" data-a="back" hidden>${L('Zurück', 'Назад')}</button><button class="btn primary" data-a="retry" hidden>${L('Nochmal versuchen', 'Попробовать ещё раз')}</button></footer>`);
     try {
       const counts = await api.call('cloudSetup', choice);
@@ -1354,7 +1340,7 @@
     } catch (ex) {
       const err = box.querySelector('.err'); err.textContent = errText(ex); err.hidden = false;
       const rb = box.querySelector('[data-a=retry]'); rb.hidden = false; rb.onclick = () => runSetup(choice, r);
-      const bb = box.querySelector('[data-a=back]'); bb.hidden = false; bb.onclick = () => afterLogin(r);
+      const bb = box.querySelector('[data-a=back]'); bb.hidden = false; bb.textContent = t('Abmelden', 'Выйти'); bb.onclick = async () => { await api.call('cloudLogout'); location.reload(); };
     }
   }
 
@@ -1364,7 +1350,11 @@
     let inv = null;
     try { inv = await window.PPCloud.einladungInfo(tok); } catch (e) { toast(errText(e)); return; }
     if (!inv) {
-      modal(`<header><b>Partner+</b><button class="btn small" data-close>✕</button></header><div class="body form"><p>${esc(t(ERR.link_ungueltig[0], ERR.link_ungueltig[1]))}</p></div><footer><button class="btn primary" data-close>OK</button></footer>`);
+      const box = modal(`<header><b>Partner+</b><button class="btn small" data-close>✕</button></header><div class="body form"><p>${esc(cloud
+        ? t('Dieser Link ist schon benutzt. Du bist bereits angemeldet, alles in Ordnung.', 'Эта ссылка уже использована. Ты уже вошёл, всё в порядке.')
+        : t('Dieser Link ist schon benutzt oder abgelaufen. Ein Link funktioniert nur einmal. Wenn du dein Passwort schon festgelegt hast, melde dich einfach mit E-Mail und Passwort an. Sonst bitte deinen Betreuer um einen neuen Link.', 'Эта ссылка уже использована или устарела: ссылка работает один раз. Если ты уже задал пароль, просто войди с e-mail и паролем. Иначе попроси у Betreuer новую ссылку.'))}</p></div>
+        <footer>${cloud ? '' : `<button class="btn" data-a="login">${L('Anmelden', 'Войти')}</button>`}<button class="btn primary" data-close>OK</button></footer>`);
+      const lb = box.querySelector('[data-a=login]'); if (lb) lb.onclick = () => openLogin('');
       clearHash(); return;
     }
     const reset = inv.art === 'reset';
@@ -1900,11 +1890,11 @@
         <label>${L('Nachname', 'Фамилия')}<input class="inp" name="nachname"></label>
         <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" required></label>
         <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel"></label>
-        <label>${L('Stufe', 'Ступень')}<select class="inp" name="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === 'VM' ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></label>
-        <label>Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === vor ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
+        <label class="voll">${L('Stufe', 'Ступень')}<select class="inp" name="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === 'VM' ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></label>
+        <label class="voll">Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === vor ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
         <div class="err" hidden style="grid-column:1/-1"></div>
       </form>
-      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="npForm">${L('Anlegen und Einladungslink erstellen', 'Создать и сделать ссылку-приглашение')}</button></footer>`);
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="npForm">${L('Anlegen und Einladungslink erstellen', 'Создать и сделать ссылку-приглашение')}</button></footer>`, 'mid');
     box.querySelector('#npForm').onsubmit = async e => {
       e.preventDefault();
       const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
@@ -1954,18 +1944,31 @@
       <div class="toolbar"><button class="btn primary" data-cloud="login">☁ ${L('Anmelden', 'Войти')}</button></div></div>`;
     const p = cloud.partner, s = cloud.sync || {};
     const bn = p.betreuer_id ? await api.call('betreuerName', p.betreuer_id).catch(() => '') : '';
+    const li = ansicht ? null : await api.call('lokalInfo').catch(() => null);
+    const lokal = li && li.contacts ? `<div class="lokal">
+        <p><b>${esc(t(`Auf diesem Gerät gibt es noch Daten ohne Anmeldung (${li.contacts} Kontakte).`, `На этом устройстве остались данные без входа (контактов: ${li.contacts}).`))}</b>
+        ${esc(li.konto ? t(`Du kannst sie in dein Konto übernehmen. Achtung: Sie ersetzen die Daten im Konto (jetzt ${li.konto} Kontakte). Vorher wird ein Schnappschuss gespeichert.`, `Их можно перенести в аккаунт. Внимание: они заменят данные в аккаунте (сейчас контактов: ${li.konto}). Перед этим сохраняется снимок.`)
+          : t('Du kannst sie in dein Konto übernehmen, dann sind sie auf allen Geräten da.', 'Их можно перенести в аккаунт, тогда они будут на всех устройствах.'))}</p>
+        <div class="toolbar"><button class="btn" data-a2="lokal">${L('In mein Konto übernehmen', 'Перенести в мой аккаунт')}</button></div></div>` : '';
     return `<div class="section"><h3>${L('Cloud', 'Облако')}</h3>
       <p>${esc(t('Angemeldet als ', 'Вход выполнен: '))}<b>${esc(pname(p))}</b> (${esc(cloud.email || p.email)}) · ${esc(p.stufe)}${p.is_admin ? ' · ' + esc(t('Hauptadministrator', 'главный администратор')) : ''}</p>
       <p>${esc(syncText(s))}${s.status === 'error' && s.msg ? ` <span class="muted">(${esc(s.msg)})</span>` : ''}</p>
       ${p.betreuer_id ? `<label class="check"><input type="checkbox" id="bDarf" ${p.betreuer_darf_bearbeiten ? 'checked' : ''}> ${esc(t(`Mein Betreuer ${bn} darf meine Daten ändern`, `Мой Betreuer ${bn} может изменять мои данные`))}</label>
         <p class="muted small">${esc(t('Sehen kann dein Betreuer deine Daten immer; ändern nur, wenn du das hier erlaubst.', 'Видеть твои данные Betreuer может всегда, изменять — только если ты разрешишь здесь.'))}</p>` : ''}
-      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div></div>`;
+      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div>${lokal}</div>`;
   }
   function bindCloudSection() {
     const cb = $('#bDarf');
     if (cb) cb.onchange = async () => { try { cloud.partner = await call('betreuerDarf', cb.checked); toast(t('Gespeichert', 'Сохранено')); } catch (e) { cb.checked = !cb.checked; } };
     document.querySelectorAll('[data-a2]').forEach(b => b.onclick = async () => {
       if (b.dataset.a2 === 'syncNow') { await call('syncNow'); viewDaten(); return; }
+      if (b.dataset.a2 === 'lokal') {
+        if (!b.classList.contains('confirm')) { b.classList.add('confirm', 'primary'); b.textContent = t('Sicher? Nochmal tippen zum Übernehmen', 'Точно? Нажми ещё раз, чтобы перенести'); return; }
+        busy(b, true); b.textContent = t('Wird übernommen und gesendet …', 'Переношу и отправляю …');
+        try { const c = await api.call('lokalUebernehmen'); toast(t(`Übernommen: ${c.contacts || 0} Kontakte, in der Cloud gesichert`, `Перенесено: ${c.contacts || 0} контактов, сохранено в облаке`)); }
+        catch (e) { toast(errText(e)); }
+        await refreshCounts(); viewDaten(); return;
+      }
       if (b.dataset.a2 === 'logout') {
         if (!b.classList.contains('confirm')) {
           b.classList.add('confirm');
@@ -1995,6 +1998,7 @@
       renderBanner();
       const inv = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash);
       if (inv && window.PPCloud) openInvite(inv[1]);
+      window.addEventListener('hashchange', () => { const m = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash); if (m && window.PPCloud) openInvite(m[1]); });
     } catch (e) {
       $('#main').innerHTML = `<div class="loading">${esc(t('Fehler beim Start: ', 'Ошибка запуска: '))}${esc(e.message || e)}</div>`;
     }

@@ -1,4 +1,4 @@
-const CACHE = 'partnerplus-0.10.0-fc9c0f16';
+const CACHE = 'partnerplus-0.10.1-bc1af5f6';
 const FILES = ["./","index.html","styles.css","app.js","core.js","sync.js","cloud.js","excel.js","sql-wasm.js","sql-wasm.wasm","exceljs.min.js","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png"];
 // Beim Installieren am Browser-Cache vorbei laden (cache: 'reload'), sonst landen alte Dateien im neuen Cache
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => fetch(new Request(f, { cache: 'reload' })).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return c.put(f, r); })))).then(() => self.skipWaiting())); });

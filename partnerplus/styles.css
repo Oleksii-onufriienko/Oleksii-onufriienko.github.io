@@ -417,3 +417,13 @@ body.pdragging, body.pdragging * { cursor: grabbing !important; }
 body.nurlesen #main input.cell, body.nurlesen #main textarea { cursor: default; }
 body.nurlesen #main .x, body.nurlesen #main .dot { cursor: not-allowed; }
 body.nurlesen #main .head .btn.primary:not(#pNew) { display: none; }
+
+/* 0.10.1: Formulare passen ins Fenster */
+.modal .box.mid { width: min(640px, 94vw); }
+.form.grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.form.grid2 label.voll { grid-column: 1 / -1; }
+.form label .inp { width: 100%; min-width: 0; max-width: 100%; }
+.form .err { grid-column: 1 / -1; }
+.section .lokal { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.section .lokal .toolbar { margin: 6px 0 0; }
+@media (max-width: 760px) { .form.grid2 { grid-template-columns: minmax(0, 1fr); } }
