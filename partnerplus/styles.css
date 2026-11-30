@@ -408,3 +408,12 @@ body.pdragging, body.pdragging * { cursor: grabbing !important; }
 .pp-empty { padding: 26px 18px; line-height: 1.5; }
 .loglist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .pp-log.big { padding: 14px 16px; }
+
+/* ---------- Daten eines Partners ansehen (0.10) ---------- */
+.ansicht-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px max(22px, env(safe-area-inset-right, 0px)) 8px 22px; background: var(--accent); color: #fff; font-size: 13px; }
+.ansicht-bar.edit { background: #8f5d00; }
+.ansicht-bar .btn { background: rgba(255,255,255,.16); color: #fff; border-color: rgba(255,255,255,.45); }
+.ansicht-bar .btn:hover { background: rgba(255,255,255,.26); border-color: #fff; }
+body.nurlesen #main input.cell, body.nurlesen #main textarea { cursor: default; }
+body.nurlesen #main .x, body.nurlesen #main .dot { cursor: not-allowed; }
+body.nurlesen #main .head .btn.primary:not(#pNew) { display: none; }

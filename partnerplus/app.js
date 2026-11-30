@@ -118,10 +118,24 @@
       return syncing;
     }
     if (cloudOn) {
-      setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+      setInterval(() => { if (!document.hidden) { syncNow(); if (view) viewSync(); } }, 60000);
       window.addEventListener('online', () => syncNow());
       document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
       setTimeout(syncNow, 400);
+    }
+    // ---- Daten eines Partners aus meinem Team (0.10): eigene Datenbank im Arbeitsspeicher ----
+    let view = null; // { id, core, edit, fehler }
+    let viewTimer = null, viewSyncing = null;
+    function viewSync() {
+      if (!view) return Promise.resolve();
+      if (viewSyncing) { clearTimeout(viewTimer); viewTimer = setTimeout(viewSync, 1500); return viewSyncing; }
+      const v = view;
+      viewSyncing = (async () => {
+        try { const r = await Sync.run(v.core, Cloud, v.id); v.fehler = ''; if (r.changed && view === v) hooks.change(r); }
+        catch (e) { v.fehler = e.offline ? 'offline' : (e.message || String(e)); }
+        viewSyncing = null;
+      })();
+      return viewSyncing;
     }
     // Sehen die Daten wie die Beispieldaten aus? (Namen aus seed())
     const looksLikeDemo = c => {
@@ -156,7 +170,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.9.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.10.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -192,6 +206,27 @@
         return Sync.counts(c2);
       },
       cloudLogout: async () => { await persistNow(); await Cloud.signOut(); return true; },
+      /** Daten eines Partners aus meinem Team öffnen (edit: Server erlaubt es nur dem direkten Betreuer mit Erlaubnis) */
+      ansicht: async (id, edit) => {
+        const c2 = new window.Core(new SQL.Database()); c2.migrate();
+        const rows = await Cloud.pull(id, 0);
+        const r = Sync.applyAll(c2, rows);
+        Sync.setMeta(c2, 'rev', r && r.maxRev ? r.maxRev : rows.reduce((m, x) => Math.max(m, x.rev || 0), 0));
+        if (view) { clearTimeout(viewTimer); try { view.core.db.close(); } catch (e) { /* */ } }
+        view = { id, core: c2, edit: !!edit, fehler: '' };
+        return Sync.counts(c2);
+      },
+      ansichtEnde: async force => {
+        if (!view) return true;
+        clearTimeout(viewTimer);
+        if (view.edit && Sync.pendingCount(view.core)) {
+          await viewSync();
+          if (Sync.pendingCount(view.core) && !force) throw Object.assign(new Error('nicht_gesendet'), { code: 'nicht_gesendet' });
+        }
+        try { view.core.db.close(); } catch (e) { /* */ }
+        view = null; return true;
+      },
+      ansichtStatus: () => (view ? { id: view.id, edit: view.edit, pending: Sync.pendingCount(view.core), fehler: view.fehler } : null),
       me: () => Cloud.me(),
       partners: () => Cloud.partners(),
       stufen: () => Cloud.stufen(),
@@ -245,8 +280,16 @@
       call: async (m, ...a) => {
         if (web[m]) return web[m](...a);
         if (['openDataFolder', 'chooseDb'].includes(m)) throw new Error(t('Nur in der Desktop-App verfügbar', 'Доступно только в настольной программе'));
+        const schreibt = /^(save|delete|add|set|seed|clear)/.test(m);
+        // Daten eines Partners geöffnet: alles geht an seine Datenbank (Sprache/Farbe bleiben meine)
+        if (view && !(m === 'saveSetting' && (a[0] === 'lang' || a[0] === 'theme'))) {
+          if (schreibt && !view.edit) throw Object.assign(new Error('nur_lesen'), { code: 'nur_lesen', nurLesen: true });
+          const r = view.core[m](...a);
+          if (schreibt) { clearTimeout(viewTimer); viewTimer = setTimeout(viewSync, 1200); }
+          return r;
+        }
         const r = core[m](...a);
-        if (/^(save|delete|add|set|seed|clear)/.test(m)) persist();
+        if (schreibt) persist();
         return r;
       },
     };
@@ -284,7 +327,11 @@
       document.body.appendChild(i); i.click();
     });
   }
-  const call = (m, ...a) => api.call(m, ...a).catch(e => { toast(errText(e)); throw e; });
+  const call = (m, ...a) => api.call(m, ...a).catch(e => {
+    toast(errText(e));
+    if (e && e.nurLesen) { setTimeout(() => { if (!editing()) render(); }, 60); return new Promise(() => {}); } // nur ansehen: Aufrufer bleibt stehen, Anzeige wird zurückgesetzt
+    throw e;
+  });
   // Rückmeldungen aus der Synchronisation an die Oberfläche
   const hooks = { change: () => {}, status: () => {}, hinweise: () => {}, me: () => {} };
   // Fehlercodes vom Server → Text
@@ -315,6 +362,8 @@
     letzter_admin: ['Es muss mindestens einen Hauptadministrator geben', 'Должен остаться хотя бы один главный администратор'],
     bereich_unbekannt: ['Unbekannter Bereich', 'Неизвестный раздел'],
     schon_dort: ['Ist schon in diesem Team', 'Уже в этой команде'],
+    nur_lesen: ['Nur ansehen: diese Daten kannst du nicht ändern', 'Только просмотр: эти данные менять нельзя'],
+    nicht_gesendet: ['Änderungen sind noch nicht gesendet (keine Verbindung)', 'Изменения ещё не отправлены (нет связи)'],
   };
   function errText(e) {
     if (!e) return '';
@@ -342,6 +391,7 @@
     { id: 'daten', de: 'Daten & Backup', ru: 'Данные и бэкап' },
   ];
   let cloud = null; // { partner, email, sync } wenn angemeldet
+  let ansicht = null; // { id, name, edit } wenn die Daten eines Partners aus meinem Team geöffnet sind
   // Vom Betreuer ausgeschaltete Bereiche (nur Oberfläche; „daten“ wird zu „Konto“, damit Abmelden immer geht)
   const bereicheAus = () => (cloud && cloud.partner && Array.isArray(cloud.partner.bereiche_aus) ? cloud.partner.bereiche_aus : []);
   const viewAn = id => !bereicheAus().includes(id) || id === 'daten';
@@ -354,14 +404,14 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.9', 'Прототип 0.9');
+    $('#brandSub').textContent = t('Prototyp 0.10', 'Прототип 0.10');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
   }
   function renderNav(counts) {
-    const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id)))
+    const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id) && !(ansicht && v.id === 'daten')))
       .map(v => (v.id === 'daten' && datenAus() ? { id: 'daten', de: 'Konto', ru: 'Аккаунт' } : v))
       .filter((v, i, a) => !v.sep || (i > 0 && i < a.length - 1 && !a[i - 1].sep));
     $('#nav').innerHTML = vs.map(v => v.sep ? '<div class="sep"></div>' :
@@ -374,7 +424,7 @@
     try { localStorage.setItem('pp-lang', lang); } catch (err) { /* */ }
     call('saveSetting', 'lang', lang).catch(() => {});
     tip.hidden = true; tipEl = null;
-    renderSide(); await render();
+    renderSide(); ansichtLeiste(); await render();
   });
   // ---------- Hell / Dunkel ----------
   let theme = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
@@ -394,9 +444,10 @@
   async function render() {
     state.contacts = await call('listContacts');
     refreshNav();
-    if ((state.view === 'partner' && !canPartners()) || !viewAn(state.view)) state.view = (VIEWS.find(v => v.id && !v.cloud && viewAn(v.id)) || { id: 'daten' }).id;
+    if ((state.view === 'partner' && !canPartners()) || !viewAn(state.view) || (ansicht && state.view === 'daten')) state.view = (VIEWS.find(v => v.id && !v.cloud && viewAn(v.id)) || { id: 'daten' }).id;
     const fn = { kontakte: viewKontakte, kunden: viewKunden, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, partner: viewPartner, daten: viewDaten }[state.view];
     await fn();
+    if (ansicht && !ansicht.edit) nurLesenMarkieren();
   }
 
   const xBtn = (field, on) => `<button class="x ${on ? 'on' : ''}" data-x="${field}" aria-label="${esc(t('ankreuzen', 'отметить'))}"></button>`;
@@ -1646,6 +1697,16 @@
       ${ctx ? '' : `<dt>${L('Team', 'Команда')}</dt><dd>${esc(t(`${direkt} direkt, ${alle} insgesamt`, `${direkt} напрямую, всего ${alle}`))}</dd>
       <dt>${L('Synchronisiert', 'Синхронизация')}</dt><dd>${esc(fmtDT(p.letzte_sync))}</dd>`}
     </dl>`);
+    // Kundendaten des Partners (nur eigenes Team; ändern nur direkter Betreuer mit Erlaubnis)
+    if (unterMir(p)) {
+      const darf = p.betreuer_id === me.id && p.betreuer_darf_bearbeiten && !off;
+      const offen = ansicht && ansicht.id === p.id;
+      out.push(`<div class="pp-sec"><h4>${L('Kundendaten', 'Данные клиентов')}</h4>
+        <p class="muted small">${esc(darf ? t(`${p.vorname || pname(p)} hat dir erlaubt, die Daten zu ändern.`, `${p.vorname || pname(p)} разрешил(а) тебе менять данные.`)
+          : p.betreuer_id === me.id ? t(`Nur ansehen. Ändern geht, wenn ${p.vorname || pname(p)} es im eigenen Konto erlaubt.`, `Только просмотр. Менять можно, если ${p.vorname || pname(p)} разрешит это в своём аккаунте.`)
+          : t('Nur ansehen (nicht dein direkter Partner).', 'Только просмотр (не твой прямой партнёр).'))}</p>
+        <div class="toolbar"><button class="btn small primary" data-pa="daten" ${offen ? 'disabled' : ''}>${offen ? L('Ist geöffnet', 'Уже открыто') : L('Daten öffnen', 'Открыть данные')}</button></div></div>`);
+    }
     // Zugang
     const zug = [];
     if (edit && !off && p.status !== 'aktiv') zug.push(`<button class="btn small primary" data-pa="inv">${L(p.status === 'eingeladen' ? 'Neuer Einladungslink' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка-приглашение' : 'Пригласить')}</button>`);
@@ -1700,6 +1761,7 @@
     const q = s => box.querySelector(s);
     const b = pt.byId[p.betreuer_id];
     const inv = q('[data-pa=inv]'); if (inv) inv.onclick = async () => { await makeLink(p, 'einladung', inv); ptNeu(false); };
+    const da = q('[data-pa=daten]'); if (da) da.onclick = () => ansichtOeffnen(p, da);
     const rs = q('[data-pa=reset]');
     if (rs) rs.onclick = async () => {
       if (!rs.classList.contains('danger')) { rs.classList.add('danger'); rs.textContent = t('Sicher? Altes Passwort wird ungültig', 'Точно? Старый пароль перестанет работать'); return; }
@@ -1753,6 +1815,44 @@
     const lg = q('.pp-log');
     if (lg) api.call('protokoll', p.id, 30).then(rows => { if (lg.isConnected) { lg.classList.remove('muted'); lg.innerHTML = logListe(rows, false); } })
       .catch(e => { if (lg.isConnected) lg.textContent = errText(e); });
+  }
+
+  // ---------- Daten eines Partners ansehen / ändern (0.10) ----------
+  async function ansichtOeffnen(p, btn) {
+    const edit = p.betreuer_id === pt.me.id && !!p.betreuer_darf_bearbeiten && p.status !== 'deaktiviert';
+    busy(btn, true);
+    if (ansicht) { try { await api.call('ansichtEnde', false); } catch (e) { toast(errText(e)); busy(btn, false); return; } }
+    try { await api.call('ansicht', p.id, edit); } catch (e) { toast(errText(e)); busy(btn, false); ansicht = null; ansichtLeiste(); return; }
+    ansicht = { id: p.id, name: pname(p), edit };
+    if ($('#modal .pp')) closeModal();
+    ansichtLeiste(); state.view = 'kontakte'; await render(); $('#main').scrollTop = 0;
+    toast(edit ? t(`Daten von ${pname(p)} geöffnet`, `Открыты данные: ${pname(p)}`) : t(`Daten von ${pname(p)} (nur ansehen)`, `Данные: ${pname(p)} (только просмотр)`));
+  }
+  async function ansichtSchliessen(force) {
+    try { await api.call('ansichtEnde', !!force); } catch (e) {
+      if (e.code === 'nicht_gesendet') {
+        const ok = await bestaetigen(t('Noch nicht gesendet', 'Ещё не отправлено'),
+          t('Deine letzten Änderungen an diesen Daten konnten noch nicht gesendet werden (keine Verbindung). Wenn du jetzt zurückgehst, gehen sie verloren.', 'Последние изменения в этих данных ещё не отправлены (нет связи). Если вернуться сейчас, они пропадут.'),
+          t('Trotzdem zurück', 'Всё равно вернуться'), true);
+        if (ok) return ansichtSchliessen(true);
+      } else toast(errText(e));
+      return;
+    }
+    ansicht = null; ansichtLeiste(); state.view = 'partner'; await render();
+  }
+  function ansichtLeiste() {
+    document.body.classList.toggle('nurlesen', !!(ansicht && !ansicht.edit));
+    let bar = $('#ansichtBar');
+    if (!ansicht) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'ansichtBar'; $('#main').parentNode.insertBefore(bar, $('#main')); }
+    bar.className = 'ansicht-bar' + (ansicht.edit ? ' edit' : '');
+    bar.innerHTML = `<span>${ansicht.edit ? '✎' : '👁'} ${esc(t('Daten von ', 'Данные: '))}<b>${esc(ansicht.name)}</b> · ${esc(ansicht.edit ? t('du darfst ändern', 'можно изменять') : t('nur ansehen', 'только просмотр'))}</span>
+      <button class="btn small" id="ansichtZurueck">${L('Zurück zu meinen Daten', 'Вернуться к моим данным')}</button>`;
+    $('#ansichtZurueck').onclick = () => ansichtSchliessen(false);
+  }
+  // Nur ansehen: Eingabefelder sperren (Klicks auf Schalter fängt die Sperre in call() ab)
+  function nurLesenMarkieren() {
+    document.querySelectorAll('#main input.cell, #main textarea, #main input[data-s], #main #ziel, #main #gName, #main #gDate').forEach(i => { i.readOnly = true; });
   }
 
   // ---------- Protokoll ----------
