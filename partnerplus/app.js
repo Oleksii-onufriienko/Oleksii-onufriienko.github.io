@@ -210,7 +210,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.6', 'Прототип 0.6');
+    $('#brandSub').textContent = t('Prototyp 0.6.1', 'Прототип 0.6.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -282,6 +282,13 @@
         let left = 0; const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
         cs.forEach((c, i) => { c.style.left = left + 'px'; left += c.offsetWidth; c.classList.toggle('sl-last', i === cs.length - 1); });
       }
+    });
+  }
+  // Mehrzeiliger Tabellenkopf: jede Kopfzeile klebt unter der vorherigen
+  function stickHead(root) {
+    root.querySelectorAll('table').forEach(tbl => {
+      let top = 0;
+      for (const tr of tbl.tHead ? tbl.tHead.rows : []) { const h = tr.offsetHeight; [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === tbl.tHead.rows[0]) c.style.top = (c.parentElement === tbl.tHead.rows[0] ? 0 : top) + 'px'; }); top += h; }
     });
   }
   const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
@@ -489,25 +496,26 @@
     };
     const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
     $('#main').innerHTML = `
-      ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die letzte Zeile zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Нижняя строка показывает пробелы. Клик по заголовку колонки сортирует.')}
+      ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.')}
       <div class="toolbar"><span class="muted">${L('Letzter Termin:', 'Последняя встреча:')}</span>
         ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
         <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
       <div class="tablewrap"><table class="grid kb"><thead>
         <tr><th rowspan="2" class="nr sl">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable sl" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
           ${SECT.map((g, si) => `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
-        <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</th>`).join('')).join('')}</tr>
+        <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
+        <tr class="covrow"><th class="nr sl"></th><th class="sl">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</th><th class="sl"></th>
+        ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; const v = cov[products.indexOf(c.p)]; return `<th class="p ${cc(si, ci)}"><div class="cov" style="${shade(v)}" data-tip="${esc(lang === 'ru' ? `${c.p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${c.p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`)}">${v}</div></th>`; }).join('')).join('')}
+        </tr>
       </thead><tbody>
         ${kunden.map((k, i) => `<tr data-id="${k.id}"><td class="nr sl">${i + 1}</td><td class="sl"><b>${esc(k.name)}</b></td>
           <td class="sl"><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>
           ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
         </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
-      </tbody><tfoot><tr><td class="sl"></td><td class="sl">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</td><td class="sl"></td>
-        ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<td class="${cc(si, ci)}"></td>`; const v = cov[products.indexOf(c.p)]; return `<td class="p ${cc(si, ci)}"><div class="cov" style="${shade(v)}" data-tip="${esc(lang === 'ru' ? `${c.p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${c.p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`)}">${v}</div></td>`; }).join('')).join('')}
-        </tr></tfoot></table></div>
-      <p class="muted" style="margin-top:8px">${esc(t('Tipp: Spalten mit hellen Zahlen unten sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Совет: светлые цифры внизу означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}</p>`;
+      </tbody></table></div>
+      <p class="muted" style="margin-top:8px">${esc(t('Tipp: Spalten mit hellen Zahlen in „Abdeckung“ sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Совет: светлые цифры в строке «Покрытие» означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}</p>`;
     const m = $('#main');
-    stickCols(m);
+    stickCols(m); stickHead(m);
     bindSort(m, kb, viewKunden, k => (k.startsWith('p:') || k === 'vip' || /^empf/.test(k) ? -1 : 1));
     m.querySelectorAll('[data-last]').forEach(b => b.onclick = () => { kb.last = b.dataset.last; viewKunden(); });
     const tb = m.querySelector('tbody');

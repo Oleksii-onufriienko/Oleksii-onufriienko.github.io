@@ -94,9 +94,9 @@ span.dot { cursor: default; display: inline-block; }
 .note { background: var(--accent-soft); border-radius: 8px; padding: 9px 12px; color: var(--note-ink); margin: 0 0 12px; font-size: 12px; }
 
 /* Kundenbestand */
-.grid.kb th.v { writing-mode: vertical-rl; transform: rotate(180deg); height: 96px; padding: 6px 2px; text-align: left; font-weight: 500; }
+.grid.kb th.v { padding: 6px 2px; text-align: center; vertical-align: bottom; font-weight: 500; }
+.grid.kb th.v .vt { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; max-height: 92px; text-align: left; }
 .grid.kb th.grp { text-align: center; border-left: 1px solid var(--line-2); font-size: 11px; color: var(--ink-2); top: 0; }
-.grid.kb thead tr:nth-child(2) th { top: 31px; }
 .grid.kb td.p { text-align: center; padding: 0; }
 .grid.kb .g0 { border-left: 1px solid var(--grp-sep); }
 .grid.kb .gt1 { background-image: linear-gradient(var(--grp-tint), var(--grp-tint)); }
@@ -289,3 +289,14 @@ nav a[data-tip] { position: relative; }
 .picktbl .dots { gap: 3px; padding: 0; }
 .picktbl .dot { width: 14px !important; height: 14px !important; cursor: inherit; }
 table.grid.picktbl { min-width: 600px; }
+
+/* Kundenbestand: kompakter, Abdeckung oben im Kopf */
+.tablewrap:has(.grid.kb) { max-height: calc(100dvh - 190px); }
+.grid.kb td { height: 30px; }
+.grid.kb .pc { width: 20px; height: 20px; }
+.grid.kb tr.covrow th { padding: 4px 2px; font-weight: 600; border-bottom: 1px solid var(--grp-sep); }
+.grid.kb tr.covrow th.p { text-align: center; }
+@media (pointer: coarse) {
+  .grid.kb td { height: 34px; }
+  .grid.kb .pc { width: 24px; height: 24px; }
+}

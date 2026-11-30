@@ -7,8 +7,8 @@
   'use strict';
 
   const PRODUCT_GROUPS = [
-    { group: 'Leben', ru: 'Жизнь', items: ['Riester', 'Rürup', 'BAV', 'RisikoLV', 'MZP', 'VASP'] },
-    { group: 'Gesundheit', ru: 'Здоровье', items: ['BU', 'GF', 'GKV', 'KV Zusatz', 'PKV'] },
+    { group: 'Leben', ru: 'Жизнь', items: ['Riester', 'Rürup', 'BAV', 'RisikoLV', 'MZP', 'VASP', 'BU'] },
+    { group: 'Gesundheit', ru: 'Здоровье', items: ['GF', 'GKV', 'KV Zusatz', 'PKV'] },
     { group: 'Bank & Bausparen / Wohnen', ru: 'Банк, стройсбережения, жильё', items: ['Depot', 'Sparplan', 'Gold', 'Konto', 'Sparbuch AK', 'Privatkredit', 'Baufi', 'Bausparen'] },
     { group: 'Sach (Privat)', ru: 'Имущество (частное)', items: ['VSP', 'KFZ', 'Young & Drive', 'Young & Home', 'Young & Life', 'Wohngebäude', 'Rechtsschutz'] },
     { group: 'Sach (Firmen)', ru: 'Имущество (фирмы)', items: ['B-Haftpflicht', 'Inhaltsvers.', 'GKM', 'Firmen-RS'] },
