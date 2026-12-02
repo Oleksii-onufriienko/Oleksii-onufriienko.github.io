@@ -12,6 +12,7 @@
 
   let session = null;
   try { session = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { session = null; }
+  const norm = e => String(e || '').trim().toLowerCase();
   const save = () => { try { if (session) localStorage.setItem(SKEY, JSON.stringify(session)); else localStorage.removeItem(SKEY); } catch (e) { /* */ } };
 
   class CloudError extends Error {
@@ -148,6 +149,32 @@
     einladungInfo: tok => http('/rest/v1/rpc/einladung_info', { method: 'POST', body: { p_token: tok } }),
     einladungAnnehmen: (tok, password) => http('/functions/v1/einladung-annehmen', { method: 'POST', body: { token: tok, password } }),
     link: (tok) => SITE + '#einladung=' + tok,
+
+    // ----- Passwort selbst zurücksetzen / ändern -----
+    /** Supabase schickt eine E-Mail (Vorlage „Reset password“ mit Code). Für unbekannte Adressen kommt keine Mail, aber auch kein Fehler. */
+    passwortVergessen: email => http('/auth/v1/recover', { method: 'POST', body: { email: norm(email) } }),
+    /** Code aus der E-Mail prüfen → kurzer Zugang, nur um das neue Passwort zu setzen */
+    async codePruefen(email, code) {
+      const j = await http('/auth/v1/verify', { method: 'POST', body: { type: 'recovery', email: norm(email), token: String(code || '').replace(/\D/g, '') } });
+      return { access_token: j.access_token, email: (j.user && j.user.email) || norm(email) };
+    },
+    /** Zugang aus dem Link der E-Mail (#access_token=…&type=recovery) */
+    async linkPruefen(accessToken) {
+      const u = await http('/auth/v1/user', { headers: { Authorization: 'Bearer ' + accessToken } });
+      return { access_token: accessToken, email: u && u.email };
+    },
+    /** Neues Passwort mit dem kurzen Zugang setzen, danach den Zugang schließen (die App meldet sich normal an) */
+    async neuesPasswort(zugang, password) {
+      await http('/auth/v1/user', { method: 'PUT', headers: { Authorization: 'Bearer ' + zugang.access_token }, body: { password } });
+      try { await http('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: 'Bearer ' + zugang.access_token } }); } catch (e) { /* egal */ }
+    },
+    /** Angemeldet: Passwort ändern – das alte wird vorher geprüft */
+    async passwortAendern(alt, neu) {
+      const email = (session && (session.email || (session.partner && session.partner.email))) || '';
+      const j = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: norm(email), password: alt } });
+      takeTokens(j);
+      await authed('/auth/v1/user', { method: 'PUT', body: { password: neu } });
+    },
   };
 
   root.PPCloud = Cloud;

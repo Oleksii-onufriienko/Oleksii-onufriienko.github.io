@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.10.2', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.11.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -365,6 +365,11 @@
     schon_dort: ['Ist schon in diesem Team', 'Уже в этой команде'],
     nur_lesen: ['Nur ansehen: diese Daten kannst du nicht ändern', 'Только просмотр: эти данные менять нельзя'],
     nicht_gesendet: ['Änderungen sind noch nicht gesendet (keine Verbindung)', 'Изменения ещё не отправлены (нет связи)'],
+    otp_expired: ['Der Code ist falsch oder abgelaufen. Fordere einen neuen an.', 'Код неверный или устарел. Запроси новый.'],
+    same_password: ['Das ist dein bisheriges Passwort. Bitte wähle ein neues.', 'Это твой прежний пароль. Выбери новый.'],
+    email_address_not_authorized: ['Der E-Mail-Versand ist noch nicht eingerichtet. Bitte deinen Betreuer um einen Link für ein neues Passwort.', 'Отправка писем ещё не настроена. Попроси у своего Betreuer ссылку для нового пароля.'],
+    over_email_send_rate_limit: ['Zu viele E-Mails in kurzer Zeit. Bitte warte eine Minute und versuche es dann nochmal.', 'Слишком много писем за короткое время. Подожди минуту и попробуй снова.'],
+    over_request_rate_limit: ['Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.', 'Слишком много попыток за короткое время. Подожди минуту.'],
   };
   function errText(e) {
     if (!e) return '';
@@ -405,7 +410,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.10.2', 'Прототип 0.10.2');
+    $('#brandSub').textContent = t('Prototyp 0.11', 'Прототип 0.11');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -1306,6 +1311,7 @@
         <p class="muted">${esc(t('Mit der E-Mail und dem Passwort, das du über den Einladungslink deines Betreuers festgelegt hast.', 'С e-mail и паролем, который ты задал(а) по ссылке-приглашению от своего Betreuer.'))}</p>
         <label>${L('E-Mail', 'E-mail')}<input class="inp" name="email" type="email" autocomplete="username" required value="${esc(email || '')}"></label>
         <label>${L('Passwort', 'Пароль')}<input class="inp" name="password" type="password" autocomplete="current-password" required></label>
+        <p class="small"><button type="button" class="btn textlink" data-a="vergessen">${L('Passwort vergessen?', 'Забыл(а) пароль?')}</button></p>
         <div class="err" hidden></div>
       </form>
       <footer><span class="muted" style="margin-right:auto">${esc(t('Noch kein Zugang? Dein Betreuer schickt dir einen Link.', 'Ещё нет доступа? Betreuer пришлёт тебе ссылку.'))}</span>
@@ -1320,6 +1326,81 @@
       } catch (ex) { err.textContent = errText(ex); err.hidden = false; }
       busy(btn, false);
     };
+    box.querySelector('[data-a=vergessen]').onclick = () => openVergessen(box.querySelector('#loginForm').email.value);
+  }
+
+  // ---------- Passwort vergessen: E-Mail mit Code → neues Passwort ----------
+  function openVergessen(email) {
+    const box = modal(`<header><b>${L('Passwort vergessen', 'Забыл(а) пароль')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="vgForm">
+        <p class="muted">${esc(t('Gib die E-Mail ein, mit der du dich anmeldest. Du bekommst eine E-Mail mit einem Code für ein neues Passwort.', 'Введи e-mail, с которым входишь. Придёт письмо с кодом для нового пароля.'))}</p>
+        <label>${L('E-Mail', 'E-mail')}<input class="inp" name="email" type="email" autocomplete="username" required value="${esc(email || '')}"></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer><button class="btn" data-a="back">${L('Zurück', 'Назад')}</button><button class="btn primary" form="vgForm" type="submit">${L('Code senden', 'Отправить код')}</button></footer>`);
+    box.querySelector('[data-a=back]').onclick = () => openLogin(box.querySelector('#vgForm').email.value);
+    box.querySelector('#vgForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try { await window.PPCloud.passwortVergessen(f.email.value); openNeuesPasswort(f.email.value.trim(), null); }
+      catch (ex) { err.textContent = errText(ex); err.hidden = false; busy(btn, false); }
+    };
+  }
+  /** Neues Passwort festlegen. zugang = null: mit Code aus der E-Mail; sonst Zugang aus dem Link der E-Mail. */
+  function openNeuesPasswort(email, zugang) {
+    const mitCode = !zugang;
+    const box = modal(`<header><b>${L('Neues Passwort', 'Новый пароль')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="npForm">
+        ${mitCode ? `<p>${esc(t(`Wenn es zu ${email} einen Zugang gibt, kommt gleich eine E-Mail mit einem Code. Schau auch im Spam-Ordner nach. Der Code gilt eine Stunde.`, `Если для ${email} есть доступ, сейчас придёт письмо с кодом. Загляни и в папку «Спам». Код действует один час.`))}</p>
+        <label>${L('Code aus der E-Mail', 'Код из письма')}<input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>`
+        : `<label>${L('E-Mail (dein Login)', 'E-mail (твой логин)')}<input class="inp" name="email" type="email" autocomplete="username" readonly value="${esc(email)}"></label>`}
+        <label>${L('Neues Passwort (mindestens 10 Zeichen)', 'Новый пароль (не короче 10 знаков)')}<input class="inp" name="p1" type="password" autocomplete="new-password" required></label>
+        <label>${L('Passwort wiederholen', 'Повтори пароль')}<input class="inp" name="p2" type="password" autocomplete="new-password" required></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer>${mitCode ? `<button class="btn" data-a="nochmal">${L('Neuen Code senden', 'Прислать новый код')}</button>` : ''}<button class="btn primary" form="npForm" type="submit">${L('Passwort speichern und anmelden', 'Сохранить пароль и войти')}</button></footer>`);
+    const err = box.querySelector('.err');
+    const zeige = m => { err.textContent = m; err.hidden = false; };
+    const nb = box.querySelector('[data-a=nochmal]');
+    if (nb) nb.onclick = async () => {
+      err.hidden = true; busy(nb, true);
+      try { await window.PPCloud.passwortVergessen(email); zugang = null; toast(t('Neuer Code ist unterwegs', 'Новый код отправлен')); } catch (ex) { zeige(errText(ex)); }
+      busy(nb, false);
+    };
+    box.querySelector('#npForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]');
+      err.hidden = true;
+      if (f.p1.value.length < 10) return zeige(t(ERR.password_short[0], ERR.password_short[1]));
+      if (f.p1.value !== f.p2.value) return zeige(t('Die Passwörter sind nicht gleich', 'Пароли не совпадают'));
+      busy(btn, true);
+      try {
+        // der Code gilt nur einmal: nach erfolgreicher Prüfung den Zugang behalten (z. B. falls das Passwort abgelehnt wird)
+        if (!zugang) zugang = await window.PPCloud.codePruefen(email, f.code.value);
+        await window.PPCloud.neuesPasswort(zugang, f.p1.value);
+        const r = await api.call('cloudLogin', zugang.email || email, f.p1.value);
+        toast(t('Neues Passwort gespeichert', 'Новый пароль сохранён'));
+        await afterLogin(r);
+      } catch (ex) { zeige(errText(ex)); }
+      busy(btn, false);
+    };
+  }
+  /** Link aus der E-Mail (falls die Vorlage einen Link statt Code schickt): #access_token=…&type=recovery oder #error_code=… */
+  async function recoveryAusLink() {
+    const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const istReset = h.get('type') === 'recovery' && h.get('access_token');
+    const fehler = h.get('error_code') || (h.get('error') && h.get('error_description') ? h.get('error') : null);
+    if (!istReset && !fehler) return false;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ }
+    if (istReset) {
+      try { const z = await window.PPCloud.linkPruefen(h.get('access_token')); openNeuesPasswort(z.email, z); return true; } catch (e) { /* abgelaufen → Hinweis unten */ }
+    }
+    const box = modal(`<header><b>Partner+</b><button class="btn small" data-close>✕</button></header>
+      <div class="body form"><p>${esc(t('Dieser Link aus der E-Mail ist abgelaufen oder schon benutzt. Fordere einfach einen neuen Code an.', 'Эта ссылка из письма устарела или уже использована. Просто запроси новый код.'))}</p></div>
+      <footer><button class="btn" data-close>OK</button><button class="btn primary" data-a="neu">${L('Neuen Code anfordern', 'Запросить новый код')}</button></footer>`);
+    box.querySelector('[data-a=neu]').onclick = () => openVergessen('');
+    return true;
   }
 
   // Nach der Anmeldung: Datenbank für dieses Konto vorbereiten (einmal je Gerät)
@@ -1955,13 +2036,41 @@
       <p>${esc(syncText(s))}${s.status === 'error' && s.msg ? ` <span class="muted">(${esc(s.msg)})</span>` : ''}</p>
       ${p.betreuer_id ? `<label class="check"><input type="checkbox" id="bDarf" ${p.betreuer_darf_bearbeiten ? 'checked' : ''}> ${esc(t(`Mein Betreuer ${bn} darf meine Daten ändern`, `Мой Betreuer ${bn} может изменять мои данные`))}</label>
         <p class="muted small">${esc(t('Sehen kann dein Betreuer deine Daten immer; ändern nur, wenn du das hier erlaubst.', 'Видеть твои данные Betreuer может всегда, изменять — только если ты разрешишь здесь.'))}</p>` : ''}
-      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div>${lokal}</div>`;
+      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="pw">${L('Passwort ändern', 'Сменить пароль')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div>${lokal}</div>`;
+  }
+  function openPasswortAendern() {
+    const box = modal(`<header><b>${L('Passwort ändern', 'Сменить пароль')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="pwForm">
+        <input type="email" name="email" autocomplete="username" value="${esc((cloud && (cloud.email || cloud.partner.email)) || '')}" hidden readonly>
+        <label>${L('Bisheriges Passwort', 'Текущий пароль')}<input class="inp" name="alt" type="password" autocomplete="current-password" required></label>
+        <label>${L('Neues Passwort (mindestens 10 Zeichen)', 'Новый пароль (не короче 10 знаков)')}<input class="inp" name="p1" type="password" autocomplete="new-password" required></label>
+        <label>${L('Passwort wiederholen', 'Повтори пароль')}<input class="inp" name="p2" type="password" autocomplete="new-password" required></label>
+        <p class="muted small">${esc(t('Passwort vergessen? Melde dich ab und tippe bei der Anmeldung auf „Passwort vergessen?“.', 'Забыл(а) пароль? Выйди и при входе нажми «Passwort vergessen?».'))}</p>
+        <div class="err" hidden></div>
+      </form>
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" form="pwForm" type="submit">${L('Passwort speichern', 'Сохранить пароль')}</button></footer>`);
+    box.querySelector('#pwForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      const zeige = m => { err.textContent = m; err.hidden = false; };
+      err.hidden = true;
+      if (f.p1.value.length < 10) return zeige(t(ERR.password_short[0], ERR.password_short[1]));
+      if (f.p1.value !== f.p2.value) return zeige(t('Die Passwörter sind nicht gleich', 'Пароли не совпадают'));
+      busy(btn, true);
+      try { await window.PPCloud.passwortAendern(f.alt.value, f.p1.value); closeModal(); toast(t('Passwort geändert', 'Пароль изменён')); }
+      catch (ex) {
+        zeige(ex.code === 'invalid_credentials' || ex.code === 'invalid_grant' || /Invalid login credentials/i.test(ex.message || '')
+          ? t('Das bisherige Passwort stimmt nicht', 'Текущий пароль неверный') : errText(ex));
+        busy(btn, false);
+      }
+    };
   }
   function bindCloudSection() {
     const cb = $('#bDarf');
     if (cb) cb.onchange = async () => { try { cloud.partner = await call('betreuerDarf', cb.checked); toast(t('Gespeichert', 'Сохранено')); } catch (e) { cb.checked = !cb.checked; } };
     document.querySelectorAll('[data-a2]').forEach(b => b.onclick = async () => {
       if (b.dataset.a2 === 'syncNow') { await call('syncNow'); viewDaten(); return; }
+      if (b.dataset.a2 === 'pw') { openPasswortAendern(); return; }
       if (b.dataset.a2 === 'lokal') {
         if (!b.classList.contains('confirm')) { b.classList.add('confirm', 'primary'); b.textContent = t('Sicher? Nochmal tippen zum Übernehmen', 'Точно? Нажми ещё раз, чтобы перенести'); return; }
         busy(b, true); b.textContent = t('Wird übernommen und gesendet …', 'Переношу и отправляю …');
@@ -1998,7 +2107,8 @@
       renderBanner();
       const inv = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash);
       if (inv && window.PPCloud) openInvite(inv[1]);
-      window.addEventListener('hashchange', () => { const m = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash); if (m && window.PPCloud) openInvite(m[1]); });
+      else if (window.PPCloud) await recoveryAusLink();
+      window.addEventListener('hashchange', () => { const m = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash); if (!window.PPCloud) return; if (m) openInvite(m[1]); else recoveryAusLink(); });
     } catch (e) {
       $('#main').innerHTML = `<div class="loading">${esc(t('Fehler beim Start: ', 'Ошибка запуска: '))}${esc(e.message || e)}</div>`;
     }
