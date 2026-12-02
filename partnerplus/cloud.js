@@ -168,12 +168,12 @@
       await http('/auth/v1/user', { method: 'PUT', headers: { Authorization: 'Bearer ' + zugang.access_token }, body: { password } });
       try { await http('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: 'Bearer ' + zugang.access_token } }); } catch (e) { /* egal */ }
     },
-    /** Angemeldet: Passwort ändern – das alte wird vorher geprüft */
+    /** Angemeldet: Passwort ändern – das alte wird vorher geprüft (und mitgeschickt: Supabase „Require current password when updating“ ist an) */
     async passwortAendern(alt, neu) {
       const email = (session && (session.email || (session.partner && session.partner.email))) || '';
       const j = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: norm(email), password: alt } });
       takeTokens(j);
-      await authed('/auth/v1/user', { method: 'PUT', body: { password: neu } });
+      await authed('/auth/v1/user', { method: 'PUT', body: { password: neu, current_password: alt } });
     },
   };
 

@@ -369,6 +369,8 @@
     same_password: ['Das ist dein bisheriges Passwort. Bitte wähle ein neues.', 'Это твой прежний пароль. Выбери новый.'],
     email_address_not_authorized: ['Der E-Mail-Versand ist noch nicht eingerichtet. Bitte deinen Betreuer um einen Link für ein neues Passwort.', 'Отправка писем ещё не настроена. Попроси у своего Betreuer ссылку для нового пароля.'],
     over_email_send_rate_limit: ['Zu viele E-Mails in kurzer Zeit. Bitte warte eine Minute und versuche es dann nochmal.', 'Слишком много писем за короткое время. Подожди минуту и попробуй снова.'],
+    current_password_mismatch: ['Das bisherige Passwort stimmt nicht', 'Текущий пароль неверный'],
+    current_password_required: ['Bitte das bisherige Passwort eingeben', 'Введи текущий пароль'],
     over_request_rate_limit: ['Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.', 'Слишком много попыток за короткое время. Подожди минуту.'],
   };
   function errText(e) {
