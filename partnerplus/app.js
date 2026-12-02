@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.10.1', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.10.2', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -405,7 +405,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.10.1', 'Прототип 0.10.1');
+    $('#brandSub').textContent = t('Prototyp 0.10.2', 'Прототип 0.10.2');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -1693,7 +1693,7 @@
       const offen = ansicht && ansicht.id === p.id;
       out.push(`<div class="pp-sec"><h4>${L('Kundendaten', 'Данные клиентов')}</h4>
         <p class="muted small">${esc(darf ? t(`${p.vorname || pname(p)} hat dir erlaubt, die Daten zu ändern.`, `${p.vorname || pname(p)} разрешил(а) тебе менять данные.`)
-          : p.betreuer_id === me.id ? t(`Nur ansehen. Ändern geht, wenn ${p.vorname || pname(p)} es im eigenen Konto erlaubt.`, `Только просмотр. Менять можно, если ${p.vorname || pname(p)} разрешит это в своём аккаунте.`)
+          : p.betreuer_id === me.id ? t(`Nur ansehen. Ändern geht, wenn ${p.vorname || pname(p)} es im eigenen Konto erlaubt: Daten & Backup → Cloud → „Mein Betreuer … darf meine Daten ändern“.`, `Только просмотр. Менять можно, если ${p.vorname || pname(p)} разрешит это в своём аккаунте: Daten & Backup → Cloud → «Mein Betreuer … darf meine Daten ändern».`)
           : t('Nur ansehen (nicht dein direkter Partner).', 'Только просмотр (не твой прямой партнёр).'))}</p>
         <div class="toolbar"><button class="btn small primary" data-pa="daten" ${offen ? 'disabled' : ''}>${offen ? L('Ist geöffnet', 'Уже открыто') : L('Daten öffnen', 'Открыть данные')}</button></div></div>`);
     }
