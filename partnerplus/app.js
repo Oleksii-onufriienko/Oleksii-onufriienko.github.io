@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.1', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.2', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -412,7 +412,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.13.1', 'Прототип 0.13.1');
+    $('#brandSub').textContent = t('Prototyp 0.13.2', 'Прототип 0.13.2');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -971,9 +971,13 @@
     const P = uProd(u), werte = Object.assign({}, P[art]);
     const titel = art === 'pol' ? t('Policiert', 'Оформлено') : t('Potenzial', 'Потенциал');
     const zahlIn = v => (v ? String(v).replace('.', lang === 'ru' || lang === 'de' ? ',' : '.') : '');
-    const zeile = (p, wert, label) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span><input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
+    // Gegenseite klein daneben: im Fenster „Policiert“ das Geplante, im Fenster „Potenzial“ das schon Policierte
+    const ander = art === 'pol' ? 'pot' : 'pol', AW = P[ander], aRest = uRest(u, ander), aSumme = uRund(uSumme(AW) + aRest);
+    const aText = ander === 'pot' ? t('geplant', 'запланировано') : t('schon policiert', 'уже оформлено');
+    const chip = v => (v ? `<i class="upx ${ander}" title="${esc(aText)}">${esc(fmt(v))}</i>` : '');
+    const zeile = (p, wert, label, gegen) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span>${chip(gegen)}<input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
     // Gruppen als kleine Karten, auf 3 etwa gleich hohe Spalten verteilt (Reihenfolge bleibt wie im Kundenbestand)
-    const karte = (g, i) => `<div class="upg" data-g="${i}"><h4><span>${esc(t(g.group, g.ru))}</span><em></em></h4>${g.items.map(p => zeile(p, werte[p])).join('')}</div>`;
+    const karte = (g, i) => `<div class="upg" data-g="${i}"><h4><span>${esc(t(g.group, g.ru))}</span><b class="ugs">${chip(uRund(g.items.reduce((a, p) => a + (AW[p] || 0), 0)))}<em></em></b></h4>${g.items.map(p => zeile(p, werte[p], '', AW[p])).join('')}</div>`;
     const gruppen = window.Core.PRODUCT_GROUPS, hoehe = g => g.items.length + 1.5;
     const ziel = gruppen.reduce((a, g) => a + hoehe(g), 0) / 3, spalten = [{ h: 0, html: '' }];
     gruppen.forEach((g, i) => {
@@ -981,14 +985,15 @@
       if (sp.h && sp.h + hoehe(g) > ziel * 1.15 && spalten.length < 3) spalten.push(sp = { h: 0, html: '' });
       sp.h += hoehe(g); sp.html += karte(g, i);
     });
-    spalten.reduce((a, b) => (b.h < a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'))}</div>`;
+    spalten.reduce((a, b) => (b.h < a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'), aRest)}</div>`;
     const box = modal(`<header><b>${esc(titel)} · ${esc(u.kunde || t('ohne Namen', 'без имени'))} · ${esc(mon(u.month - 1))}</b><button class="btn small" data-close>✕</button></header>
       <div class="body">
         <div class="uphint"><p>${esc(art === 'pol' ? t('KE je policiertem Produkt eintragen, leer = nicht dabei.', 'Впиши KE по каждому оформленному продукту, пусто = не входит.') : t('Geplante KE je Produkt eintragen, leer = nicht dabei.', 'Впиши планируемые KE по каждому продукту, пусто = не входит.'))}</p>
+        ${aSumme ? `<span class="uplg"><i class="upx ${ander}">KE</i> = ${esc(aText)}</span>` : ''}
         ${art === 'pol' && Object.keys(P.pot).length ? `<button class="btn small" data-a="vonpot">${L('Aus Potenzial übernehmen', 'Взять из потенциала')}</button>` : ''}</div>
         <div class="uprod">${spalten.map(sp => `<div class="upcol">${sp.html}</div>`).join('')}</div>
       </div>
-      <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'mid');
+      <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE${aSumme ? ` <span class="usum2 ${ander}">· ${esc(aText)}: ${esc(fmt(aSumme))} KE</span>` : ''}</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'mid');
     box.classList.add('upbox');
     const ins = [...box.querySelectorAll('input[data-p]')];
     const neu = () => { const o = {}; let rest = 0; for (const i of ins) { const v = uZahl(i.value); if (i.dataset.p) { if (v) o[i.dataset.p] = v; } else rest = v; } return { o, rest }; };

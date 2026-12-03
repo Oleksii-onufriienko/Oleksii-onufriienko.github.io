@@ -323,17 +323,26 @@ table.grid.picktbl { min-width: 600px; }
 .ubtn .leer { color: var(--ink-3); font-weight: 400; }
 .ubtn small { color: var(--ink-3); font-size: 11px; line-height: 1.3; white-space: normal; max-width: 220px; }
 /* Produktfenster: kompakt, Gruppen als Karten */
-.modal .box.upbox { width: min(640px, 94vw); }
+.modal .box.mid.upbox { width: min(680px, 94vw); }
 .modal .box.upbox header { padding: 10px 14px; }
 .modal .box.upbox .body { padding: 8px 14px 12px; }
 .modal .box.upbox footer { padding: 10px 14px; }
-.uphint { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; min-height: 26px; }
-.uphint p { margin: 0; color: var(--ink-3); font-size: 12px; }
+.uphint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 8px; min-height: 26px; }
+.uphint p { flex: 1 1 220px; margin: 0; color: var(--ink-3); font-size: 12px; }
+.uplg { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+/* Gegenseite: Potenzial orange, Policiert blau (wie im Diagramm) */
+.upx { flex: none; font-style: normal; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 5px; border-radius: 8px; white-space: nowrap; }
+.upx.pot { color: var(--s2); background: rgba(235,104,52,.13); }
+.upx.pol { color: var(--s1); background: rgba(42,120,214,.13); }
+.ugs { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.usum2 { font-size: 12px; font-weight: 600; margin-left: 4px; }
+.usum2.pot { color: var(--s2); }
+.usum2.pol { color: var(--s1); }
 .uprod { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 8px; align-items: start; }
 .upcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .upg { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .upg h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin: 0; padding: 4px 8px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
-.upg h4 em { font-style: normal; color: var(--accent); }
+.upg h4 em { font-style: normal; color: var(--ink); }
 .upg.rest { border-style: dashed; border-color: var(--line-2); }
 .upg.rest h4 { background: none; border-bottom-style: dashed; color: var(--ink-3); }
 .upr { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 1px 3px 1px 8px; }
