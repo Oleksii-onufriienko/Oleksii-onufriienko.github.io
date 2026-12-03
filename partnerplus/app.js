@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.12.1', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -412,7 +412,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.12.1', 'Прототип 0.12.1');
+    $('#brandSub').textContent = t('Prototyp 0.13', 'Прототип 0.13');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -917,7 +917,7 @@
       <div class="tabs">${MONTHS_DE.map((_, i) => `<button class="${i + 1 === mo ? 'on' : ''}" data-m="${i + 1}"${tipA(MONTHS_DE[i], MONTHS_RU[i])}>${esc(mon(i))}</button>`).join('')}</div>
       <div class="umsgrid" style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start">
         <div class="tablewrap"><table class="grid" style="min-width:0"><thead><tr><th class="nr">#</th><th>${L('Kunde', 'Клиент')}</th><th style="text-align:right">${L('Policiert, KE', 'Оформлено, KE')}</th><th style="text-align:right">${L('Pot., KE', 'Потенциал, KE')}</th><th></th></tr></thead>
-          <tbody>${rows.map((u, i) => `<tr data-id="${u.id}"><td class="nr">${i + 1}</td><td><input class="cell" data-u="kunde" value="${esc(u.kunde)}" list="allc"></td><td><input class="cell num" data-u="policiert" value="${u.policiert || ''}"></td><td><input class="cell num" data-u="pot" value="${u.pot || ''}"></td><td>${delBtn('data-delu')}</td></tr>`).join('')}</tbody>
+          <tbody>${rows.map((u, i) => `<tr data-id="${u.id}"><td class="nr">${i + 1}</td><td><input class="cell" data-u="kunde" value="${esc(u.kunde)}" list="allc"></td><td class="ucell">${uKnopf(u, 'pol')}</td><td class="ucell">${uKnopf(u, 'pot')}</td><td>${delBtn('data-delu')}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td></td><td><button class="btn small" id="uAdd">+ ${L('Zeile', 'Строка')}</button> &nbsp;${esc(t('Summe', 'Итого'))} ${esc(mon(mo - 1))}</td><td style="text-align:right">${fmt(sp)}</td><td style="text-align:right">${fmt(spot)}</td><td></td></tr></tfoot></table></div>
         <div class="panel"><h3>${L('Abrechnung', 'Расчёт')} ${esc(mon(mo - 1))}</h3>
           <div class="kv"><label>${L('Provisionsstufe', 'Ступень провизии')}</label><input class="inp" data-s="provisionsstufe" value="${esc(st.provisionsstufe)}">
@@ -925,11 +925,12 @@
             <span>${L('Gesamt policiert, KE', 'Всего оформлено, KE')}</span><span class="res">${fmt(sp)}</span>
             <span>${L('Provision, €', 'Провизия, €')}</span><span class="res">${fmt(sp * stufe * ausz / 100)} €</span></div>
           <p class="muted" style="font-size:11px;margin-bottom:0">${esc(t('Formel wie im Excel: Policiert × Stufe × Auszahlung % / 100. Erfolgsprovision, Leistungszuschuss, KLB, Dynamik folgen nach Abstimmung.', 'Формула как в Excel: оформлено × ступень × выплата % / 100. Erfolgsprovision, Leistungszuschuss, KLB, Dynamik добавим после согласования.'))}</p></div>
+        ${uProdPanel(rows, mo)}
       </div>
       <datalist id="allc">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`;
     bindYear(viewUmsatz);
     document.querySelectorAll('.tabs [data-m]').forEach(b => b.onclick = () => { state.umonth = +b.dataset.m; viewUmsatz(); });
-    $('#uAdd').onclick = async () => { await call('saveUmsatz', { year: y, month: mo, kunde: '', policiert: 0, pot: 0 }); await viewUmsatz(); const ins = document.querySelectorAll('[data-u="kunde"]'); if (ins.length) ins[ins.length - 1].focus(); };
+    $('#uAdd').onclick = async () => { await call('saveUmsatz', { year: y, month: mo, kunde: '', policiert: 0, pot: 0, produkte: '' }); await viewUmsatz(); const ins = document.querySelectorAll('[data-u="kunde"]'); if (ins.length) ins[ins.length - 1].focus(); };
     document.querySelectorAll('[data-s]').forEach(i => i.onchange = async () => { await call('saveSetting', i.dataset.s, i.value); viewUmsatz(); });
     const tb = $('#main tbody');
     tb.addEventListener('change', async e => {
@@ -938,7 +939,60 @@
       await call('saveUmsatz', { id: +i.closest('tr').dataset.id, [i.dataset.u]: v });
       if (i.dataset.u !== 'kunde') viewUmsatz();
     });
-    tb.addEventListener('click', e => { const d = e.target.closest('[data-delu]'); if (d) armDelete(d, async () => { await call('deleteUmsatz', +d.closest('tr').dataset.id); viewUmsatz(); }); });
+    tb.addEventListener('click', e => {
+      const k = e.target.closest('[data-up]');
+      if (k) { const tr = k.closest('tr'), u = rows.find(r => r.id === +tr.dataset.id); if (u) openUmsatzProdukte(Object.assign({}, u, { kunde: tr.querySelector('[data-u=kunde]').value }), k.dataset.up); return; }
+      const d = e.target.closest('[data-delu]'); if (d) armDelete(d, async () => { await call('deleteUmsatz', +d.closest('tr').dataset.id); viewUmsatz(); });
+    });
+  }
+  // ---------- Umsatz nach Produkten (0.13) ----------
+  const uProd = u => window.Core.umsatzProdukte(u);
+  const uSumme = o => Object.values(o).reduce((a, b) => a + (+b || 0), 0);
+  const uRund = v => Math.round(v * 100) / 100;
+  const uZahl = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return n > 0 ? uRund(n) : 0; };
+  const uRest = (u, art) => Math.max(0, uRund(((art === 'pol' ? u.policiert : u.pot) || 0) - uSumme(uProd(u)[art])));
+  function uKnopf(u, art) {
+    const tot = (art === 'pol' ? u.policiert : u.pot) || 0, p = uProd(u)[art], rest = uRest(u, art);
+    const teile = Object.entries(p).map(([k, v]) => `${k} ${fmt(v)}`);
+    if (teile.length && rest > 0) teile.push(t('ohne Produkt ', 'без продукта ') + fmt(rest));
+    return `<button class="ubtn" data-up="${art}"${tipA('Nach Produkten eintragen', 'Внести по продуктам')}><b>${tot ? fmt(tot) : `<span class="leer">+ KE</span>`}</b>${teile.length ? `<small>${esc(teile.join(' · '))}</small>` : ''}</button>`;
+  }
+  function uProdPanel(rows, mo) {
+    const sum = { pol: {}, pot: {} }, rest = { pol: 0, pot: 0 };
+    for (const u of rows) for (const art of ['pol', 'pot']) { for (const [k, v] of Object.entries(uProd(u)[art])) sum[art][k] = (sum[art][k] || 0) + v; rest[art] += uRest(u, art); }
+    const namen = window.Core.PRODUCT_GROUPS.flatMap(g => g.items).filter(p => sum.pol[p] || sum.pot[p]);
+    if (!namen.length) return `<div class="panel"><h3>${L('Nach Produkten', 'По продуктам')} ${esc(mon(mo - 1))}</h3><p class="muted small" style="margin:0">${esc(t('Tippe in der Tabelle auf eine Zahl bei „Policiert“ oder „Pot.“ und trag die KE je Produkt ein.', 'Нажми в таблице на число в «Оформлено» или «Потенциал» и впиши KE по каждому продукту.'))}</p></div>`;
+    return `<div class="panel"><h3>${L('Nach Produkten', 'По продуктам')} ${esc(mon(mo - 1))}</h3>
+      <table class="grid uptab" style="min-width:0"><thead><tr><th>${L('Produkt', 'Продукт')}</th><th style="text-align:right">${L('Policiert', 'Оформлено')}</th><th style="text-align:right">${L('Pot.', 'Потенц.')}</th></tr></thead>
+      <tbody>${namen.map(p => `<tr><td>${esc(p)}</td><td style="text-align:right">${sum.pol[p] ? fmt(sum.pol[p]) : ''}</td><td style="text-align:right">${sum.pot[p] ? fmt(sum.pot[p]) : ''}</td></tr>`).join('')}
+      ${rest.pol || rest.pot ? `<tr class="muted"><td>${esc(t('ohne Produkt', 'без продукта'))}</td><td style="text-align:right">${rest.pol ? fmt(rest.pol) : ''}</td><td style="text-align:right">${rest.pot ? fmt(rest.pot) : ''}</td></tr>` : ''}</tbody></table></div>`;
+  }
+  function openUmsatzProdukte(u, art) {
+    const P = uProd(u), werte = Object.assign({}, P[art]);
+    const titel = art === 'pol' ? t('Policiert', 'Оформлено') : t('Potenzial', 'Потенциал');
+    const zahlIn = v => (v ? String(v).replace('.', lang === 'ru' || lang === 'de' ? ',' : '.') : '');
+    const zeile = (p, wert, label) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span><input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
+    const box = modal(`<header><b>${esc(titel)} · ${esc(u.kunde || t('ohne Namen', 'без имени'))} · ${esc(mon(u.month - 1))}</b><button class="btn small" data-close>✕</button></header>
+      <div class="body">
+        <p class="muted small" style="margin:8px 0">${esc(art === 'pol' ? t('Welche Produkte sind policiert? Trag bei jedem Produkt die Karriereeinheiten (KE) ein, leer = nicht dabei.', 'Какие продукты оформлены? Впиши у каждого продукта Karriereeinheiten (KE), пусто = не входит.') : t('Welche Produkte planst du? Trag bei jedem Produkt die geplanten Karriereeinheiten (KE) ein, leer = nicht dabei.', 'Какие продукты ты планируешь? Впиши у каждого продукта планируемые Karriereeinheiten (KE), пусто = не входит.'))}</p>
+        ${art === 'pol' && Object.keys(P.pot).length ? `<p style="margin:0 0 8px"><button class="btn small" data-a="vonpot">${L('Aus Potenzial übernehmen', 'Взять из потенциала')}</button></p>` : ''}
+        <div class="uprod">${window.Core.PRODUCT_GROUPS.map(g => `<div class="upg"><h4>${esc(t(g.group, g.ru))}</h4>${g.items.map(p => zeile(p, werte[p])).join('')}</div>`).join('')}
+          <div class="upg"><h4>${esc(t('Ohne Produkt', 'Без продукта'))}</h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'))}</div></div>
+      </div>
+      <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'wide');
+    const ins = [...box.querySelectorAll('input[data-p]')];
+    const neu = () => { const o = {}; let rest = 0; for (const i of ins) { const v = uZahl(i.value); if (i.dataset.p) { if (v) o[i.dataset.p] = v; } else rest = v; } return { o, rest }; };
+    const summe = () => { const n = neu(); box.querySelector('.usum b').textContent = fmt(uSumme(n.o) + n.rest); ins.forEach(i => i.closest('.upr').classList.toggle('on', uZahl(i.value) > 0)); };
+    box.querySelector('.uprod').addEventListener('input', summe); summe();
+    const vp = box.querySelector('[data-a=vonpot]');
+    if (vp) vp.onclick = () => { for (const i of ins) if (i.dataset.p) i.value = zahlIn(P.pot[i.dataset.p] || ''); summe(); };
+    box.querySelector('[data-a=save]').onclick = async () => {
+      const n = neu(), produkte = Object.assign({}, P, { [art]: n.o });
+      try {
+        await call('saveUmsatz', { id: u.id, produkte, [art === 'pol' ? 'policiert' : 'pot']: uRund(uSumme(n.o) + n.rest) });
+        closeModal(); viewUmsatz();
+      } catch (e) { /* call() zeigt die Meldung (z. B. nur ansehen) */ }
+    };
   }
 
   // =====================================================================

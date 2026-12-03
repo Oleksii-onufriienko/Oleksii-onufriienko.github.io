@@ -218,14 +218,25 @@
     CREATE TRIGGER settings_ad AFTER DELETE ON settings WHEN NOT EXISTS (SELECT 1 FROM _meta WHERE k = 'stumm') BEGIN
       INSERT INTO _outbox (tbl, uid) VALUES ('settings', 's:' || OLD.key); END;
     `,
-    // v7, v8 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v7 – Umsatzplanung nach Produkten: JSON {"pol": {"Riester": 20}, "pot": {"BU": 15}}.
+    // policiert/pot bleiben die Summen; was nicht auf Produkte verteilt ist, zählt als „ohne Produkt“
+    // (so bleiben alle bisherigen Zahlen unverändert erhalten).
+    `ALTER TABLE umsatz ADD COLUMN produkte TEXT NOT NULL DEFAULT '';`,
+    // v8, v9 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
   const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
-  const UMSATZ_FIELDS = ['kunde', 'policiert', 'pot', 'month', 'year'];
+  const UMSATZ_FIELDS = ['kunde', 'policiert', 'pot', 'month', 'year', 'produkte'];
+  /** Produkte einer Umsatz-Zeile lesen: immer { pol: {Produkt: KE}, pot: {…} } (nur Werte > 0) */
+  function umsatzProdukte(u) {
+    let o = null;
+    try { o = typeof u === 'string' ? JSON.parse(u || '{}') : (u && typeof u.produkte === 'string' ? JSON.parse(u.produkte || '{}') : (u && u.produkte) || {}); } catch (e) { o = {}; }
+    const clean = x => { const r = {}; for (const [k, v] of Object.entries(x && typeof x === 'object' ? x : {})) { const n = parseFloat(v); if (k && n > 0) r[k] = n; } return r; };
+    return { pol: clean(o && o.pol), pot: clean(o && o.pot) };
+  }
 
   function Core(db) {
     this.db = db;
@@ -236,6 +247,7 @@
   Core.PRODUCT_GROUPS = PRODUCT_GROUPS;
   Core.PRODUCTS = PRODUCTS;
   Core.SELEKTION = SELEKTION;
+  Core.umsatzProdukte = umsatzProdukte;
 
   Core.prototype.all = function (sql, params) {
     const st = this.db.prepare(sql);
@@ -360,7 +372,13 @@
   Core.prototype.listUmsatz = function (year) {
     return this.all('SELECT * FROM umsatz WHERE year=? ORDER BY month, id', [year]);
   };
-  Core.prototype.saveUmsatz = function (u) { return upsert(this, 'umsatz', UMSATZ_FIELDS, u); };
+  Core.prototype.saveUmsatz = function (u) {
+    if (u.produkte !== undefined && typeof u.produkte !== 'string') {
+      const p = umsatzProdukte({ produkte: u.produkte });
+      u = Object.assign({}, u, { produkte: Object.keys(p.pol).length || Object.keys(p.pot).length ? JSON.stringify(p) : '' });
+    }
+    return upsert(this, 'umsatz', UMSATZ_FIELDS, u);
+  };
   Core.prototype.deleteUmsatz = function (id) { this.run('DELETE FROM umsatz WHERE id=?', [id]); return true; };
 
   // ---------- Wochenplan ----------

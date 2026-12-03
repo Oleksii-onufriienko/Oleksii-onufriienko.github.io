@@ -24,8 +24,9 @@
     head(ws);
 
     ws = wb.addWorksheet('Umsatzplanung');
-    ws.columns = ['Monat', 'Kunde', 'Policiert', 'Pot.'].map(h => ({ header: h, width: 18 }));
-    for (const u of core.listUmsatz(year)) ws.addRow([Core.monthName(u.month), u.kunde, u.policiert, u.pot]);
+    ws.columns = ['Monat', 'Kunde', 'Policiert', 'Pot.', 'Produkte policiert', 'Produkte Pot.'].map((h, i) => ({ header: h, width: i < 4 ? 18 : 40 }));
+    const liste = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(', ');
+    for (const u of core.listUmsatz(year)) { const p = Core.umsatzProdukte(u); ws.addRow([Core.monthName(u.month), u.kunde, u.policiert, u.pot, liste(p.pol), liste(p.pot)]); }
     head(ws);
 
 
