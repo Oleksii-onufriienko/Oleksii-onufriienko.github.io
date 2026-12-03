@@ -322,14 +322,27 @@ table.grid.picktbl { min-width: 600px; }
 .ubtn b { font-weight: 600; }
 .ubtn .leer { color: var(--ink-3); font-weight: 400; }
 .ubtn small { color: var(--ink-3); font-size: 11px; line-height: 1.3; white-space: normal; max-width: 220px; }
-.uprod { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 18px; padding-bottom: 8px; }
-.upg h4 { margin: 10px 0 4px; font-size: 12px; color: var(--ink-3); font-weight: 600; text-transform: none; }
-.upr { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 6px; border-radius: 6px; }
+/* Produktfenster: kompakt, Gruppen als Karten */
+.modal .box.upbox { width: min(640px, 94vw); }
+.modal .box.upbox header { padding: 10px 14px; }
+.modal .box.upbox .body { padding: 8px 14px 12px; }
+.modal .box.upbox footer { padding: 10px 14px; }
+.uphint { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; min-height: 26px; }
+.uphint p { margin: 0; color: var(--ink-3); font-size: 12px; }
+.uprod { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 8px; align-items: start; }
+.upcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.upg { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.upg h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin: 0; padding: 4px 8px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.upg h4 em { font-style: normal; color: var(--accent); }
+.upg.rest { border-style: dashed; border-color: var(--line-2); }
+.upg.rest h4 { background: none; border-bottom-style: dashed; color: var(--ink-3); }
+.upr { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 1px 3px 1px 8px; }
+.upr + .upr { border-top: 1px solid var(--surface-2); }
 .upr.on { background: var(--accent-soft); }
-.upr span { flex: 1; min-width: 0; }
-.upr input { width: 76px; text-align: right; }
+.upr span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upr input.inp { width: 56px; padding: 2px 6px; border-radius: 5px; text-align: right; }
 .uptab td, .uptab th { padding: 5px 8px; }
-@media (pointer: coarse) { .ubtn { min-height: 38px; } .upr { padding: 4px 6px; } }
+@media (pointer: coarse) { .ubtn { min-height: 38px; } .upr { min-height: 34px; } .upr input.inp { width: 60px; padding: 3px 6px; font-size: 16px; } }
 .acct-btn.aktiv { background: var(--accent-soft); border-color: var(--accent-soft); }
 .acct-btn .av { width: 32px; height: 32px; font-size: 12px; }
 .an { font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

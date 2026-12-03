@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.1', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -412,7 +412,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.13', 'Прототип 0.13');
+    $('#brandSub').textContent = t('Prototyp 0.13.1', 'Прототип 0.13.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
@@ -972,17 +972,27 @@
     const titel = art === 'pol' ? t('Policiert', 'Оформлено') : t('Potenzial', 'Потенциал');
     const zahlIn = v => (v ? String(v).replace('.', lang === 'ru' || lang === 'de' ? ',' : '.') : '');
     const zeile = (p, wert, label) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span><input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
+    // Gruppen als kleine Karten, auf 3 etwa gleich hohe Spalten verteilt (Reihenfolge bleibt wie im Kundenbestand)
+    const karte = (g, i) => `<div class="upg" data-g="${i}"><h4><span>${esc(t(g.group, g.ru))}</span><em></em></h4>${g.items.map(p => zeile(p, werte[p])).join('')}</div>`;
+    const gruppen = window.Core.PRODUCT_GROUPS, hoehe = g => g.items.length + 1.5;
+    const ziel = gruppen.reduce((a, g) => a + hoehe(g), 0) / 3, spalten = [{ h: 0, html: '' }];
+    gruppen.forEach((g, i) => {
+      let sp = spalten[spalten.length - 1];
+      if (sp.h && sp.h + hoehe(g) > ziel * 1.15 && spalten.length < 3) spalten.push(sp = { h: 0, html: '' });
+      sp.h += hoehe(g); sp.html += karte(g, i);
+    });
+    spalten.reduce((a, b) => (b.h < a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'))}</div>`;
     const box = modal(`<header><b>${esc(titel)} · ${esc(u.kunde || t('ohne Namen', 'без имени'))} · ${esc(mon(u.month - 1))}</b><button class="btn small" data-close>✕</button></header>
       <div class="body">
-        <p class="muted small" style="margin:8px 0">${esc(art === 'pol' ? t('Welche Produkte sind policiert? Trag bei jedem Produkt die Karriereeinheiten (KE) ein, leer = nicht dabei.', 'Какие продукты оформлены? Впиши у каждого продукта Karriereeinheiten (KE), пусто = не входит.') : t('Welche Produkte planst du? Trag bei jedem Produkt die geplanten Karriereeinheiten (KE) ein, leer = nicht dabei.', 'Какие продукты ты планируешь? Впиши у каждого продукта планируемые Karriereeinheiten (KE), пусто = не входит.'))}</p>
-        ${art === 'pol' && Object.keys(P.pot).length ? `<p style="margin:0 0 8px"><button class="btn small" data-a="vonpot">${L('Aus Potenzial übernehmen', 'Взять из потенциала')}</button></p>` : ''}
-        <div class="uprod">${window.Core.PRODUCT_GROUPS.map(g => `<div class="upg"><h4>${esc(t(g.group, g.ru))}</h4>${g.items.map(p => zeile(p, werte[p])).join('')}</div>`).join('')}
-          <div class="upg"><h4>${esc(t('Ohne Produkt', 'Без продукта'))}</h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'))}</div></div>
+        <div class="uphint"><p>${esc(art === 'pol' ? t('KE je policiertem Produkt eintragen, leer = nicht dabei.', 'Впиши KE по каждому оформленному продукту, пусто = не входит.') : t('Geplante KE je Produkt eintragen, leer = nicht dabei.', 'Впиши планируемые KE по каждому продукту, пусто = не входит.'))}</p>
+        ${art === 'pol' && Object.keys(P.pot).length ? `<button class="btn small" data-a="vonpot">${L('Aus Potenzial übernehmen', 'Взять из потенциала')}</button>` : ''}</div>
+        <div class="uprod">${spalten.map(sp => `<div class="upcol">${sp.html}</div>`).join('')}</div>
       </div>
-      <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'wide');
+      <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'mid');
+    box.classList.add('upbox');
     const ins = [...box.querySelectorAll('input[data-p]')];
     const neu = () => { const o = {}; let rest = 0; for (const i of ins) { const v = uZahl(i.value); if (i.dataset.p) { if (v) o[i.dataset.p] = v; } else rest = v; } return { o, rest }; };
-    const summe = () => { const n = neu(); box.querySelector('.usum b').textContent = fmt(uSumme(n.o) + n.rest); ins.forEach(i => i.closest('.upr').classList.toggle('on', uZahl(i.value) > 0)); };
+    const summe = () => { const n = neu(); box.querySelector('.usum b').textContent = fmt(uSumme(n.o) + n.rest); ins.forEach(i => i.closest('.upr').classList.toggle('on', uZahl(i.value) > 0)); gruppen.forEach((g, i) => { const gs = uRund(g.items.reduce((a, p) => a + (n.o[p] || 0), 0)); box.querySelector(`.upg[data-g="${i}"] em`).textContent = gs ? fmt(gs) : ''; }); };
     box.querySelector('.uprod').addEventListener('input', summe); summe();
     const vp = box.querySelector('[data-a=vonpot]');
     if (vp) vp.onclick = () => { for (const i of ins) if (i.dataset.p) i.value = zahlIn(P.pot[i.dataset.p] || ''); summe(); };
