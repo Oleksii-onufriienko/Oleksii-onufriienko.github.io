@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.11.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.12.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -412,10 +412,10 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.11', 'Прототип 0.11');
+    $('#brandSub').textContent = t('Prototyp 0.12', 'Прототип 0.12');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
-    $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры')) : t('Daten: ', 'Данные: ') + info.dbPath;
+    $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
   }
   function renderNav(counts) {
@@ -1276,23 +1276,59 @@
       default: return t('Verbinde …', 'Подключение …');
     }
   }
+  // ---------- Konto oben rechts: wer angemeldet ist, Synchronisation, Menü ----------
+  const lokalNotiz = () => (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры'));
+  const syncKlasse = s => (s.status === 'ok' && s.pending ? 'pend' : (s.status || 'start'));
+  const acct = { offen: false, abmelden: false };
+  function acctMenu() {
+    const s = cloud.sync || {}, p = cloud.partner;
+    const daten = datenAus() ? t('Mein Konto', 'Мой аккаунт') : t('Daten & Backup', 'Данные и бэкап');
+    return `<div class="acct-menu" role="menu">
+      <div class="am-head">${avatar(p, true)}<div><b>${esc(pname(p))}</b><small>${esc(cloud.email || p.email)}</small><small>${esc(p.stufe)}${p.is_admin ? ' · ' + esc(t('Hauptadministrator', 'главный администратор')) : ''}</small></div></div>
+      <div class="am-sync st-${esc(syncKlasse(s))}"><span class="sdot"></span><span class="cl-st">${esc(syncText(s))}</span>
+        ${s.status === 'auth' ? `<button class="btn small primary" data-am="login">${L('Neu anmelden', 'Войти снова')}</button>` : `<button class="btn small" data-am="sync" ${s.status === 'busy' ? 'disabled' : ''}>${L('Jetzt synchronisieren', 'Синхронизировать')}</button>`}</div>
+      ${ansicht ? '' : `<button class="am-item" role="menuitem" data-am="daten">${esc(daten)}</button>`}
+      <button class="am-item" role="menuitem" data-am="pw">${esc(t('Passwort ändern', 'Сменить пароль'))}</button>
+      <div class="am-sep"></div>
+      <button class="am-item danger" role="menuitem" data-am="logout">${esc(!acct.abmelden ? t('Abmelden', 'Выйти') : s.pending ? t('Noch nicht alles gesendet – trotzdem abmelden?', 'Ещё не всё отправлено — всё равно выйти?') : t('Wirklich abmelden? Nochmal tippen', 'Точно выйти? Нажми ещё раз'))}</button>
+    </div>`;
+  }
   function renderCloudBox() {
-    const el = $('#cloud'); if (!el) return;
-    if (!api || api.mode !== 'web' || !window.PPCloud) { el.hidden = true; return; }
-    el.hidden = false;
+    const el = $('#cloud'), bar = $('#topbar'); if (!el || !bar) return;
+    if (!api || api.mode !== 'web' || !window.PPCloud) { bar.hidden = true; return; }
+    bar.hidden = false;
     if (!cloud) {
-      el.innerHTML = `<button class="cloud-btn" data-cloud="login"${tipA('Mit Einladung deines Betreuers anmelden', 'Войти по приглашению твоего Betreuer')}>☁ ${esc(t('Anmelden', 'Войти'))}</button>`;
+      el.innerHTML = `<span class="tb-note">${esc(lokalNotiz())}</span><button class="btn small primary" data-cloud="login"${tipA('Mit Einladung deines Betreuers anmelden', 'Войти по приглашению твоего Betreuer')}>☁ ${esc(t('Anmelden', 'Войти'))}</button>`;
       return;
     }
-    const s = cloud.sync || {};
-    el.innerHTML = `<button class="cloud-btn on st-${esc(s.status)}" data-cloud="${s.status === 'auth' ? 'login' : 'sync'}"${tipA('Jetzt synchronisieren', 'Синхронизировать сейчас')}>
-      <span class="cl-name">☁ ${esc(pname(cloud.partner))}</span><span class="cl-st">${esc(syncText(s))}</span></button>`;
+    const s = cloud.sync || {}, p = cloud.partner;
+    el.innerHTML = `<button class="sync-chip st-${esc(syncKlasse(s))}" data-cloud="${s.status === 'auth' ? 'login' : 'sync'}"${tipA(s.status === 'auth' ? 'Neu anmelden' : 'Jetzt synchronisieren', s.status === 'auth' ? 'Войти снова' : 'Синхронизировать сейчас')}><span class="sdot"></span><span class="cl-st">${esc(syncText(s))}</span></button>
+      <button class="acct-btn" data-cloud="menu" aria-haspopup="menu" aria-expanded="${acct.offen}"${tipA('Mein Konto', 'Мой аккаунт')}>${avatar(p)}<span class="an">${esc(pname(p))}</span><span class="chev">▾</span></button>
+      ${acct.offen ? acctMenu() : ''}`;
   }
-  document.addEventListener('click', e => {
-    const b = e.target.closest('[data-cloud]'); if (!b) return;
-    if (b.dataset.cloud === 'login') openLogin(cloud ? cloud.email : '');
-    else if (b.dataset.cloud === 'sync') call('syncNow').catch(() => {});
+  const acctZu = () => { if (!acct.offen) return; acct.offen = false; acct.abmelden = false; renderCloudBox(); };
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cloud]');
+    if (b) {
+      if (b.dataset.cloud === 'login') { acctZu(); openLogin(cloud ? cloud.email : ''); }
+      else if (b.dataset.cloud === 'sync') call('syncNow').catch(() => {});
+      else if (b.dataset.cloud === 'menu') { acct.offen = !acct.offen; acct.abmelden = false; renderCloudBox(); }
+      return;
+    }
+    const m = e.target.closest('[data-am]');
+    if (!m) { if (acct.offen && !e.target.closest('.acct-menu')) acctZu(); return; }
+    const a = m.dataset.am;
+    if (a === 'sync') { call('syncNow').catch(() => {}); return; }
+    if (a === 'logout') {
+      if (!acct.abmelden) { acct.abmelden = true; renderCloudBox(); return; }
+      busy(m, true); await call('cloudLogout'); location.reload(); return;
+    }
+    acctZu();
+    if (a === 'login') openLogin(cloud ? cloud.email : '');
+    else if (a === 'daten') go('daten');
+    else if (a === 'pw') openPasswortAendern();
   });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') acctZu(); });
 
   function modal(html, wide) {
     $('#modal').innerHTML = `<div class="box ${wide === 'mid' ? 'mid' : wide ? 'wide' : 'narrow'}">${html}</div>`;
