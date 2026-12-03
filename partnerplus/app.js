@@ -163,7 +163,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.12.0', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.12.1', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -412,14 +412,16 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.12', 'Прототип 0.12');
+    $('#brandSub').textContent = t('Prototyp 0.12.1', 'Прототип 0.12.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
   }
   function renderNav(counts) {
-    const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id) && !(ansicht && v.id === 'daten')))
+    // angemeldet: „Daten & Backup“ steht im Kontomenü oben rechts, nicht mehr links
+    const ab = $('#topbar .acct-btn'); if (ab) ab.classList.toggle('aktiv', state.view === 'daten');
+    const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id) && !((ansicht || cloud) && v.id === 'daten')))
       .map(v => (v.id === 'daten' && datenAus() ? { id: 'daten', de: 'Konto', ru: 'Аккаунт' } : v))
       .filter((v, i, a) => !v.sep || (i > 0 && i < a.length - 1 && !a[i - 1].sep));
     $('#nav').innerHTML = vs.map(v => v.sep ? '<div class="sep"></div>' :
@@ -1303,7 +1305,7 @@
     }
     const s = cloud.sync || {}, p = cloud.partner;
     el.innerHTML = `<button class="sync-chip st-${esc(syncKlasse(s))}" data-cloud="${s.status === 'auth' ? 'login' : 'sync'}"${tipA(s.status === 'auth' ? 'Neu anmelden' : 'Jetzt synchronisieren', s.status === 'auth' ? 'Войти снова' : 'Синхронизировать сейчас')}><span class="sdot"></span><span class="cl-st">${esc(syncText(s))}</span></button>
-      <button class="acct-btn" data-cloud="menu" aria-haspopup="menu" aria-expanded="${acct.offen}"${tipA('Mein Konto', 'Мой аккаунт')}>${avatar(p)}<span class="an">${esc(pname(p))}</span><span class="chev">▾</span></button>
+      <button class="acct-btn${state.view === 'daten' ? ' aktiv' : ''}" data-cloud="menu" aria-haspopup="menu" aria-expanded="${acct.offen}"${tipA('Mein Konto', 'Мой аккаунт')}>${avatar(p)}<span class="an">${esc(pname(p))}</span><span class="chev">▾</span></button>
       ${acct.offen ? acctMenu() : ''}`;
   }
   const acctZu = () => { if (!acct.offen) return; acct.offen = false; acct.abmelden = false; renderCloudBox(); };

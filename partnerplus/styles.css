@@ -315,6 +315,7 @@ table.grid.picktbl { min-width: 600px; }
 .st-error .sdot, .st-auth .sdot { background: var(--bad); }
 .acct-btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid transparent; background: transparent; color: var(--ink); border-radius: 999px; padding: 3px 10px 3px 3px; font: inherit; cursor: pointer; min-width: 0; }
 .acct-btn:hover, .acct-btn[aria-expanded="true"] { background: var(--surface-2); border-color: var(--line); }
+.acct-btn.aktiv { background: var(--accent-soft); border-color: var(--accent-soft); }
 .acct-btn .av { width: 32px; height: 32px; font-size: 12px; }
 .an { font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chev { color: var(--ink-3); font-size: 11px; }
