@@ -20,6 +20,13 @@
     { key: 'B', color: '#1c6dd0', label: 'Autorität', ru: 'Авторитет' },
     { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' },
     { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' },
+    { key: 'F', color: '#9c36b5', label: 'Führungsposition', ru: 'Руководящая должность' },
+  ];
+  // BIS: wo das Seminar war (mehrere möglich), gespeichert als „online,marburg“
+  const BIS_ORTE = [
+    { key: 'online', label: 'Online' },
+    { key: 'marburg', label: 'Marburg' },
+    { key: 'bbz', label: 'BBZ' },
   ];
 
   const MIGRATIONS = [
@@ -222,10 +229,13 @@
     // policiert/pot bleiben die Summen; was nicht auf Produkte verteilt ist, zählt als „ohne Produkt“
     // (so bleiben alle bisherigen Zahlen unverändert erhalten).
     `ALTER TABLE umsatz ADD COLUMN produkte TEXT NOT NULL DEFAULT '';`,
-    // v8, v9 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v8 – BIS mit Datum und Ort (Online / Marburg / BBZ, mehrere möglich)
+    `ALTER TABLE contacts ADD COLUMN bis_datum TEXT NOT NULL DEFAULT '';
+    ALTER TABLE contacts ADD COLUMN bis_ort TEXT NOT NULL DEFAULT '';`,
+    // v9, v10 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
-  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen'];
+  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
@@ -247,6 +257,7 @@
   Core.PRODUCT_GROUPS = PRODUCT_GROUPS;
   Core.PRODUCTS = PRODUCTS;
   Core.SELEKTION = SELEKTION;
+  Core.BIS_ORTE = BIS_ORTE;
   Core.umsatzProdukte = umsatzProdukte;
 
   Core.prototype.all = function (sql, params) {
@@ -485,11 +496,12 @@
       names.push(nm);
     }
     const referrers = names.slice(0, 6);
+    const bisDetails = this.all('PRAGMA table_info(contacts)').some(c => c.name === 'bis_datum'); // seed läuft in Tests auch auf alten Schemas
     names.forEach((nm, i) => {
       const [beruf, tat] = pickr(berufe);
       const eigen = rnd() < 0.62;
       const empf = !eigen || rnd() < 0.1 ? pickr(referrers.filter(r => r !== nm)) : '';
-      const sel = SELEKTION.filter(() => rnd() < 0.27).map(x => x.key).join('');
+      const sel = SELEKTION.slice(0, 4).filter(() => rnd() < 0.27).map(x => x.key).join('') + (i % 9 === 4 ? 'F' : '');
       const ks = rnd() < 0.35, bis = rnd() < 0.4, efs = bis && rnd() < 0.55, kunde = rnd() < 0.42, vip = kunde && rnd() < 0.2;
       const age = 19 + Math.floor(rnd() * 38);
       const kids = age > 29 && rnd() < 0.45 ? (rnd() < 0.5 ? `${2 + Math.floor(rnd() * 8)} J.` : `${1 + Math.floor(rnd() * 5)} / ${6 + Math.floor(rnd() * 8)} J.`) : '';
@@ -508,8 +520,10 @@
       }
       if (bis) {
         const m = 1 + Math.floor(rnd() * 11);
+        const datum = `${year}-${String(m).padStart(2, '0')}-${String(5 + Math.floor(rnd() * 20)).padStart(2, '0')}`;
+        if (bisDetails) this.run('UPDATE contacts SET bis_datum=?, bis_ort=? WHERE id=?', [datum, ['online', 'marburg', 'bbz', 'online,marburg'][i % 4], id]);
         this.run('INSERT INTO bis_gaeste (contact_id, datum, bis, efs, berufsstart, gespraech_eltern, bereits_kunde, eigene_ffg, kunde_geworden, empfehlungen, vip_kunde) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-          [id, `${year}-${String(m).padStart(2, '0')}-${String(5 + Math.floor(rnd() * 20)).padStart(2, '0')}`, 1, efs ? 1 : 0, rnd() < 0.3 ? 1 : 0, rnd() < 0.4 ? 1 : 0, kunde && rnd() < 0.5 ? 1 : 0, rnd() < 0.5 ? 1 : 0, kunde ? 1 : 0, Math.floor(rnd() * 5), vip ? 1 : 0]);
+          [id, datum, 1, efs ? 1 : 0, rnd() < 0.3 ? 1 : 0, rnd() < 0.4 ? 1 : 0, kunde && rnd() < 0.5 ? 1 : 0, rnd() < 0.5 ? 1 : 0, kunde ? 1 : 0, Math.floor(rnd() * 5), vip ? 1 : 0]);
       }
     });
     // Umsatz Jan..aktueller Monat

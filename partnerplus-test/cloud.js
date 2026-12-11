@@ -171,6 +171,18 @@
       await http('/auth/v1/user', { method: 'PUT', headers: { Authorization: 'Bearer ' + zugang.access_token }, body: { password } });
       try { await http('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: 'Bearer ' + zugang.access_token } }); } catch (e) { /* egal */ }
     },
+    /** Angemeldet: eigene Login-E-Mail ändern (Edge Function prüft das Passwort und stellt den Login um) */
+    async emailAendern(neu, passwort) {
+      const r = await authed('/functions/v1/email-aendern', { method: 'POST', body: { email: norm(neu), password: passwort } });
+      session.email = r.email; if (session.partner) session.partner.email = r.email; save();
+      try { await refresh(); } catch (e) { /* neues Token kommt sonst bei der nächsten Erneuerung */ }
+      return r;
+    },
+    // ----- Nachrichten zu Kunden (Chat) -----
+    nachrichtenUebersicht: owner => rpc('nachrichten_uebersicht', { p_owner: owner }),
+    nachrichtenLesen: (owner, kontakt, gelesen) => rpc('nachrichten_lesen', { p_owner: owner, p_kontakt: kontakt, p_gelesen: gelesen !== false }),
+    nachrichtSchreiben: (owner, kontakt, text) => rpc('nachricht_schreiben', { p_owner: owner, p_kontakt: kontakt, p_text: text }),
+    nachrichtenUngelesen: () => rpc('nachrichten_ungelesen', {}),
     /** Angemeldet: Passwort ändern – das alte wird vorher geprüft (und mitgeschickt: Supabase „Require current password when updating“ ist an) */
     async passwortAendern(alt, neu) {
       const email = (session && (session.email || (session.partner && session.partner.email))) || '';

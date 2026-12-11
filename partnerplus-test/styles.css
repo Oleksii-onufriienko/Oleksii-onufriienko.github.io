@@ -500,3 +500,47 @@ body.umgebung-test #app { margin-top: var(--testband); height: calc(100vh - var(
 body.umgebung-test .brand .logo { background: #d9480f; }
 body.umgebung-test #brandSub { color: #d9480f; font-weight: 700; }
 @media (max-width: 760px) { body.umgebung-test #app { height: auto; } }
+
+/* ---------- 0.14: Selektion „Führungsposition“, BIS mit Datum/Ort, Nachrichten zu Kunden ---------- */
+.tip.note { max-width: 320px; }
+.grid td.bis-td { position: relative; }
+.bis-mk { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+.bis-orte { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bis-orte .cm-opt { justify-content: center; font-size: 13px; padding: 8px 6px; }
+.bismenu { width: 300px; }
+.bismenu input.inp { width: 100%; }
+.bis-frage { margin: 2px 0; font-size: 13px; }
+/* Name mit Nachrichten: rotes Dreieck oben links (wie Kommentar in Excel), Knopf rechts */
+.grid td.name-td input.cell { padding-right: 26px; }
+.chat-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--ink-3); padding: 3px; border-radius: 5px; cursor: pointer; line-height: 0; opacity: .3; }
+.grid tr:hover .chat-btn, .chat-btn:focus-visible, td.hat-chat .chat-btn { opacity: 1; }
+.chat-btn:hover { background: var(--surface-2, rgba(0,0,0,.06)); color: var(--accent); }
+td.hat-chat .chat-btn { color: var(--accent); }
+td.hat-chat::before { content: ""; position: absolute; left: 0; top: 0; z-index: 2; border-top: 10px solid #e03131; border-right: 10px solid transparent; cursor: pointer; }
+td.chat-neu input.cell { font-weight: 650; }
+.chat-n { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #e03131; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
+@media (pointer: coarse) { .chat-btn { opacity: .7; padding: 6px; } .grid td.name-td input.cell { padding-right: 32px; } }
+tr.blink td { animation: pp-blink 1.6s ease; }
+@keyframes pp-blink { 0%, 60% { background-color: var(--accent-soft); } }
+/* Fenster „Nachrichten“ */
+.modal .box .body.chat { padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.chat-neu-form textarea { width: 100%; resize: vertical; min-height: 64px; font: inherit; }
+.chat-liste { display: flex; flex-direction: column; gap: 8px; }
+.msg { border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; background: var(--surface); max-width: 92%; }
+.msg.eigen { align-self: flex-end; background: var(--accent-soft); border-color: transparent; }
+.msg-kopf { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-2); margin-bottom: 2px; }
+.msg-kopf b { color: var(--ink); }
+.msg-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+/* Ungelesene Nachrichten in der Seitenleiste */
+.msgbox { margin: 10px 2px 0; padding: 8px; border: 1px solid var(--side-line); border-radius: 9px; font-size: 12px; }
+.mb-head { display: flex; align-items: center; gap: 6px; color: var(--side-strong); font-weight: 650; margin-bottom: 4px; }
+.mb-head svg { color: #e03131; flex: none; }
+.mb-n { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e03131; color: #fff; font-size: 11px; display: inline-grid; place-items: center; }
+.mb-item { display: block; width: 100%; text-align: left; background: transparent; border: none; border-radius: 6px; padding: 5px 6px; color: var(--side-ink); font: inherit; cursor: pointer; }
+.mb-item:hover { background: var(--side-hover); color: var(--side-strong); }
+.mb-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-name i { font-style: normal; color: #e03131; font-weight: 700; }
+.mb-item small { display: block; color: var(--side-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-mehr { color: var(--side-mute); padding: 2px 6px; }
+@media (pointer: coarse) { .mb-item { padding: 8px 6px; } }
+@media (max-width: 760px) { .msgbox { margin: 8px 0 0; } .mb-item { display: inline-block; width: auto; max-width: 48%; vertical-align: top; } }

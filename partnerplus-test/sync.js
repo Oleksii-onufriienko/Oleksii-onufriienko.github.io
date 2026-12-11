@@ -156,7 +156,25 @@
   }
   const pendingCount = core => core.one('SELECT COUNT(*) AS n FROM (SELECT DISTINCT tbl, uid FROM _outbox)').n;
 
-  /** Vom Server empfangene Datensätze einspielen (ohne Ausgangskorb). */
+  /**
+   * Würde der Datensatz vom Server lokal nichts ändern? (z. B. das Echo der eigenen Änderung nach dem Senden)
+   * Verglichen werden nur Felder, die der Server schickt und die es lokal gibt – genau die, die apply() schreiben würde.
+   */
+  function unveraendert(core, rec) {
+    const cur = localRecord(core, rec.tbl, rec.uid);
+    if (rec.deleted) return !cur;
+    if (!cur) return false;
+    const d = rec.data || {};
+    for (const k of Object.keys(d)) {
+      if (!(k in cur)) continue;
+      const a = cur[k], b = d[k];
+      if (a == null && b == null) continue;
+      if (a == null || b == null || String(a) !== String(b)) return false;
+    }
+    return true;
+  }
+
+  /** Vom Server empfangene Datensätze einspielen (ohne Ausgangskorb). changed zählt nur echte Änderungen. */
   function applyAll(core, recs) {
     const waiting = new Set(core.all('SELECT DISTINCT tbl || char(9) || uid AS k FROM _outbox').map(r => r.k));
     const list = recs.slice().sort((a, b) => rank(a.tbl) - rank(b.tbl) || a.rev - b.rev);
@@ -167,6 +185,7 @@
       for (const r of list) {
         if (r.rev > maxRev) maxRev = r.rev;
         if (waiting.has(r.tbl + '\t' + r.uid)) continue;
+        if (unveraendert(core, r)) continue;
         if (apply(core, r)) changed++;
       }
       setMeta(core, 'stumm', null);
@@ -209,7 +228,7 @@
     return { pushed: recs.length, pulled: got.length, changed: r.changed };
   }
 
-  const Sync = { ORDER, localRecord, apply, applyAll, allKeys, toRecords, counts, pending, pendingCount, markAllDirty, run, meta, setMeta,
+  const Sync = { ORDER, localRecord, apply, applyAll, unveraendert, allKeys, toRecords, counts, pending, pendingCount, markAllDirty, run, meta, setMeta,
     allRecords: core => toRecords(core, allKeys(core)) };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sync;
   else root.PPSync = Sync;
