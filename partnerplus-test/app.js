@@ -1,0 +1,2229 @@
+/* Partner+ – Oberfläche (Deutsch / Russisch, hell / dunkel) */
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const MONTHS_RU = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+  const SEL = (window.Core && window.Core.SELEKTION) || [
+    { key: 'R', color: '#e03131', label: 'Heißer Kontakt', ru: 'Горячий контакт' }, { key: 'B', color: '#1c6dd0', label: 'Autorität', ru: 'Авторитет' },
+    { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' }, { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' }];
+  const now = new Date();
+  const TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  // Umgebung: Produktiv oder Test (umgebung.js, beim Bauen erzeugt). Test hat eigenen Speicher auf dem Gerät.
+  const UMG = window.PP_UMGEBUNG || { ziel: 'prod' };
+  const TEST = UMG.ziel === 'test';
+  const LS = k => (UMG.speicher || 'pp-') + k;
+
+  // ---------- Sprache ----------
+  // lang = Sprache der Oberfläche. Beim Überfahren zeigt ein Hinweis die jeweils andere Sprache.
+  let lang = 'de';
+  const t = (de, ru) => (lang === 'ru' ? ru : de);
+  const other = (de, ru) => (lang === 'ru' ? de : ru);
+  /** Text mit Übersetzung beim Überfahren */
+  const L = (de, ru) => (de === ru ? esc(de) : `<span class="tr" data-tip="${esc(other(de, ru))}">${esc(t(de, ru))}</span>`);
+  /** nur das Attribut (für ganze Buttons/Links) */
+  const tipA = (de, ru) => (de === ru ? '' : ` data-tip="${esc(other(de, ru))}"`);
+  const MONTHS = () => (lang === 'ru' ? MONTHS_RU : MONTHS_DE);
+  const mon = i => MONTHS()[i];
+  const monL = i => L(MONTHS_DE[i], MONTHS_RU[i]);
+  const MON = () => MONTHS().map(m => m.slice(0, 3));
+  const selLabel = s => t(s.label, s.ru);
+
+  // Schwebender Hinweis (fährt kurz ein, wird nie abgeschnitten)
+  const tip = document.createElement('div'); tip.id = 'tip'; tip.className = 'tip'; tip.hidden = true; document.body.appendChild(tip);
+  let tipEl = null, tipTimer = null;
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest('[data-tip]');
+    if (el === tipEl) return;
+    tipEl = el; clearTimeout(tipTimer); tip.hidden = true; tip.classList.remove('in');
+    if (!el) return;
+    tipTimer = setTimeout(() => {
+      if (!el.isConnected) return;
+      tip.textContent = el.dataset.tip; tip.classList.toggle('note', !!el.dataset.note); tip.hidden = false;
+      const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      let x = r.left, y = r.bottom + 6;
+      if (el.closest('nav')) { x = r.right + 8; y = r.top + (r.height - h) / 2; }
+      const cm = el.closest('#cellmenu'); if (cm) { const mr = cm.getBoundingClientRect(); x = mr.right + 8 + w > innerWidth - 8 ? mr.left - w - 8 : mr.right + 8; y = r.top + (r.height - h) / 2; }
+      x = Math.max(8, Math.min(x, innerWidth - w - 8)); if (y + h > innerHeight - 8) y = r.top - h - 6;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+      requestAnimationFrame(() => tip.classList.add('in'));
+    }, 250);
+  });
+  document.addEventListener('scroll', () => { tip.hidden = true; tipEl = null; }, true);
+  // Touch (iPad): Finger kurz gedrückt halten zeigt die Übersetzung / den Kommentar
+  let pressTimer = null, hideTimer = null;
+  document.addEventListener('touchstart', e => {
+    const el = e.target.closest('[data-tip]'); clearTimeout(pressTimer); if (!el) return;
+    pressTimer = setTimeout(() => {
+      tip.textContent = el.dataset.tip; tip.classList.toggle('note', !!el.dataset.note); tip.hidden = false;
+      const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      let x = Math.max(8, Math.min(r.left, innerWidth - w - 8)), y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px'; requestAnimationFrame(() => tip.classList.add('in'));
+      clearTimeout(hideTimer); hideTimer = setTimeout(() => { tip.hidden = true; tip.classList.remove('in'); }, 2500);
+    }, 450);
+  }, { passive: true });
+  document.addEventListener('click', () => { tip.hidden = true; tip.classList.remove('in'); clearTimeout(tipTimer); }, true);
+  ['touchend', 'touchmove', 'touchcancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
+
+  // ---------- API: Desktop (Electron) oder Browser-Vorschau ----------
+  let api, info = {};
+  async function makeApi() {
+    if (window.desktop) return { call: (m, ...a) => window.desktop.call(m, ...a), mode: 'desktop' };
+    // ---- Web / iPad: dieselbe Logik, Datenbank im Speicher des Geräts (IndexedDB) ----
+    const SQL = await window.initSqlJs(window.SQLJS_WASM_B64
+      ? { wasmBinary: Uint8Array.from(atob(window.SQLJS_WASM_B64), c => c.charCodeAt(0)) }
+      : { locateFile: f => f });
+    const store = await openStore();
+    // Cloud: angemeldet → eigene Datenbank je Partner ('db:<id>'); sonst die lokale ('db', mit Beispieldaten)
+    const Cloud = window.PPCloud, Sync = window.PPSync;
+    const cloudOn = !!(Cloud && Sync && Cloud.loggedIn());
+    const pid = cloudOn ? Cloud.partnerId() : null;
+    const DBKEY = cloudOn ? 'db:' + pid : 'db', SNAPKEY = cloudOn ? 'snapshots:' + pid : 'snapshots';
+    let bytes = await store.get(DBKEY);
+    if (!bytes && !cloudOn) { // ältere Vorschau-Daten aus localStorage übernehmen
+      try { const s = localStorage.getItem(LS('db')); if (s) bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) { /* */ }
+    }
+    let db;
+    try { db = bytes ? new SQL.Database(bytes) : new SQL.Database(); } catch (e) { db = new SQL.Database(); bytes = null; }
+    let core = new window.Core(db);
+    if (bytes && core.schemaVersion() < window.Core.MIGRATIONS.length) await snapshot('vor-update');
+    core.migrate();
+    if (!bytes && !cloudOn) core.seed(now.getFullYear());
+    let timer = null;
+    const persistNow = async () => { clearTimeout(timer); timer = null; await store.set(DBKEY, db.export()); };
+    const persist = () => { clearTimeout(timer); timer = setTimeout(persistNow, 250); scheduleSync(2500); };
+    // ---- Synchronisation (nur angemeldet) ----
+    const sync = { on: cloudOn, status: cloudOn ? 'wait' : 'local', at: null, pending: 0, msg: '' };
+    let syncing = null, syncTimer = null, lastMeldung = 0, lastHinweise = 0;
+    function scheduleSync(ms) { if (!cloudOn) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, ms); }
+    function syncNow() {
+      if (!cloudOn) return Promise.resolve(sync);
+      if (syncing) { scheduleSync(1500); return syncing; }
+      syncing = (async () => {
+        sync.status = 'busy'; hooks.status(sync);
+        try {
+          const r = await Sync.run(core, Cloud, pid);
+          sync.status = 'ok'; sync.at = new Date().toISOString(); sync.msg = '';
+          if (r.pushed || r.pulled) await persistNow();
+          if (r.changed) hooks.change(r);
+          if (Date.now() - lastMeldung > 10 * 60000) { lastMeldung = Date.now(); Cloud.rpc('sync_gemeldet').catch(() => {}); }
+          if (Date.now() - lastHinweise > 10 * 60000) {
+            lastHinweise = Date.now();
+            Cloud.hinweise().then(h => hooks.hinweise(h)).catch(() => {});
+            Cloud.me().then(p => hooks.me(p)).catch(() => {}); // Stufe, Admin, Bereiche können sich geändert haben
+          }
+        } catch (e) {
+          sync.status = e.offline ? 'offline' : e.auth ? 'auth' : 'error'; sync.msg = e.message || String(e);
+        }
+        try { sync.pending = Sync.pendingCount(core); } catch (e) { /* */ }
+        syncing = null; hooks.status(sync); return sync;
+      })();
+      return syncing;
+    }
+    if (cloudOn) {
+      setInterval(() => { if (!document.hidden) { syncNow(); if (view) viewSync(); } }, 60000);
+      window.addEventListener('online', () => syncNow());
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+      setTimeout(syncNow, 400);
+    }
+    // ---- Daten eines Partners aus meinem Team (0.10): eigene Datenbank im Arbeitsspeicher ----
+    let view = null; // { id, core, edit, fehler }
+    let viewTimer = null, viewSyncing = null;
+    function viewSync() {
+      if (!view) return Promise.resolve();
+      if (viewSyncing) { clearTimeout(viewTimer); viewTimer = setTimeout(viewSync, 1500); return viewSyncing; }
+      const v = view;
+      viewSyncing = (async () => {
+        try { const r = await Sync.run(v.core, Cloud, v.id); v.fehler = ''; if (r.changed && view === v) hooks.change(r); }
+        catch (e) { v.fehler = e.offline ? 'offline' : (e.message || String(e)); }
+        viewSyncing = null;
+      })();
+      return viewSyncing;
+    }
+    const dataCount = o => Object.entries(o || {}).filter(([k]) => k !== 'settings').reduce((a, [, v]) => a + v, 0);
+    window.addEventListener('pagehide', () => { if (timer) persistNow(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && timer) persistNow(); });
+    await persistNow();
+    // Gerät bitten, die Daten nicht automatisch zu löschen
+    let persisted = false;
+    try { if (navigator.storage && navigator.storage.persist) persisted = await navigator.storage.persist(); } catch (e) { /* */ }
+    // Automatischer Schnappschuss pro Tag (die letzten 10 im Gerät)
+    async function snapshot(reason) {
+      const list = (await store.get(SNAPKEY)) || [];
+      list.unshift({ ts: new Date().toISOString(), reason, data: (db || null) ? db.export() : bytes });
+      while (list.length > 10) list.pop();
+      await store.set(SNAPKEY, list);
+    }
+    const snaps = (await store.get(SNAPKEY)) || [];
+    if (!snaps.length || snaps[0].ts.slice(0, 10) !== new Date().toISOString().slice(0, 10)) await snapshot('start');
+    const stamp = () => new Date().toISOString().slice(0, 10);
+    const replaceDb = async u8 => {
+      const test = new SQL.Database(u8); const c2 = new window.Core(test);
+      c2.one('SELECT COUNT(*) AS n FROM contacts'); // prüft, ob es eine gültige Partner+-Datei ist
+      await snapshot('vor-wiederherstellung');
+      db = test; core = c2; core.migrate();
+      if (cloudOn) { core.run('DELETE FROM _outbox'); Sync.markAllDirty(core); } // Cloud bekommt genau diesen Stand
+      await persistNow(); scheduleSync(300);
+    };
+    const web = {
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.3' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
+      // ---- Cloud ----
+      cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
+      syncNow: () => syncNow(),
+      /** Anmelden. ready=true: Datenbank für dieses Konto gibt es schon auf dem Gerät → neu laden. */
+      cloudLogin: async (email, password) => {
+        const p = await Cloud.signIn(email, password);
+        if (cloudOn && p.id === pid) return { ready: true, same: true, partner: p };
+        if (await store.get('db:' + p.id)) return { ready: true, partner: p };
+        const server = await Cloud.serverCounts(p.id);
+        return { ready: false, partner: p, server: dataCount(server) ? server : null };
+      },
+      /** Erste Anmeldung auf diesem Gerät: 'server' (Daten holen) oder 'empty' (neu, leer). Die Daten ohne Anmeldung bleiben unberührt. */
+      cloudSetup: async choice => {
+        const p = Cloud.session.partner;
+        const d2 = new SQL.Database();
+        const c2 = new window.Core(d2); c2.migrate();
+        if (choice === 'empty') {
+          for (const k of ['lang', 'theme']) { const r = core.one('SELECT value FROM settings WHERE key=?', [k]); if (r) c2.saveSetting(k, r.value); }
+        }
+        await Sync.run(c2, Cloud, p.id);
+        await store.set('db:' + p.id, d2.export());
+        return Sync.counts(c2);
+      },
+      cloudLogout: async () => { await persistNow(); await Cloud.signOut(); return true; },
+      /** Gibt es auf diesem Gerät Daten ohne Anmeldung (Schlüssel 'db')? */
+      lokalInfo: async () => {
+        if (!cloudOn) return null;
+        const b = await store.get('db'); if (!b) return null;
+        let n = 0; try { const d = new SQL.Database(b); n = new window.Core(d).one('SELECT COUNT(*) AS n FROM contacts').n; d.close(); } catch (e) { return null; }
+        return { contacts: n, konto: core.one('SELECT COUNT(*) AS n FROM contacts').n };
+      },
+      /** Daten ohne Anmeldung ins Konto übernehmen: ersetzt die Daten im Konto (vorher Schnappschuss), dann senden und prüfen */
+      lokalUebernehmen: async () => {
+        const b = await store.get('db'); if (!b) throw new Error(t('Auf diesem Gerät gibt es keine Daten ohne Anmeldung.', 'На этом устройстве нет данных без входа.'));
+        await replaceDb(new Uint8Array(b));
+        for (let i = 0; i < 4 && Sync.pendingCount(core); i++) await syncNow();
+        if (Sync.pendingCount(core)) throw new Error(t('Übernommen, aber noch nicht alles gesendet (Verbindung?). Es wird automatisch weiter versucht.', 'Перенесено, но ещё не всё отправлено (связь?). Программа будет пробовать дальше сама.'));
+        const want = Sync.counts(core), got = await Cloud.serverCounts(pid);
+        const miss = Object.keys(want).filter(k => (got[k] || 0) !== want[k]);
+        if (miss.length) throw new Error(t('Abgleich unvollständig: ', 'Сверка неполная: ') + miss.join(', '));
+        return want;
+      },
+      /** Daten eines Partners aus meinem Team öffnen (edit: Server erlaubt es nur dem direkten Betreuer mit Erlaubnis) */
+      ansicht: async (id, edit) => {
+        const c2 = new window.Core(new SQL.Database()); c2.migrate();
+        const rows = await Cloud.pull(id, 0);
+        const r = Sync.applyAll(c2, rows);
+        Sync.setMeta(c2, 'rev', r && r.maxRev ? r.maxRev : rows.reduce((m, x) => Math.max(m, x.rev || 0), 0));
+        if (view) { clearTimeout(viewTimer); try { view.core.db.close(); } catch (e) { /* */ } }
+        view = { id, core: c2, edit: !!edit, fehler: '' };
+        return Sync.counts(c2);
+      },
+      ansichtEnde: async force => {
+        if (!view) return true;
+        clearTimeout(viewTimer);
+        if (view.edit && Sync.pendingCount(view.core)) {
+          await viewSync();
+          if (Sync.pendingCount(view.core) && !force) throw Object.assign(new Error('nicht_gesendet'), { code: 'nicht_gesendet' });
+        }
+        try { view.core.db.close(); } catch (e) { /* */ }
+        view = null; return true;
+      },
+      ansichtStatus: () => (view ? { id: view.id, edit: view.edit, pending: Sync.pendingCount(view.core), fehler: view.fehler } : null),
+      me: () => Cloud.me(),
+      partners: () => Cloud.partners(),
+      stufen: () => Cloud.stufen(),
+      partnerAnlegen: o => Cloud.rpc('partner_anlegen', { p_vorname: o.vorname, p_nachname: o.nachname, p_email: o.email, p_telefon: o.telefon || '', p_stufe: o.stufe, p_betreuer: o.betreuer || null, p_neue_wurzel: !!o.wurzel }),
+      partnerAendern: o => Cloud.rpc('partner_aendern', { p_id: o.id, p_vorname: o.vorname, p_nachname: o.nachname, p_email: o.email, p_telefon: o.telefon || '' }),
+      partnerStufe: (id, stufe) => Cloud.rpc('partner_stufe', { p_id: id, p_stufe: stufe }),
+      einladung: (id, art) => Cloud.rpc('einladung_erstellen', { p_id: id, p_art: art || 'einladung' }),
+      partnerVerschieben: (id, betreuer) => Cloud.rpc('partner_verschieben', { p_id: id, p_neuer_betreuer: betreuer }),
+      partnerBereiche: (id, aus, ast) => Cloud.rpc('partner_bereiche', { p_id: id, p_aus: aus, p_ganzer_ast: !!ast }),
+      partnerAdmin: (id, wert) => Cloud.rpc('partner_admin', { p_id: id, p_wert: !!wert }),
+      partnerDeaktivieren: id => Cloud.rpc('partner_deaktivieren', { p_id: id }),
+      protokoll: (id, limit) => Cloud.protokoll(id, limit),
+      betreuerDarf: async v => { await Cloud.rpc('mein_betreuer_darf_bearbeiten', { p_wert: !!v }); return Cloud.me(); },
+      betreuerName: async id => { const r = await Cloud.get('partners?select=vorname,nachname&id=eq.' + encodeURIComponent(id)); return r && r[0] ? `${r[0].vorname} ${r[0].nachname}`.trim() : ''; },
+      hinweise: () => Cloud.hinweise(),
+      hinweisGelesen: id => Cloud.hinweisGelesen(id),
+      lastExport: () => store.get('lastExport'),
+      exportExcel: async () => {
+        if (!window.ExcelJS) throw new Error(t('In dieser Vorschau nicht verfügbar', 'В этом превью недоступно'));
+        const wb = window.PartnerExcel.build(core, window.Core, window.ExcelJS);
+        const buf = await wb.xlsx.writeBuffer();
+        return saveFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `PartnerPlus_${stamp()}.xlsx`);
+      },
+      importExcel: async () => {
+        if (!window.ExcelJS) throw new Error(t('In dieser Vorschau nicht verfügbar', 'В этом превью недоступно'));
+        const f = await pickFile('.xlsx'); if (!f) return null;
+        const wb = new window.ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
+        await snapshot('vor-import');
+        const r = window.PartnerExcel.importContacts(core, window.Core, wb); await persistNow(); return r;
+      },
+      backupNow: async () => {
+        await persistNow();
+        const name = await saveFile(new Blob([db.export()], { type: 'application/octet-stream' }), `PartnerPlus_Sicherung_${stamp()}.partnerplus`);
+        if (name) await store.set('lastExport', new Date().toISOString());
+        return name;
+      },
+      loadBackupFile: async () => {
+        const f = await pickFile('.partnerplus,.sqlite,application/octet-stream'); if (!f) return null;
+        await replaceDb(new Uint8Array(await f.arrayBuffer())); return f.name;
+      },
+      listBackups: async () => ((await store.get(SNAPKEY)) || []).map(s => ({ file: `${s.ts.slice(0, 16).replace('T', ' ')} · ${s.reason}`, id: s.ts, size: s.data ? s.data.length : 0 })),
+      restoreBackup: async id => { const s = ((await store.get(SNAPKEY)) || []).find(x => x.ts === id || `${x.ts.slice(0, 16).replace('T', ' ')} · ${x.reason}` === id); if (!s) throw new Error('?'); await replaceDb(s.data); return true; },
+      checkUpdates: async () => {
+        if (!('serviceWorker' in navigator)) return { message: t('Updates kommen automatisch beim nächsten Öffnen.', 'Обновления приходят автоматически при следующем открытии.') };
+        const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update();
+        return { message: t('Geprüft. Eine neue Version wird beim nächsten Öffnen geladen.', 'Проверено. Новая версия загрузится при следующем открытии.') };
+      },
+    };
+    return {
+      mode: 'web',
+      call: async (m, ...a) => {
+        if (web[m]) return web[m](...a);
+        if (['openDataFolder', 'chooseDb'].includes(m)) throw new Error(t('Nur in der Desktop-App verfügbar', 'Доступно только в настольной программе'));
+        const schreibt = /^(save|delete|add|set|seed|clear)/.test(m);
+        // Daten eines Partners geöffnet: alles geht an seine Datenbank (Sprache/Farbe bleiben meine)
+        if (view && !(m === 'saveSetting' && (a[0] === 'lang' || a[0] === 'theme'))) {
+          if (schreibt && !view.edit) throw Object.assign(new Error('nur_lesen'), { code: 'nur_lesen', nurLesen: true });
+          const r = view.core[m](...a);
+          if (schreibt) { clearTimeout(viewTimer); viewTimer = setTimeout(viewSync, 1200); }
+          return r;
+        }
+        const r = core[m](...a);
+        if (schreibt) persist();
+        return r;
+      },
+    };
+  }
+  // IndexedDB als einfacher Schlüssel-Wert-Speicher (Fallback: nur im Arbeitsspeicher)
+  function openStore() {
+    const mem = new Map();
+    const memStore = { get: async k => mem.get(k), set: async (k, v) => { mem.set(k, v); }, del: async k => { mem.delete(k); } };
+    return new Promise(resolve => {
+      let req;
+      try { req = indexedDB.open(UMG.idb || 'partnerplus', 1); } catch (e) { resolve(memStore); return; }
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onerror = () => resolve(memStore);
+      req.onsuccess = () => {
+        const idb = req.result;
+        const tx = (mode, fn) => new Promise((res, rej) => { const t2 = idb.transaction('kv', mode); const r = fn(t2.objectStore('kv')); t2.oncomplete = () => res(r && r.result); t2.onerror = () => rej(t2.error); });
+        resolve({ get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) });
+      };
+    });
+  }
+  // Datei speichern: auf iPad über das Teilen-Menü („In Dateien sichern“), sonst Download
+  async function saveFile(blob, name) {
+    const file = new File([blob], name, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return name; } catch (e) { if (e && e.name === 'AbortError') return null; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    return name;
+  }
+  function pickFile(accept) {
+    return new Promise(resolve => {
+      const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.style.display = 'none';
+      i.onchange = () => { resolve(i.files[0] || null); i.remove(); };
+      document.body.appendChild(i); i.click();
+    });
+  }
+  const call = (m, ...a) => api.call(m, ...a).catch(e => {
+    toast(errText(e));
+    if (e && e.nurLesen) { setTimeout(() => { if (!editing()) render(); }, 60); return new Promise(() => {}); } // nur ansehen: Aufrufer bleibt stehen, Anzeige wird zurückgesetzt
+    throw e;
+  });
+  // Rückmeldungen aus der Synchronisation an die Oberfläche
+  const hooks = { change: () => {}, status: () => {}, hinweise: () => {}, me: () => {} };
+  // Fehlercodes vom Server → Text
+  const ERR = {
+    offline: ['Keine Verbindung zum Internet', 'Нет соединения с интернетом'],
+    invalid_credentials: ['E-Mail oder Passwort falsch', 'Неверный e-mail или пароль'],
+    invalid_grant: ['E-Mail oder Passwort falsch', 'Неверный e-mail или пароль'],
+    kein_partner: ['Für dieses Konto gibt es keinen Partner-Zugang', 'Для этой учётной записи нет доступа партнёра'],
+    nicht_angemeldet: ['Bitte anmelden', 'Пожалуйста, войдите'],
+    keine_berechtigung: ['Keine Berechtigung', 'Нет прав'],
+    email_fehlt: ['E-Mail fehlt', 'Не указан e-mail'],
+    email_vergeben: ['Diese E-Mail ist schon vergeben', 'Этот e-mail уже занят'],
+    email_nach_anmeldung: ['Die E-Mail kann nach der ersten Anmeldung nicht mehr geändert werden', 'E-mail нельзя менять после первого входа'],
+    stufe_unbekannt: ['Unbekannte Stufe', 'Неизвестная ступень'],
+    stufe_zu_hoch: ['Die Stufe darf nicht höher sein als deine eigene', 'Ступень не может быть выше твоей'],
+    vm_ohne_partner: ['Ein VM kann keine Partner haben', 'У VM не может быть партнёров'],
+    hat_noch_partner: ['Hat noch eigene Partner – erst umhängen', 'У партнёра ещё есть свои партнёры, сначала перенеси их'],
+    betreuer_unbekannt: ['Betreuer nicht gefunden', 'Betreuer не найден'],
+    betreuer_deaktiviert: ['Betreuer ist deaktiviert', 'Betreuer отключён'],
+    schon_angemeldet: ['Hat sich schon angemeldet – nutze „Passwort zurücksetzen“', 'Уже входил(а) — используй «Сбросить пароль»'],
+    noch_nicht_angemeldet: ['Hat sich noch nicht angemeldet – nutze „Einladen“', 'Ещё не входил(а) — используй «Пригласить»'],
+    partner_deaktiviert: ['Partner ist deaktiviert', 'Партнёр отключён'],
+    link_ungueltig: ['Der Link ist ungültig oder abgelaufen. Bitte deinen Betreuer um einen neuen.', 'Ссылка недействительна или устарела. Попроси у своего Betreuer новую.'],
+    password_short: ['Das Passwort braucht mindestens 10 Zeichen', 'Пароль должен быть не короче 10 знаков'],
+    weak_password: ['Das Passwort ist zu schwach (mindestens 10 Zeichen)', 'Слишком слабый пароль (не короче 10 знаков)'],
+    kreis: ['Ein Partner kann nicht in sein eigenes Team verschoben werden', 'Нельзя перенести партнёра внутрь его собственной команды'],
+    eigentuemer_bleibt_admin: ['Der Eigentümer bleibt immer Hauptadministrator', 'Владелец всегда остаётся главным администратором'],
+    letzter_admin: ['Es muss mindestens einen Hauptadministrator geben', 'Должен остаться хотя бы один главный администратор'],
+    bereich_unbekannt: ['Unbekannter Bereich', 'Неизвестный раздел'],
+    schon_dort: ['Ist schon in diesem Team', 'Уже в этой команде'],
+    nur_lesen: ['Nur ansehen: diese Daten kannst du nicht ändern', 'Только просмотр: эти данные менять нельзя'],
+    nicht_gesendet: ['Änderungen sind noch nicht gesendet (keine Verbindung)', 'Изменения ещё не отправлены (нет связи)'],
+    otp_expired: ['Der Code ist falsch oder abgelaufen. Fordere einen neuen an.', 'Код неверный или устарел. Запроси новый.'],
+    same_password: ['Das ist dein bisheriges Passwort. Bitte wähle ein neues.', 'Это твой прежний пароль. Выбери новый.'],
+    email_address_not_authorized: ['Der E-Mail-Versand ist noch nicht eingerichtet. Bitte deinen Betreuer um einen Link für ein neues Passwort.', 'Отправка писем ещё не настроена. Попроси у своего Betreuer ссылку для нового пароля.'],
+    over_email_send_rate_limit: ['Zu viele E-Mails in kurzer Zeit. Bitte warte eine Minute und versuche es dann nochmal.', 'Слишком много писем за короткое время. Подожди минуту и попробуй снова.'],
+    current_password_mismatch: ['Das bisherige Passwort stimmt nicht', 'Текущий пароль неверный'],
+    current_password_required: ['Bitte das bisherige Passwort eingeben', 'Введи текущий пароль'],
+    over_request_rate_limit: ['Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.', 'Слишком много попыток за короткое время. Подожди минуту.'],
+  };
+  function errText(e) {
+    if (!e) return '';
+    const k = e.offline ? 'offline' : [e.code, e.message].find(x => x && ERR[x]);
+    if (k) return t(ERR[k][0], ERR[k][1]);
+    if (/Invalid login credentials/i.test(e.message || '')) return t(ERR.invalid_credentials[0], ERR.invalid_credentials[1]);
+    return e.message || String(e);
+  }
+
+  function toast(msg) {
+    const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
+    clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  // ---------- Navigation ----------
+  const VIEWS = [
+    { id: 'kontakte', de: 'Kontakt-Potenzial', ru: 'Потенциал контактов' },
+    { id: 'kunden', de: 'Kundenbestand', ru: 'Клиентская база' },
+    { id: 'ffg', de: 'Potenzial FFG', ru: 'Потенциал FFG' },
+    { id: 'umsatz', de: 'Umsatzplanung', ru: 'Планирование оборота' },
+    { id: 'woche', de: 'Wochenplan', ru: 'План недели' },
+    { sep: true },
+    { id: 'auswertung', de: 'Auswertung', ru: 'Анализ' },
+    { id: 'partner', de: 'Partner', ru: 'Партнёры', cloud: true },
+    { id: 'daten', de: 'Daten & Backup', ru: 'Данные и бэкап' },
+  ];
+  let cloud = null; // { partner, email, sync } wenn angemeldet
+  let ansicht = null; // { id, name, edit } wenn die Daten eines Partners aus meinem Team geöffnet sind
+  // Vom Betreuer ausgeschaltete Bereiche (nur Oberfläche; „daten“ wird zu „Konto“, damit Abmelden immer geht)
+  const bereicheAus = () => (cloud && cloud.partner && Array.isArray(cloud.partner.bereiche_aus) ? cloud.partner.bereiche_aus : []);
+  const viewAn = id => !bereicheAus().includes(id) || id === 'daten';
+  const datenAus = () => bereicheAus().includes('daten');
+  const canPartners = () => !!(cloud && cloud.partner && (cloud.partner.is_admin || cloud.partner.stufe !== 'VM') && viewAn('partner'));
+  const state = {
+    view: 'kontakte', contacts: [],
+    f: { chips: new Set(), colors: new Set(), ref: '', q: '', sort: null, dir: 1, example: true },
+    kb: { last: '', sort: null, dir: 1 }, ffgS: { sort: null, dir: 1 },
+    year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
+  };
+  function renderSide() {
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.13.3', 'Прототип 0.13.3');
+    $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
+    $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
+    $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
+    renderCloudBox();
+  }
+  function renderNav(counts) {
+    // angemeldet: „Daten & Backup“ steht im Kontomenü oben rechts, nicht mehr links
+    const ab = $('#topbar .acct-btn'); if (ab) ab.classList.toggle('aktiv', state.view === 'daten');
+    const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id) && !((ansicht || cloud) && v.id === 'daten')))
+      .map(v => (v.id === 'daten' && datenAus() ? { id: 'daten', de: 'Konto', ru: 'Аккаунт' } : v))
+      .filter((v, i, a) => !v.sep || (i > 0 && i < a.length - 1 && !a[i - 1].sep));
+    $('#nav').innerHTML = vs.map(v => v.sep ? '<div class="sep"></div>' :
+      `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${tipA(v.de, v.ru)}>${esc(t(v.de, v.ru))}${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
+  }
+  $('#nav').addEventListener('click', e => { const a = e.target.closest('a[data-view]'); if (a) go(a.dataset.view); });
+  $('#lang').addEventListener('click', async e => {
+    const b = e.target.closest('[data-lang]'); if (!b || b.dataset.lang === lang) return;
+    lang = b.dataset.lang; document.documentElement.lang = lang;
+    try { localStorage.setItem(LS('lang'), lang); } catch (err) { /* */ }
+    call('saveSetting', 'lang', lang).catch(() => {});
+    tip.hidden = true; tipEl = null;
+    renderSide(); ansichtLeiste(); await render();
+  });
+  // ---------- Hell / Dunkel ----------
+  let theme = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  const applyTheme = () => { document.documentElement.dataset.theme = theme; };
+  $('#theme').addEventListener('click', e => {
+    const b = e.target.closest('[data-theme-set]'); if (!b || b.dataset.themeSet === theme) return;
+    theme = b.dataset.themeSet; applyTheme();
+    try { localStorage.setItem(LS('theme'), theme); } catch (err) { /* */ }
+    call('saveSetting', 'theme', theme).catch(() => {});
+    renderSide();
+  });
+  async function go(view) { closeCellMenu(); state.view = view; await render(); $('#main').scrollTop = 0; }
+  function refreshNav() {
+    const c = state.contacts;
+    renderNav({ kontakte: c.length, kunden: c.filter(x => x.kunde).length });
+  }
+  async function render() {
+    state.contacts = await call('listContacts');
+    refreshNav();
+    if ((state.view === 'partner' && !canPartners()) || !viewAn(state.view) || (ansicht && state.view === 'daten')) state.view = (VIEWS.find(v => v.id && !v.cloud && viewAn(v.id)) || { id: 'daten' }).id;
+    const fn = { kontakte: viewKontakte, kunden: viewKunden, ffg: viewFfg, umsatz: viewUmsatz, woche: viewWoche, auswertung: viewAuswertung, partner: viewPartner, daten: viewDaten }[state.view];
+    await fn();
+    if (ansicht && !ansicht.edit) nurLesenMarkieren();
+  }
+
+  const xBtn = (field, on) => `<button class="x ${on ? 'on' : ''}" data-x="${field}" aria-label="${esc(t('ankreuzen', 'отметить'))}"></button>`;
+  const dots = (sel, editable) => `<span class="dots">${SEL.map(s => editable
+    ? `<button class="dot ${sel.includes(s.key) ? 'on' : ''}" style="--c:${s.color}" data-sel="${s.key}" data-tip="${esc(selLabel(s))}"></button>`
+    : (sel.includes(s.key) ? `<span class="dot on" style="--c:${s.color}" data-tip="${esc(selLabel(s))}"></span>` : '')).join('')}</span>`;
+  const legend = () => `<div class="legend"><b>${L('Selektion:', 'Селекция:')}</b>${SEL.map(s => `<span class="item"><span class="dot on" style="--c:${s.color}"></span>${L(s.label, s.ru)}</span>`).join('')}<span class="muted">· ${L('Mehrere Kreise pro Person möglich.', 'Можно несколько кружков на одного человека.')}</span></div>`;
+  // Sortierung per Klick auf Spaltenkopf: auf → ab → aus. Leere Werte immer ans Ende.
+  function sortRows(rows, s, get) {
+    if (!s.sort) return rows;
+    const g = get || ((r, k) => r[k]);
+    return rows.slice().sort((a, b) => {
+      const x = g(a, s.sort), y = g(b, s.sort);
+      const ex = x == null || x === '', ey = y == null || y === '';
+      if (ex || ey) return ex === ey ? 0 : ex ? 1 : -1;
+      if (typeof x === 'number' && typeof y === 'number') return (x - y) * s.dir;
+      return String(x).localeCompare(String(y), 'de', { numeric: true }) * s.dir;
+    });
+  }
+  const sortMark = (s, k) => (s.sort === k ? (s.dir > 0 ? ' ▲' : ' ▼') : '');
+  function bindSort(root, s, rerender, firstDir) {
+    root.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.sort, d0 = firstDir ? firstDir(k) : 1;
+      if (s.sort === k) { if (s.dir === d0) s.dir = -d0; else { s.sort = null; s.dir = 1; } } else { s.sort = k; s.dir = d0; }
+      rerender();
+    });
+  }
+  // Feste Spalten links (Klasse "sl"): Abstand je Zeile aus den Breiten davor
+  function stickCols(root) {
+    root.querySelectorAll('table').forEach(tbl => {
+      for (const tr of tbl.rows) {
+        let left = 0; const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
+        cs.forEach((c, i) => { c.style.left = left + 'px'; left += c.offsetWidth; c.classList.toggle('sl-last', i === cs.length - 1); });
+      }
+    });
+  }
+  // Mehrzeiliger Tabellenkopf: jede Kopfzeile klebt unter der vorherigen
+  function stickHead(root) {
+    root.querySelectorAll('table').forEach(tbl => {
+      let top = 0;
+      for (const tr of tbl.tHead ? tbl.tHead.rows : []) { const h = tr.offsetHeight; [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === tbl.tHead.rows[0]) c.style.top = (c.parentElement === tbl.tHead.rows[0] ? 0 : top) + 'px'; }); top += h; }
+    });
+  }
+  // Tabelle bis an den unteren Rand des Fensters
+  function fitTable(root) {
+    const w = root.querySelector('.tablewrap'); if (!w) return;
+    const fit = () => { if (!w.isConnected) return window.removeEventListener('resize', fit); w.style.maxHeight = Math.max(240, innerHeight - w.getBoundingClientRect().top - 16) + 'px'; };
+    fit(); window.addEventListener('resize', fit);
+  }
+  const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
+  function armDelete(btn, action) {
+    if (btn.classList.contains('confirm')) { action(); return; }
+    btn.classList.add('confirm'); btn.textContent = t('Löschen?', 'Удалить?');
+    setTimeout(() => { if (btn.isConnected) { btn.classList.remove('confirm'); btn.textContent = '✕'; } }, 3000);
+  }
+  const head = (de, ru, subDe, subRu, right) => `<div class="head"><div><h1>${L(de, ru)}</h1><p class="sub" style="margin:0">${esc(t(subDe, subRu))}</p></div>${right ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${right}</div>` : ''}</div>`;
+
+  // =====================================================================
+  // Kontakt-Potenzial
+  // =====================================================================
+  const COLS = [
+    { f: 'name', de: 'Name, Vorname', ru: 'Фамилия, имя', t: 'text', w: 180, ex: 'Mustermann, Max', tipDe: 'Nachname, Vorname', tipRu: 'Фамилия, имя' },
+    { f: 'selektion', de: 'Selektion', ru: 'Селекция', t: 'sel', w: 92, ex: 'dots', tipDe: 'Kreise anklicken – siehe Legende unten', tipRu: 'Нажмите на кружки, расшифровка внизу' },
+    { f: 'alter_', de: 'Alter', ru: 'Возраст', t: 'num', w: 52, ex: '25' },
+    { f: 'beruf', de: 'Beruf / Ausbildung', ru: 'Профессия / образование', t: 'text', w: 140, ex: 'Ingenieur' },
+    { f: 'taetigkeit', de: 'Aktuelle Tätigkeit', ru: 'Текущая работа', t: 'text', w: 140, ex: 'Hausmeister' },
+    { f: 'bezug', de: 'Bezug zur Person', ru: 'Кем приходится', t: 'text', w: 120, ex: 'Bruder', tipDe: 'Woher kennst du die Person?', tipRu: 'Откуда вы знакомы?' },
+    { f: 'eigenkontakt', de: 'Eigenkontakt', ru: 'Свой контакт', t: 'x', ex: '×', tipDe: 'Ankreuzen, wenn es dein eigener Kontakt ist', tipRu: 'Отметить, если это ваш собственный контакт' },
+    { f: 'empf_von', de: 'Empf. von', ru: 'Рекоменд. от', t: 'ref', w: 130, ex: 'Musterfrau', tipDe: 'Wer hat den Kontakt empfohlen?', tipRu: 'Кто порекомендовал этот контакт?' },
+    { f: 'lp', de: 'LP', ru: 'LP', t: 'x', ex: '×', tipDe: 'Lebenspartner/in vorhanden', tipRu: 'Есть спутник жизни (Lebenspartner)' },
+    { f: 'kinder', de: 'Kinder (Alter)', ru: 'Дети (возраст)', t: 'text', w: 90, ex: '10 / 12 J.' },
+    { f: 'telefon', de: 'Telefon', ru: 'Телефон', t: 'text', w: 120, ex: '0176 …' },
+    { f: 'kundenseminar', de: 'Kund. Seminar', ru: 'Семинар клиентов', t: 'x', ex: '×', tipDe: 'War auf einem Kundenseminar', tipRu: 'Был на семинаре для клиентов' },
+    { f: 'pot_bis', de: 'Potenzial BIS', ru: 'Потенциал BIS', t: 'x', ex: '×', tipDe: 'Kandidat für das Berufsinformationsseminar (BIS)', tipRu: 'Кандидат на BIS (информационный семинар о профессии)' },
+    { f: 'bis', de: 'BIS', ru: 'BIS', t: 'x', ex: '×', tipDe: 'Berufsinformationsseminar besucht', tipRu: 'Был на BIS (информационный семинар о профессии)' },
+    { f: 'efs', de: 'EFS', ru: 'EFS', t: 'x', ex: '×', tipDe: 'Einführungsseminar besucht (2. Teil nach dem BIS)', tipRu: 'Был на EFS (вводный семинар, вторая часть после BIS)' },
+    { f: 'kunde', de: 'Kunde', ru: 'Клиент', t: 'x', ex: '×', tipDe: 'Ist Kunde → erscheint im Kundenbestand', tipRu: 'Клиент → появляется в клиентской базе' },
+    { f: 'vm', de: 'VM', ru: 'VM', t: 'x', ex: '', tipDe: 'Ist Vermögensberater (VM) geworden', tipRu: 'Стал финансовым консультантом (VM)' },
+    { f: 'vip', de: 'VIP', ru: 'VIP', t: 'x', ex: '×', tipDe: 'VIP-Kunde', tipRu: 'VIP-клиент' },
+    { f: 'bemerkungen', de: 'Bemerkungen', ru: 'Заметки', t: 'text', w: 220, ex: 'Will Haus kaufen' },
+  ];
+  const colHead = col => {
+    // Überfahren zeigt die andere Sprache; bei Abkürzungen die Erklärung
+    const tipTxt = col.de === col.ru ? t(col.tipDe || col.de, col.tipRu || col.ru) : `${other(col.de, col.ru)}${col.tipDe ? ' · ' + t(col.tipDe, col.tipRu) : ''}`;
+    return `<span class="tr" data-tip="${esc(tipTxt)}">${esc(t(col.de, col.ru))}</span>`;
+  };
+  const CHIPS = [
+    { id: 'eigen', de: 'Eigenkontakte', ru: 'Свои контакты', test: c => c.eigenkontakt },
+    { id: 'empf', de: 'Empfehlungen', ru: 'Рекомендации', test: c => (c.empf_von || '').trim() },
+    { id: 'kundenseminar', de: 'Kundenseminar', ru: 'Семинар клиентов', test: c => c.kundenseminar },
+    { id: 'bis', de: 'BIS', ru: 'BIS', test: c => c.bis },
+    { id: 'efs', de: 'EFS', ru: 'EFS', test: c => c.efs },
+    { id: 'kunde', de: 'Kunden', ru: 'Клиенты', test: c => c.kunde },
+    { id: 'nichtkunde', de: 'Noch kein Kunde', ru: 'Ещё не клиент', test: c => !c.kunde },
+    { id: 'vm', de: 'VM', ru: 'VM', test: c => c.vm },
+    { id: 'vip', de: 'VIP', ru: 'VIP', test: c => c.vip },
+    { id: 'ohnesel', de: 'Ohne Selektion', ru: 'Без селекции', test: c => !c.selektion },
+  ];
+  function filtered() {
+    const f = state.f;
+    let rows = state.contacts.filter(c => {
+      for (const id of f.chips) if (!CHIPS.find(x => x.id === id).test(c)) return false;
+      for (const k of f.colors) if (!(c.selektion || '').includes(k)) return false;
+      if (f.ref && (c.empf_von || '').trim() !== f.ref) return false;
+      if (f.q) { const q = f.q.toLowerCase(); if (!COLS.some(col => String(c[col.f] == null ? '' : c[col.f]).toLowerCase().includes(q))) return false; }
+      return true;
+    });
+    if (f.sort) {
+      const k = f.sort;
+      rows = rows.slice().sort((a, b) => {
+        let x = a[k], y = b[k];
+        if (k === 'selektion') { x = (x || '').length; y = (y || '').length; }
+        if (typeof x === 'number' || typeof y === 'number') return ((x || 0) - (y || 0)) * f.dir;
+        return String(x || '').localeCompare(String(y || ''), 'de') * f.dir;
+      });
+    }
+    return rows;
+  }
+  function contactRow(c, i) {
+    return `<tr data-id="${c.id}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
+      const v = c[col.f];
+      if (col.t === 'x') return `<td class="c">${xBtn(col.f, v)}</td>`;
+      if (col.t === 'sel') return `<td>${dots(c.selektion || '', true)}</td>`;
+      const cls = col.t === 'num' ? 'cell num' : 'cell';
+      const list = col.t === 'ref' ? ' list="refs"' : '';
+      return `<td class="${col.f === 'name' ? 'sl' : ''}" style="min-width:${col.w}px"><input class="${cls}" data-f="${col.f}" value="${esc(v)}"${list}${col.t === 'num' ? ' inputmode="numeric"' : ''}></td>`;
+    }).join('')}<td>${delBtn('data-delc')}</td></tr>`;
+  }
+  async function viewKontakte() {
+    const f = state.f;
+    const refs = {};
+    state.contacts.forEach(c => { const r = (c.empf_von || '').trim(); if (r) refs[r] = (refs[r] || 0) + 1; });
+    const refOpts = Object.entries(refs).sort((a, b) => b[1] - a[1]);
+    const rows = filtered();
+    $('#main').innerHTML = `
+      ${head('Kontakt-Potenzial', 'Потенциал контактов', 'Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.',
+        `<button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button>`)}
+      <div class="toolbar">
+        <input class="search" id="q" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(f.q)}">
+        ${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.de, ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.filter(ch.test).length}</span></button>`).join('')}
+      </div>
+      <div class="toolbar">
+        <span class="muted">${L('Selektion:', 'Селекция:')}</span>
+        ${SEL.map(s => `<button class="chip ${f.colors.has(s.key) ? 'on' : ''}" data-color="${s.key}"${tipA(s.label, s.ru)}><span class="dot on" style="--c:${s.color};width:12px;height:12px"></span>${esc(selLabel(s))}</button>`).join('')}
+        <span class="muted" style="margin-left:10px">${L('Empfohlen von:', 'Рекомендовал:')}</span>
+        <select class="inp" id="ref"><option value="">${esc(t('alle', 'все'))}</option>${refOpts.map(([n, k]) => `<option value="${esc(n)}" ${f.ref === n ? 'selected' : ''}>${esc(n)} (${k})</option>`).join('')}</select>
+        ${f.chips.size || f.colors.size || f.ref || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : ''}
+        <span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length} контактов` : `<b>${rows.length}</b> von ${state.contacts.length} Kontakten`}</span>
+      </div>
+      <div class="tablewrap"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
+        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th>
+      </tr></thead><tbody>
+        ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots('RBGO', false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
+        ${rows.map(contactRow).join('') || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
+      </tbody></table></div>
+      <datalist id="refs">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+      ${legend()}
+      <div class="legend"><b>${L('Abkürzungen:', 'Сокращения:')}</b> ${esc(t('LP = Lebenspartner/in · BIS = Berufsinformationsseminar · EFS = Einführungsseminar (nach dem BIS) · VIP = VIP-Kunde · VM = Vermögensberater',
+        'LP = спутник жизни (Lebenspartner) · BIS = информационный семинар о профессии · EFS = вводный семинар (после BIS) · VIP = VIP-клиент · VM = финансовый консультант (Vermögensberater)'))}</div>`;
+
+    const m = $('#main');
+    $('#q').addEventListener('input', e => { f.q = e.target.value; rerenderKeepFocus('#q'); });
+    $('#ref').addEventListener('change', e => { f.ref = e.target.value; viewKontakte(); });
+    $('#addC').onclick = async () => {
+      f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.sort = null;
+      await call('saveContact', { name: '' });
+      await render();
+      const inp = m.querySelector('#ct tbody tr[data-id] input[data-f="name"]'); if (inp) inp.focus();
+    };
+    $('#tglEx').onclick = () => { f.example = !f.example; viewKontakte(); };
+    if ($('#reset')) $('#reset').onclick = () => { f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; viewKontakte(); };
+    m.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { const id = b.dataset.chip; f.chips.has(id) ? f.chips.delete(id) : f.chips.add(id); viewKontakte(); });
+    m.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { const k = b.dataset.color; f.colors.has(k) ? f.colors.delete(k) : f.colors.add(k); viewKontakte(); });
+    m.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => {
+      const k = th.dataset.sort;
+      if (f.sort === k) { if (f.dir === 1) f.dir = -1; else { f.sort = null; f.dir = 1; } } else { f.sort = k; f.dir = 1; }
+      viewKontakte();
+    });
+    stickCols(m);
+    const tbody = m.querySelector('#ct tbody');
+    tbody.addEventListener('change', async e => {
+      const inp = e.target.closest('input[data-f]'); if (!inp) return;
+      const id = +inp.closest('tr').dataset.id; const fld = inp.dataset.f;
+      let val = inp.value.trim(); if (fld === 'alter_') val = val === '' ? null : parseInt(val, 10) || null;
+      const upd = await call('saveContact', { id, [fld]: val });
+      Object.assign(state.contacts.find(c => c.id === id), upd);
+      refreshNav();
+    });
+    tbody.addEventListener('click', async e => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+      const id = +tr.dataset.id; const c = state.contacts.find(x => x.id === id);
+      const xb = e.target.closest('[data-x]');
+      if (xb) {
+        const fld = xb.dataset.x; const v = c[fld] ? 0 : 1;
+        Object.assign(c, await call('saveContact', { id, [fld]: v }));
+        xb.classList.toggle('on', !!v); refreshNav(); updateChipCounts(); return;
+      }
+      const sb = e.target.closest('[data-sel]');
+      if (sb) {
+        const k = sb.dataset.sel; let s = c.selektion || '';
+        s = s.includes(k) ? s.replace(k, '') : SEL.map(x => x.key).filter(x => s.includes(x) || x === k).join('');
+        Object.assign(c, await call('saveContact', { id, selektion: s }));
+        sb.classList.toggle('on', s.includes(k)); return;
+      }
+      const db = e.target.closest('[data-delc]');
+      if (db) armDelete(db, async () => { await call('deleteContact', id); toast(t('Kontakt gelöscht', 'Контакт удалён')); render(); });
+    });
+  }
+  function updateChipCounts() {
+    document.querySelectorAll('[data-chip]').forEach(b => { const ch = CHIPS.find(x => x.id === b.dataset.chip); b.querySelector('.n').textContent = state.contacts.filter(ch.test).length; });
+  }
+  function rerenderKeepFocus(sel) {
+    const el = $(sel); const pos = el ? el.selectionStart : 0;
+    viewKontakte(); const n = $(sel); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+  }
+
+  // =====================================================================
+  // Kundenbestand
+  // =====================================================================
+  async function viewKunden() {
+    const groups = window.Core.PRODUCT_GROUPS;
+    const products = groups.flatMap(g => g.items);
+    const all = await call('listKunden');
+    const today = new Date().toISOString().slice(0, 10);
+    const ago = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
+    const kb = state.kb;
+    const LAST = [
+      { id: '', de: 'Alle', ru: 'Все', test: () => true },
+      { id: '3', de: 'Letzter Termin > 3 Monate', ru: 'Последняя встреча > 3 мес.', test: k => k.letzter && k.letzter < ago(3) },
+      { id: '6', de: 'Letzter Termin > 6 Monate', ru: 'Последняя встреча > 6 мес.', test: k => k.letzter && k.letzter < ago(6) },
+      { id: 'none', de: 'Ohne Datum', ru: 'Без даты', test: k => !k.letzter },
+    ];
+    const lf = LAST.find(x => x.id === kb.last) || LAST[0];
+    const getK = (k, key) => key.startsWith('p:') ? (k.products.includes(key.slice(2)) ? 1 : 0) : key === 'vip' ? (k.vip ? 1 : 0) : /^empf/.test(key) ? (k[key] || 0) : k[key];
+    const kunden = sortRows(all.filter(lf.test), kb, getK);
+    const n = kunden.length;
+    const cov = products.map(p => kunden.filter(k => k.products.includes(p)).length);
+    const shade = v => { const r = n ? v / n : 0; return `background:rgba(42,120,214,${0.08 + r * 0.75});color:${r > 0.5 ? '#fff' : 'var(--ink)'}`; };
+    // Abschnitte: Produktgruppen + Service + Empfehlungen + VIP; jede Gruppe bekommt Trennlinie links und abwechselnd einen leichten Farbton
+    const SECT = [
+      ...groups.map(g => ({ de: g.group, ru: g.ru || g.group, cols: g.items.map(p => ({ key: 'p:' + p, de: p, ru: p, kind: 'p', p })) })),
+      { de: 'Service', ru: 'Сервис', cols: [{ key: 'letzter', de: 'Letzter', ru: 'Последний', kind: 'date' }, { key: 'naechster', de: 'Nächster', ru: 'Следующий', kind: 'date' }, { key: 'grund', de: 'Grund', ru: 'Причина', kind: 'text' }] },
+      { de: 'Empfehlungen', ru: 'Рекомендации', cols: [{ key: 'empf_kunden', de: 'Kunden', ru: 'Клиенты', kind: 'num' }, { key: 'empf_partner', de: 'Partner', ru: 'Партнёры', kind: 'num' }] },
+      { de: 'VIP', ru: 'VIP', cols: [{ key: 'vip', de: 'VIP-Kunde', ru: 'VIP-клиент', kind: 'vip' }] },
+    ];
+    const cc = (si, ci) => `gt${si % 2}${ci === 0 ? ' g0' : ''}`;
+    const cell = (k, c) => {
+      if (c.kind === 'p') return `<button class="pc ${k.products.includes(c.p) ? 'on' : ''}" data-p="${esc(c.p)}" aria-label="${esc(c.p)}"></button>`;
+      if (c.kind === 'vip') return `<button class="pc vipc ${k.vip ? 'on' : ''}" data-vip aria-label="VIP"></button>`;
+      if (c.kind === 'date') { const od = c.key === 'naechster' && k.naechster && k.naechster < today; return `<input class="cell ${od ? 'overdue' : ''}" type="date" data-k="${c.key}" value="${esc(k[c.key])}"${od ? ` data-tip="${esc(t('Termin überfällig', 'Встреча просрочена'))}"` : ''}>`; }
+      if (c.kind === 'num') return `<input class="cell num" data-k="${c.key}" value="${k[c.key] || 0}" inputmode="numeric" style="width:38px">`;
+      return `<input class="cell" data-k="${c.key}" value="${esc(k[c.key])}" style="width:120px">`;
+    };
+    const covTip = (p, v) => (lang === 'ru' ? `${p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`);
+    const covDiv = (p, v) => `<div class="cov" data-cov="${esc(p)}" style="${shade(v)}" data-tip="${esc(covTip(p, v))}">${v}</div>`;
+    const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
+    $('#main').innerHTML = `
+      ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.')}
+      <div class="toolbar"><span class="muted">${L('Letzter Termin:', 'Последняя встреча:')}</span>
+        ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
+        <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
+      <div class="tablewrap"><table class="grid kb"><thead>
+        <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
+          ${SECT.map((g, si) => `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
+        <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
+        <tr class="covrow"><th class="nr"></th><th class="sl"><span class="tr" data-tip="${esc(t('Spalten mit hellen Zahlen in „Abdeckung“ sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Светлые цифры в строке «Покрытие» означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</span></th><th></th>
+        ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
+        </tr>
+      </thead><tbody>
+        ${kunden.map((k, i) => `<tr data-id="${k.id}"><td class="nr">${i + 1}</td><td class="sl"><b>${esc(k.name)}</b></td>
+          <td><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>
+          ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
+        </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
+      </tbody></table></div>`;
+    const m = $('#main');
+    stickCols(m); stickHead(m); fitTable(m);
+    bindSort(m, kb, viewKunden, k => (k.startsWith('p:') || k === 'vip' || /^empf/.test(k) ? -1 : 1));
+    m.querySelectorAll('[data-last]').forEach(b => b.onclick = () => { kb.last = b.dataset.last; viewKunden(); });
+    const tb = m.querySelector('tbody');
+    tb.addEventListener('click', async e => {
+      const v = e.target.closest('[data-vip]');
+      if (v) { const id = +v.closest('tr').dataset.id; const on = !v.classList.contains('on'); await call('saveContact', { id, vip: on ? 1 : 0 }); v.classList.toggle('on', on); refreshCounts(); return; }
+      const b = e.target.closest('[data-p]'); if (!b) return;
+      const id = +b.closest('tr').dataset.id; const on = !b.classList.contains('on');
+      await call('setProduct', id, b.dataset.p, on); b.classList.toggle('on', on);
+      // Abdeckung sofort neu zählen
+      const p = b.dataset.p, nOn = [...tb.querySelectorAll('.pc[data-p]')].filter(x => x.dataset.p === p && x.classList.contains('on')).length;
+      const cd = [...m.querySelectorAll('.cov[data-cov]')].find(x => x.dataset.cov === p);
+      if (cd) cd.outerHTML = covDiv(p, nOn);
+    });
+    tb.addEventListener('change', async e => {
+      const i = e.target.closest('[data-k]'); if (!i) return;
+      const id = +i.closest('tr').dataset.id; let v = i.value; if (/^empf/.test(i.dataset.k)) v = parseInt(v, 10) || 0;
+      await call('saveKundenInfo', { contact_id: id, [i.dataset.k]: v });
+    });
+  }
+
+  // =====================================================================
+  // BIS-Gäste (früher „Cash-Flow-Gäste“)
+  // =====================================================================
+  const GCOLS = [
+    { f: 'bis', de: 'BIS', ru: 'BIS' }, { f: 'efs', de: 'EFS', ru: 'EFS' }, { f: 'berufsstart', de: 'Berufs-Start', ru: 'Старт в профессии' }, { f: 'gespraech_eltern', de: 'Gespräch Eltern/LP', ru: 'Разговор с родителями/LP' },
+    { f: 'bereits_kunde', de: 'Bereits Kunde', ru: 'Уже клиент' }, { f: 'eigene_ffg', de: 'Eigene FFG', ru: 'Своё FFG' }, { f: 'kunde_geworden', de: 'Kunde geworden', ru: 'Стал клиентом' },
+  ];
+  async function viewGaeste() {
+    const g = await call('listGaeste');
+    const sum = fl => g.filter(x => x[fl]).length;
+    $('#main').innerHTML = `
+      ${head('BIS-Gäste', 'Гости BIS', 'Angemeldete Gäste und Nachverfolgung. BIS = Berufsinformationsseminar, EFS = Einführungsseminar (zweiter Teil nach dem BIS).', 'Записанные гости и дальнейшая работа с ними. BIS = информационный семинар о профессии, EFS = вводный семинар (вторая часть после BIS).')}
+      <div class="toolbar">
+        <input class="inp" id="gName" list="allc" placeholder="${esc(t('Name, Vorname (neu oder vorhanden)', 'Фамилия, имя (новый или из списка)'))}" style="width:260px">
+        <input class="inp" id="gDate" type="date" value="${new Date().toISOString().slice(0, 10)}">
+        <button class="btn primary" id="gAdd">+ ${L('Gast anmelden', 'Записать гостя')}</button>
+        <span class="count">${esc(lang === 'ru' ? `${g.length} гостей · ${sum('bis')} на BIS · ${sum('efs')} на EFS · ${sum('kunde_geworden')} стали клиентами` : `${g.length} Gäste · ${sum('bis')} im BIS · ${sum('efs')} im EFS · ${sum('kunde_geworden')} Kunde geworden`)}</span>
+      </div>
+      <datalist id="allc">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
+      <div class="tablewrap"><table class="grid"><thead><tr><th class="nr">#</th><th>${L('Name, Vorname', 'Фамилия, имя')}</th><th>${L('Datum zum', 'Дата')}</th>
+        ${GCOLS.map(c => `<th class="c">${L(c.de, c.ru)}</th>`).join('')}<th>${L('Empfehlungen (Anzahl)', 'Рекомендации (кол-во)')}</th><th class="c">${L('VIP Kunde', 'VIP-клиент')}</th><th>${L('Tel.Nr.', 'Телефон')}</th><th></th></tr></thead>
+      <tbody>${g.map((r, i) => `<tr data-id="${r.id}"><td class="nr">${i + 1}</td><td><b>${esc(r.name)}</b></td>
+        <td><input class="cell" type="date" data-g="datum" value="${esc(r.datum)}"></td>
+        ${GCOLS.map(c => `<td class="c">${xBtn(c.f, r[c.f])}</td>`).join('')}
+        <td><input class="cell num" data-g="empfehlungen" value="${r.empfehlungen || 0}" style="width:60px"></td>
+        <td class="c">${xBtn('vip_kunde', r.vip_kunde)}</td><td class="muted">${esc(r.telefon)}</td><td>${delBtn('data-delg')}</td></tr>`).join('') || `<tr><td colspan="15" class="muted" style="padding:24px;text-align:center">${esc(t('Noch keine Gäste.', 'Гостей пока нет.'))}</td></tr>`}
+      </tbody></table></div>
+      <p class="muted" style="margin-top:8px">${esc(t('Ein Gast ist gleichzeitig ein Kontakt: neue Namen erscheinen automatisch im Kontakt-Potenzial, BIS/EFS/Kunde werden dort mit angekreuzt.', 'Гость одновременно является контактом: новые имена сами появляются в потенциале контактов, а BIS/EFS/Клиент отмечаются и там.'))}</p>`;
+    $('#gAdd').onclick = async () => {
+      const name = $('#gName').value.trim(); if (!name) { $('#gName').focus(); return; }
+      const id = await call('addGast', name, $('#gDate').value);
+      await call('saveGast', { id, bis: 1 });
+      toast(t('Gast angemeldet', 'Гость записан')); render();
+    };
+    const tb = $('#main tbody');
+    tb.addEventListener('click', async e => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = +tr.dataset.id;
+      const xb = e.target.closest('[data-x]');
+      if (xb) { const on = !xb.classList.contains('on'); await call('saveGast', { id, [xb.dataset.x]: on ? 1 : 0 }); xb.classList.toggle('on', on); return; }
+      const d = e.target.closest('[data-delg]'); if (d) armDelete(d, async () => { await call('deleteGast', id); render(); });
+    });
+    tb.addEventListener('change', async e => {
+      const i = e.target.closest('[data-g]'); if (!i) return;
+      let v = i.value; if (i.dataset.g === 'empfehlungen') v = parseInt(v, 10) || 0;
+      await call('saveGast', { id: +i.closest('tr').dataset.id, [i.dataset.g]: v });
+    });
+  }
+
+  // =====================================================================
+  // Potenzial FFG – Monatsliste der Top-Kontakte zum Anrufen
+  // =====================================================================
+  async function viewFfg() {
+    const settings = await call('getSettings');
+    const ziel = parseInt(settings.ffg_ziel, 10) || 20;
+    const y = state.year, mo = state.month;
+    const fs = state.ffgS;
+    const score = c => ((c.selektion || '').includes('O') ? 8 : 0) + ((c.selektion || '').includes('R') ? 4 : 0) + ((c.selektion || '').includes('G') ? 2 : 0) + ((c.selektion || '').includes('B') ? 1 : 0);
+    const list = sortRows(await call('listFfg', y, mo), fs, (r, k) => (k === 'selektion' ? score(r) : ['angerufen', 'termin', 'ffg_done'].includes(k) ? (r[k] ? 1 : 0) : r[k]));
+    const counts = await Promise.all(MONTHS_DE.map((_, i) => call('listFfg', y, i + 1).then(r => r.length)));
+    const done = list.filter(r => r.ffg_done).length;
+    $('#main').innerHTML = `
+      ${head('Potenzial FFG', 'Потенциал FFG', 'Pro Monat die Top-Kontakte aus dem Kontakt-Potenzial auswählen, die angerufen werden.', 'На каждый месяц выберите из потенциала контактов топ-людей, которым будете звонить.',
+        `${yearSel()}<button class="btn primary" id="pick">+ ${L('Kontakte auswählen', 'Выбрать контакты')}</button>`)}
+      <div class="tabs">${MONTHS_DE.map((_, i) => `<button class="${i + 1 === mo ? 'on' : ''}" data-m="${i + 1}"${tipA(MONTHS_DE[i], MONTHS_RU[i])}>${esc(mon(i))}${counts[i] ? `<small>${counts[i]}</small>` : ''}</button>`).join('')}</div>
+      <div class="toolbar"><b>${esc(mon(mo - 1))} ${y}:</b> ${list.length} ${esc(t('von', 'из'))} <input class="inp" id="ziel" value="${ziel}" style="width:50px;text-align:right"> ${esc(t('Kontakten geplant', 'контактов запланировано'))}
+        <div class="progress" data-tip="${list.length} / ${ziel}"><div style="width:${Math.min(100, list.length / ziel * 100)}%"></div></div>
+        <span class="count">${esc(lang === 'ru' ? `Позвонили ${list.filter(r => r.angerufen).length} · Встреча ${list.filter(r => r.termin).length} · FFG проведено ${done}` : `Angerufen ${list.filter(r => r.angerufen).length} · Termin ${list.filter(r => r.termin).length} · FFG geführt ${done}`)}</span></div>
+      <div class="tablewrap"><table class="grid"><thead><tr><th class="nr sl">#</th>${[['name', 'Name, Vorname', 'Фамилия, имя', ' sl'], ['selektion', 'Selektion', 'Селекция', ''], ['telefon', 'Telefon', 'Телефон', ''], ['angerufen', 'Angerufen', 'Позвонили', ' c'], ['termin', 'Termin', 'Встреча', ' c'], ['ffg_done', 'FFG geführt', 'FFG проведено', ' c'], ['notiz', 'Notiz', 'Заметка', '']].map(([k, de, ru, cl]) => `<th class="sortable${cl}" data-sort="${k}">${L(de, ru)}${sortMark(fs, k)}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${list.map((r, i) => `<tr data-id="${r.id}"><td class="nr sl">${i + 1}</td><td class="sl"><b>${esc(r.name)}</b></td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
+        ${['angerufen', 'termin', 'ffg_done'].map(fl => `<td class="c">${xBtn(fl, r[fl])}</td>`).join('')}
+        <td><input class="cell" data-n="notiz" value="${esc(r.notiz)}" style="min-width:220px"></td><td>${delBtn('data-delf')}</td></tr>`).join('') || `<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">${esc(t('Für diesen Monat noch keine Kontakte ausgewählt.', 'На этот месяц контакты ещё не выбраны.'))}</td></tr>`}
+      </tbody></table></div>`;
+    bindYear(viewFfg);
+    stickCols($('#main'));
+    bindSort($('#main'), fs, viewFfg, k => (['selektion', 'angerufen', 'termin', 'ffg_done'].includes(k) ? -1 : 1));
+    document.querySelectorAll('.tabs [data-m]').forEach(b => b.onclick = () => { state.month = +b.dataset.m; viewFfg(); });
+    $('#ziel').onchange = async e => { await call('saveSetting', 'ffg_ziel', parseInt(e.target.value, 10) || 20); viewFfg(); };
+    $('#pick').onclick = () => pickContacts(list.map(r => r.contact_id), async ids => { await call('addFfg', y, mo, ids); viewFfg(); });
+    const tb = $('#main tbody');
+    tb.addEventListener('click', async e => {
+      const tr = e.target.closest('tr[data-id]'); if (!tr) return; const id = +tr.dataset.id;
+      const xb = e.target.closest('[data-x]');
+      if (xb) { const on = !xb.classList.contains('on'); await call('saveFfg', { id, [xb.dataset.x]: on ? 1 : 0 }); xb.classList.toggle('on', on); return; }
+      const d = e.target.closest('[data-delf]'); if (d) armDelete(d, async () => { await call('deleteFfg', id); viewFfg(); });
+    });
+    tb.addEventListener('change', async e => { const i = e.target.closest('[data-n]'); if (i) await call('saveFfg', { id: +i.closest('tr').dataset.id, notiz: i.value }); });
+  }
+  function pickContacts(exclude, onDone) {
+    const sel = new Set(); let colorF = '';
+    const ps = state.pickS || (state.pickS = { sort: null, dir: 1 });
+    const score = c => ((c.selektion || '').includes('O') ? 8 : 0) + ((c.selektion || '').includes('R') ? 4 : 0) + ((c.selektion || '').includes('G') ? 2 : 0) + ((c.selektion || '').includes('B') ? 1 : 0);
+    const cnt = () => (lang === 'ru' ? `выбрано: ${sel.size}` : `${sel.size} ausgewählt`);
+    const PC = [
+      { k: 'name', de: 'Name, Vorname', ru: 'Фамилия, имя', cl: ' sl' },
+      { k: 'selektion', de: 'Selektion', ru: 'Селекция', cl: '' },
+      { k: 'eigenkontakt', de: 'Eigenkontakt', ru: 'Свой контакт', cl: ' c' },
+      { k: 'empf_von', de: 'Empf. von', ru: 'Рекоменд. от', cl: '' },
+      { k: 'kundenseminar', de: 'Kund. Seminar', ru: 'Семинар клиентов', cl: ' c' },
+      { k: 'bis', de: 'BIS', ru: 'BIS', cl: ' c' },
+    ];
+    const mark = v => (v ? '<span class="xm">×</span>' : '');
+    const draw = () => {
+      let rows = state.contacts.filter(c => !exclude.includes(c.id) && c.name && (!colorF || (c.selektion || '').includes(colorF)));
+      rows = ps.sort ? sortRows(rows, ps, (c, k) => (k === 'selektion' ? score(c) : ['eigenkontakt', 'kundenseminar', 'bis'].includes(k) ? (c[k] ? 1 : 0) : c[k]))
+        : rows.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name, 'de'));
+      const tipOf = c => { const parts = []; if (c.bemerkungen) parts.push(c.bemerkungen); parts.push(`${t('Telefon', 'Телефон')}: ${c.telefon || '—'}`); return parts.join('\n'); };
+      $('#modal').innerHTML = `<div class="box wide"><header><b>${esc(lang === 'ru' ? `Выбрать контакты на ${mon(state.month - 1).toLowerCase()}` : `Kontakte für ${mon(state.month - 1)} auswählen`)}</b>
+        <div class="toolbar" style="margin:0"><button class="chip ${!colorF ? 'on' : ''}" data-cf="">${esc(t('alle', 'все'))}</button>${SEL.map(s => `<button class="chip ${colorF === s.key ? 'on' : ''}" data-cf="${s.key}" data-tip="${esc(selLabel(s))}"><span class="dot on" style="--c:${s.color};width:12px;height:12px"></span></button>`).join('')}</div></header>
+        <div class="body pickbody">${rows.length ? `<table class="grid picktbl"><thead><tr><th class="sl pk"></th>${PC.map(c => `<th class="sortable${c.cl}" data-sort="${c.k}">${L(c.de, c.ru)}${sortMark(ps, c.k)}</th>`).join('')}</tr></thead><tbody>
+          ${rows.map(c => `<tr data-pid="${c.id}" class="${sel.has(c.id) ? 'picked' : ''}"><td class="sl pk"><input type="checkbox" data-pid="${c.id}" ${sel.has(c.id) ? 'checked' : ''} aria-label="${esc(c.name)}"></td>
+            <td class="sl"><b class="pname" data-tip="${esc(tipOf(c))}" data-note="1">${esc(c.name)}</b></td><td>${dots(c.selektion || '', false)}</td><td class="c">${mark(c.eigenkontakt)}</td><td>${esc(c.empf_von || '')}</td><td class="c">${mark(c.kundenseminar)}</td><td class="c">${mark(c.bis)}</td></tr>`).join('')}
+          </tbody></table>` : `<p class="muted">${esc(t('Keine weiteren Kontakte.', 'Больше нет контактов.'))}</p>`}</div>
+        <footer><span class="muted" style="margin-right:auto">${cnt()}</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-ok>${L('Hinzufügen', 'Добавить')}</button></footer></div>`;
+      const box = $('#modal .box');
+      stickCols(box);
+      bindSort(box, ps, () => { const sc = box.querySelector('.pickbody').scrollTop; draw(); $('#modal .pickbody').scrollTop = sc; }, k => (['selektion', 'eigenkontakt', 'kundenseminar', 'bis'].includes(k) ? -1 : 1));
+    };
+    $('#modal').classList.remove('hidden'); draw();
+    const toggle = (id, on) => { on ? sel.add(id) : sel.delete(id); const tr = $(`#modal tr[data-pid="${id}"]`); if (tr) { tr.classList.toggle('picked', on); tr.querySelector('input').checked = on; } $('#modal footer .muted').textContent = cnt(); };
+    $('#modal').onclick = async e => {
+      if (e.target.id === 'modal' || e.target.closest('[data-close]')) { $('#modal').classList.add('hidden'); return; }
+      const cf = e.target.closest('[data-cf]'); if (cf) { colorF = cf.dataset.cf; draw(); return; }
+      if (e.target.closest('[data-ok]')) { $('#modal').classList.add('hidden'); if (sel.size) await onDone([...sel]); return; }
+      if (e.target.closest('input[type=checkbox]')) return;
+      const tr = e.target.closest('tbody tr[data-pid]'); if (tr) { const id = +tr.dataset.pid; toggle(id, !sel.has(id)); }
+    };
+    $('#modal').onchange = e => { const cb = e.target.closest('input[data-pid]'); if (cb) toggle(+cb.dataset.pid, cb.checked); };
+  }
+  function yearSel() { const y = now.getFullYear(); return `<select class="inp" id="year">${[y - 1, y, y + 1].map(v => `<option ${v === state.year ? 'selected' : ''}>${v}</option>`).join('')}</select>`; }
+  function bindYear(fn) { $('#year').onchange = e => { state.year = +e.target.value; fn(); }; }
+
+  // =====================================================================
+  // Umsatzplanung
+  // =====================================================================
+  const fmt = v => (Math.round((v || 0) * 100) / 100).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE');
+  function monthChart(data, series, curMonth) {
+    const max = Math.max(1, ...data.flatMap(d => series.map(s => d[s.key])));
+    return `<div class="mchart"><div class="series-legend">${series.map(s => `<span><i style="background:${s.color}"></i>${L(s.de, s.ru)}</span>`).join('')}${series.some(s => s.cnt) ? `<span class="muted">${esc(t('Über den Balken: Anzahl Kunden / KE (Karriereeinheiten)', 'Над столбиками: кол-во клиентов / KE (Karriereeinheiten)'))}</span>` : series.some(s => s.num) ? `<span class="muted">${esc(t('Über den Balken: Anzahl Kunden', 'Над столбиками: кол-во клиентов'))}</span>` : ''}</div>
+      <div class="vchart">${data.map((d, i) => `<div class="col ${i + 1 === curMonth ? 'cur' : ''}" data-tip="${esc(`${mon(i)}: ${series.map(s => s.cnt ? `${t(s.de, s.ru)}: ${d[s.cnt]} ${t('Kunden', 'клиентов')} / ${fmt(d[s.key])} KE` : `${t(s.de, s.ru)} ${fmt(d[s.key])}`).join(' · ')}`)}">${series.map(s => s.cnt || s.num ? `<div class="bw"><span class="bl">${s.cnt ? `<span>${d[s.cnt]}/</span><span>${fmt(d[s.key])}</span>` : `<span>${fmt(d[s.key])}</span>`}</span><div class="b" style="height:calc((100% - var(--blh)) * ${d[s.key] / max});background:${s.color}"></div></div>` : `<div class="b" style="height:${d[s.key] / max * 100}%;background:${s.color}"></div>`).join('')}</div>`).join('')}</div>
+      <div class="vlabels">${MON().map(m => `<span>${m}</span>`).join('')}</div></div>`;
+  }
+  async function viewUmsatz() {
+    const y = state.year, mo = state.umonth;
+    const all = await call('listUmsatz', y);
+    const st = await call('getSettings');
+    const data = MONTHS_DE.map((_, i) => { const r = all.filter(u => u.month === i + 1); return { policiert: r.reduce((a, b) => a + (b.policiert || 0), 0), pot: r.reduce((a, b) => a + (b.pot || 0), 0), npol: r.filter(b => b.policiert > 0).length, npot: r.filter(b => b.pot > 0).length }; });
+    const rows = all.filter(u => u.month === mo);
+    const sp = data[mo - 1].policiert, spot = data[mo - 1].pot;
+    const stufe = parseFloat(st.provisionsstufe) || 0, ausz = parseFloat(st.auszahlung) || 0;
+    const yearPol = data.reduce((a, b) => a + b.policiert, 0), yearPot = data.reduce((a, b) => a + b.pot, 0);
+    const SER = [{ key: 'policiert', cnt: 'npol', de: 'Policiert', ru: 'Оформлено', color: 'var(--s1)' }, { key: 'pot', cnt: 'npot', de: 'Potenzial', ru: 'Потенциал', color: 'var(--s2)' }];
+    $('#main').innerHTML = `
+      ${head('Umsatzplanung', 'Планирование оборота', 'Pro Monat: Kunde, policierte Einheiten und Potenzial. Das Jahr auf einen Blick oben.', 'По месяцам: клиент, оформленные единицы (Einheiten) и потенциал. Весь год — на графике сверху.', yearSel())}
+      <div class="cards">
+        <div class="card"><div class="k">${L('Policiert', 'Оформлено')} ${y}</div><div class="v">${fmt(yearPol)}</div><div class="d">${esc(t('Einheiten', 'единиц (Einheiten)'))}</div></div>
+        <div class="card"><div class="k">${L('Potenzial', 'Потенциал')} ${y}</div><div class="v">${fmt(yearPot)}</div><div class="d">${esc(t('noch offen: ', 'ещё открыто: '))}${fmt(Math.max(0, yearPot - yearPol))}</div></div>
+        <div class="card"><div class="k">${L('Quote policiert / Pot.', 'Доля оформлено / потенциал')}</div><div class="v">${yearPot ? Math.round(yearPol / yearPot * 100) : 0} %</div><div class="d">${esc(t('über alle Monate', 'за все месяцы'))}</div></div>
+      </div>
+      <div class="panel" style="margin-bottom:12px">${monthChart(data, SER, y === now.getFullYear() ? now.getMonth() + 1 : 0)}</div>
+      <div class="tabs">${MONTHS_DE.map((_, i) => `<button class="${i + 1 === mo ? 'on' : ''}" data-m="${i + 1}"${tipA(MONTHS_DE[i], MONTHS_RU[i])}>${esc(mon(i))}</button>`).join('')}</div>
+      <div class="umsgrid" style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start">
+        <div class="tablewrap"><table class="grid" style="min-width:0"><thead><tr><th class="nr">#</th><th>${L('Kunde', 'Клиент')}</th><th style="text-align:right">${L('Policiert, KE', 'Оформлено, KE')}</th><th style="text-align:right">${L('Pot., KE', 'Потенциал, KE')}</th><th></th></tr></thead>
+          <tbody>${rows.map((u, i) => `<tr data-id="${u.id}"><td class="nr">${i + 1}</td><td><input class="cell" data-u="kunde" value="${esc(u.kunde)}" list="allc"></td><td class="ucell">${uKnopf(u, 'pol')}</td><td class="ucell">${uKnopf(u, 'pot')}</td><td>${delBtn('data-delu')}</td></tr>`).join('')}</tbody>
+          <tfoot><tr><td></td><td><button class="btn small" id="uAdd">+ ${L('Zeile', 'Строка')}</button> &nbsp;${esc(t('Summe', 'Итого'))} ${esc(mon(mo - 1))}</td><td style="text-align:right">${fmt(sp)}</td><td style="text-align:right">${fmt(spot)}</td><td></td></tr></tfoot></table></div>
+        <div class="panel"><h3>${L('Abrechnung', 'Расчёт')} ${esc(mon(mo - 1))}</h3>
+          <div class="kv"><label>${L('Provisionsstufe', 'Ступень провизии')}</label><input class="inp" data-s="provisionsstufe" value="${esc(st.provisionsstufe)}">
+            <label>${L('Auszahlung %', 'Выплата %')}</label><input class="inp" data-s="auszahlung" value="${esc(st.auszahlung)}">
+            <span>${L('Gesamt policiert, KE', 'Всего оформлено, KE')}</span><span class="res">${fmt(sp)}</span>
+            <span>${L('Provision, €', 'Провизия, €')}</span><span class="res">${fmt(sp * stufe * ausz / 100)} €</span></div>
+          <p class="muted" style="font-size:11px;margin-bottom:0">${esc(t('Formel wie im Excel: Policiert × Stufe × Auszahlung % / 100. Erfolgsprovision, Leistungszuschuss, KLB, Dynamik folgen nach Abstimmung.', 'Формула как в Excel: оформлено × ступень × выплата % / 100. Erfolgsprovision, Leistungszuschuss, KLB, Dynamik добавим после согласования.'))}</p></div>
+        ${uProdPanel(rows, mo)}
+      </div>
+      <datalist id="allc">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`;
+    bindYear(viewUmsatz);
+    document.querySelectorAll('.tabs [data-m]').forEach(b => b.onclick = () => { state.umonth = +b.dataset.m; viewUmsatz(); });
+    $('#uAdd').onclick = async () => { await call('saveUmsatz', { year: y, month: mo, kunde: '', policiert: 0, pot: 0, produkte: '' }); await viewUmsatz(); const ins = document.querySelectorAll('[data-u="kunde"]'); if (ins.length) ins[ins.length - 1].focus(); };
+    document.querySelectorAll('[data-s]').forEach(i => i.onchange = async () => { await call('saveSetting', i.dataset.s, i.value); viewUmsatz(); });
+    const tb = $('#main tbody');
+    tb.addEventListener('change', async e => {
+      const i = e.target.closest('[data-u]'); if (!i) return;
+      let v = i.value; if (i.dataset.u !== 'kunde') v = parseFloat(String(v).replace(',', '.')) || 0;
+      await call('saveUmsatz', { id: +i.closest('tr').dataset.id, [i.dataset.u]: v });
+      if (i.dataset.u !== 'kunde') viewUmsatz();
+    });
+    tb.addEventListener('click', e => {
+      const k = e.target.closest('[data-up]');
+      if (k) { const tr = k.closest('tr'), u = rows.find(r => r.id === +tr.dataset.id); if (u) openUmsatzProdukte(Object.assign({}, u, { kunde: tr.querySelector('[data-u=kunde]').value }), k.dataset.up); return; }
+      const d = e.target.closest('[data-delu]'); if (d) armDelete(d, async () => { await call('deleteUmsatz', +d.closest('tr').dataset.id); viewUmsatz(); });
+    });
+  }
+  // ---------- Umsatz nach Produkten (0.13) ----------
+  const uProd = u => window.Core.umsatzProdukte(u);
+  const uSumme = o => Object.values(o).reduce((a, b) => a + (+b || 0), 0);
+  const uRund = v => Math.round(v * 100) / 100;
+  const uZahl = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return n > 0 ? uRund(n) : 0; };
+  const uRest = (u, art) => Math.max(0, uRund(((art === 'pol' ? u.policiert : u.pot) || 0) - uSumme(uProd(u)[art])));
+  function uKnopf(u, art) {
+    const tot = (art === 'pol' ? u.policiert : u.pot) || 0, p = uProd(u)[art], rest = uRest(u, art);
+    const teile = Object.entries(p).map(([k, v]) => `${k} ${fmt(v)}`);
+    if (teile.length && rest > 0) teile.push(t('ohne Produkt ', 'без продукта ') + fmt(rest));
+    return `<button class="ubtn" data-up="${art}"${tipA('Nach Produkten eintragen', 'Внести по продуктам')}><b>${tot ? fmt(tot) : `<span class="leer">+ KE</span>`}</b>${teile.length ? `<small>${esc(teile.join(' · '))}</small>` : ''}</button>`;
+  }
+  function uProdPanel(rows, mo) {
+    const sum = { pol: {}, pot: {} }, rest = { pol: 0, pot: 0 };
+    for (const u of rows) for (const art of ['pol', 'pot']) { for (const [k, v] of Object.entries(uProd(u)[art])) sum[art][k] = (sum[art][k] || 0) + v; rest[art] += uRest(u, art); }
+    const namen = window.Core.PRODUCT_GROUPS.flatMap(g => g.items).filter(p => sum.pol[p] || sum.pot[p]);
+    if (!namen.length) return `<div class="panel"><h3>${L('Nach Produkten', 'По продуктам')} ${esc(mon(mo - 1))}</h3><p class="muted small" style="margin:0">${esc(t('Tippe in der Tabelle auf eine Zahl bei „Policiert“ oder „Pot.“ und trag die KE je Produkt ein.', 'Нажми в таблице на число в «Оформлено» или «Потенциал» и впиши KE по каждому продукту.'))}</p></div>`;
+    return `<div class="panel"><h3>${L('Nach Produkten', 'По продуктам')} ${esc(mon(mo - 1))}</h3>
+      <table class="grid uptab" style="min-width:0"><thead><tr><th>${L('Produkt', 'Продукт')}</th><th style="text-align:right">${L('Policiert', 'Оформлено')}</th><th style="text-align:right">${L('Pot.', 'Потенц.')}</th></tr></thead>
+      <tbody>${namen.map(p => `<tr><td>${esc(p)}</td><td style="text-align:right">${sum.pol[p] ? fmt(sum.pol[p]) : ''}</td><td style="text-align:right">${sum.pot[p] ? fmt(sum.pot[p]) : ''}</td></tr>`).join('')}
+      ${rest.pol || rest.pot ? `<tr class="muted"><td>${esc(t('ohne Produkt', 'без продукта'))}</td><td style="text-align:right">${rest.pol ? fmt(rest.pol) : ''}</td><td style="text-align:right">${rest.pot ? fmt(rest.pot) : ''}</td></tr>` : ''}</tbody></table></div>`;
+  }
+  function openUmsatzProdukte(u, art) {
+    const P = uProd(u), werte = Object.assign({}, P[art]);
+    const titel = art === 'pol' ? t('Policiert', 'Оформлено') : t('Potenzial', 'Потенциал');
+    const zahlIn = v => (v ? String(v).replace('.', lang === 'ru' || lang === 'de' ? ',' : '.') : '');
+    // Gegenseite klein daneben: im Fenster „Policiert“ das Geplante, im Fenster „Potenzial“ das schon Policierte
+    const ander = art === 'pol' ? 'pot' : 'pol', AW = P[ander], aRest = uRest(u, ander), aSumme = uRund(uSumme(AW) + aRest);
+    const aText = ander === 'pot' ? t('geplant', 'запланировано') : t('schon policiert', 'уже оформлено');
+    const chip = v => (v ? `<i class="upx ${ander}" title="${esc(aText)}">${esc(fmt(v))}</i>` : '');
+    const zeile = (p, wert, label, gegen) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span>${chip(gegen)}<input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
+    // Gruppen als kleine Karten, auf 3 etwa gleich hohe Spalten verteilt (Reihenfolge bleibt wie im Kundenbestand)
+    const karte = (g, i) => `<div class="upg" data-g="${i}"><h4><span>${esc(t(g.group, g.ru))}</span><b class="ugs">${chip(uRund(g.items.reduce((a, p) => a + (AW[p] || 0), 0)))}<em></em></b></h4>${g.items.map(p => zeile(p, werte[p], '', AW[p])).join('')}</div>`;
+    const gruppen = window.Core.PRODUCT_GROUPS, hoehe = g => g.items.length + 1.5;
+    const ziel = gruppen.reduce((a, g) => a + hoehe(g), 0) / 3, spalten = [{ h: 0, html: '' }];
+    gruppen.forEach((g, i) => {
+      let sp = spalten[spalten.length - 1];
+      if (sp.h && sp.h + hoehe(g) > ziel * 1.15 && spalten.length < 3) spalten.push(sp = { h: 0, html: '' });
+      sp.h += hoehe(g); sp.html += karte(g, i);
+    });
+    spalten.reduce((a, b) => (b.h < a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'), aRest)}</div>`;
+    const box = modal(`<header><b>${esc(titel)} · ${esc(u.kunde || t('ohne Namen', 'без имени'))} · ${esc(mon(u.month - 1))}</b><button class="btn small" data-close>✕</button></header>
+      <div class="body">
+        <div class="uphint"><p>${esc(art === 'pol' ? t('KE je policiertem Produkt eintragen, leer = nicht dabei.', 'Впиши KE по каждому оформленному продукту, пусто = не входит.') : t('Geplante KE je Produkt eintragen, leer = nicht dabei.', 'Впиши планируемые KE по каждому продукту, пусто = не входит.'))}</p>
+        ${aSumme ? `<span class="uplg"><i class="upx ${ander}">KE</i> = ${esc(aText)}</span>` : ''}
+        ${art === 'pol' && Object.keys(P.pot).length ? `<button class="btn small" data-a="vonpot">${L('Aus Potenzial übernehmen', 'Взять из потенциала')}</button>` : ''}</div>
+        <div class="uprod">${spalten.map(sp => `<div class="upcol">${sp.html}</div>`).join('')}</div>
+      </div>
+      <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE${aSumme ? ` <span class="usum2 ${ander}">· ${esc(aText)}: ${esc(fmt(aSumme))} KE</span>` : ''}</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'mid');
+    box.classList.add('upbox');
+    const ins = [...box.querySelectorAll('input[data-p]')];
+    const neu = () => { const o = {}; let rest = 0; for (const i of ins) { const v = uZahl(i.value); if (i.dataset.p) { if (v) o[i.dataset.p] = v; } else rest = v; } return { o, rest }; };
+    const summe = () => { const n = neu(); box.querySelector('.usum b').textContent = fmt(uSumme(n.o) + n.rest); ins.forEach(i => i.closest('.upr').classList.toggle('on', uZahl(i.value) > 0)); gruppen.forEach((g, i) => { const gs = uRund(g.items.reduce((a, p) => a + (n.o[p] || 0), 0)); box.querySelector(`.upg[data-g="${i}"] em`).textContent = gs ? fmt(gs) : ''; }); };
+    box.querySelector('.uprod').addEventListener('input', summe); summe();
+    const vp = box.querySelector('[data-a=vonpot]');
+    if (vp) vp.onclick = () => { for (const i of ins) if (i.dataset.p) i.value = zahlIn(P.pot[i.dataset.p] || ''); summe(); };
+    box.querySelector('[data-a=save]').onclick = async () => {
+      const n = neu(), produkte = Object.assign({}, P, { [art]: n.o });
+      try {
+        await call('saveUmsatz', { id: u.id, produkte, [art === 'pol' ? 'policiert' : 'pot']: uRund(uSumme(n.o) + n.rest) });
+        closeModal(); viewUmsatz();
+      } catch (e) { /* call() zeigt die Meldung (z. B. nur ansehen) */ }
+    };
+  }
+
+  // =====================================================================
+  // Wochenplan – „Plane deine Woche in festen Blöcken“ (Karriere Start 2026, S. 18)
+  // =====================================================================
+  const WP_COLORS = { routine: '#d2c3e6', schulung: '#c4d0db', akquise: '#fddcc6', training: '#bed297', termine: '#e7c4c2' };
+  const WP = [
+    { k: 'morgen', c: 'routine', de: 'Morgenroutine', ru: 'Утренняя рутина' },
+    { k: 'meeting', c: 'schulung', de: 'Wochenstart Meeting', ru: 'Встреча начала недели' },
+    { k: 'konzepte', c: 'akquise', de: 'Konzepte', ru: 'Концепции' },
+    { k: 'fach', c: 'schulung', de: 'Fachschulung', ru: 'Профобучение' },
+    { k: 'training', c: 'training', de: 'Training', ru: 'Тренинг' },
+    { k: 'schulung', c: 'schulung', de: 'Schulung', ru: 'Обучение' },
+    { k: 'ausbildung', c: 'schulung', de: 'Ausbildung', ru: 'Образование' },
+    { k: 'planung', c: 'schulung', de: 'Ausbildung/Planung', ru: 'Образование/планирование' },
+    { k: 'akquise', c: 'akquise', de: 'Akquise', ru: 'Привлечение клиентов' },
+    { k: 'termine', c: 'termine', de: 'Termine', ru: 'Встречи' },
+    { k: 'partner', c: 'akquise', de: 'Partnergewinnung', ru: 'Поиск партнёров' },
+    { k: 'vm', c: 'schulung', de: 'VM Schulung', ru: 'Обучение VM' },
+    { k: 'vba', c: 'schulung', de: 'VBA Schulung', ru: 'Обучение VBA' },
+    { k: 'abend', c: 'routine', de: 'Abendroutine', ru: 'Вечерняя рутина' },
+    { k: 'frei', c: 'routine', de: '', ru: '', brDe: 'Frei / Privat', brRu: 'Свободно / личное' },
+  ];
+  const wpBy = k => WP.find(x => x.k === k);
+  const WP_ROWS = ['Vor 09:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', 'Nach 20:00'];
+  const wpRow = i => (i === 0 ? t('Vor 09:00', 'До 09:00') : i === 12 ? t('Nach 20:00', 'После 20:00') : WP_ROWS[i]);
+  const DAYS_DE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  const DAYS_RU = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+  // Beispielwoche genau wie im Heft
+  const WP_EXAMPLE = (() => {
+    const M = 'morgen', A = 'abend', F = 'frei', W = 'meeting', K = 'konzepte', T = 'termine', Tr = 'training', Ak = 'akquise';
+    return [
+      [M, W, W, K, K, K, T, T, Tr, Tr, T, T, A],
+      [M, F, K, K, Tr, Tr, 'partner', 'partner', T, T, ['vm', '18:30 VM Schulung'], ['vba', '19:30 VBA Schulung'], A],
+      [M, F, 'fach', 'fach', Tr, Tr, Ak, Ak, T, T, T, T, A],
+      [M, F, Tr, Tr, Ak, Ak, K, K, T, T, T, T, A],
+      [M, F, 'schulung', 'schulung', Ak, Ak, Tr, Tr, T, T, T, T, A],
+      [M, F, 'ausbildung', 'ausbildung', 'planung', Tr, Tr, Ak, Ak, Ak, T, T, A],
+      [M, F, F, F, F, F, F, F, F, F, F, F, A],
+    ].map(day => day.map(v => (Array.isArray(v) ? { kind: v[0], text: v[1] } : { kind: v, text: '' })));
+  })();
+  function isoWeek(d) {
+    const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day);
+    const y0 = new Date(Date.UTC(x.getUTCFullYear(), 0, 1));
+    return { year: x.getUTCFullYear(), week: Math.ceil(((x - y0) / 86400000 + 1) / 7) };
+  }
+  function weekMonday(year, week) {
+    const jan4 = new Date(Date.UTC(year, 0, 4)); const d = jan4.getUTCDay() || 7;
+    const mon0 = new Date(jan4); mon0.setUTCDate(jan4.getUTCDate() - d + 1 + (week - 1) * 7);
+    return mon0;
+  }
+  const wpState = { ...isoWeek(now), showExample: true };
+  const cellLabel = c => { if (!c) return ''; if (c.text) return c.text; const p = wpBy(c.kind); return p ? t(p.de, p.ru) : ''; };
+  // Überfahren: Kommentar (wie in Excel), sonst Übersetzung des Blocks
+  const cellTip = c => {
+    if (!c) return '';
+    if (c.comment) return c.comment;
+    const p = wpBy(c.kind); if (!p || !p.de) return c.text || '';
+    return c.text ? `${c.text} · ${other(p.de, p.ru)}` : other(p.de, p.ru);
+  };
+  function cellHtml(c, d, r) {
+    const p = c && wpBy(c.kind); const tipTxt = cellTip(c);
+    return `<td class="cell ${c && c.comment ? 'has-note' : ''}" data-d="${d}" data-r="${r}" style="${p ? `background:${WP_COLORS[p.c]}` : ''}"${tipTxt ? ` data-tip="${esc(tipTxt)}"` : ''}${c && c.comment ? ' data-note="1"' : ''}>${esc(cellLabel(c))}</td>`;
+  }
+  function wpTable(cells, edit, band) {
+    const dayNames = lang === 'ru' ? DAYS_RU : DAYS_DE;
+    return `<div class="wp-wrap"><table class="wp-grid ${edit ? 'edit' : ''}">
+      ${band ? `<tr class="band"><td colspan="8">${band}</td></tr>` : ''}
+      <tr><th class="blank"></th>${dayNames.map((d, i) => `<th${tipA(DAYS_DE[i], DAYS_RU[i])}>${esc(d)}</th>`).join('')}</tr>
+      ${WP_ROWS.map((_, r) => `<tr><td class="time">${esc(wpRow(r))}</td>${dayNames.map((_, d) => cellHtml(cells[d] && cells[d][r], d, r)).join('')}</tr>`).join('')}
+    </table></div>`;
+  }
+  async function viewWoche() {
+    const { year, week } = wpState;
+    const rows = await call('getWeek', year, week);
+    const cells = Array.from({ length: 7 }, () => Array(13).fill(null));
+    rows.forEach(r => { cells[r.day][r.slot] = { kind: r.kind, text: r.text, comment: r.comment || '' }; });
+    const mon0 = weekMonday(year, week); const sun = new Date(mon0); sun.setUTCDate(mon0.getUTCDate() + 6);
+    const dd = d => `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.`;
+    const cur = isoWeek(now); const isCur = cur.year === year && cur.week === week;
+    const groups = [
+      { c: 'termine', de: 'Termine', ru: 'Встречи' }, { c: 'akquise', de: 'Akquise / Konzepte / Partnergewinnung', ru: 'Привлечение / концепции / партнёры' },
+      { c: 'training', de: 'Training', ru: 'Тренинг' }, { c: 'schulung', de: 'Schulung / Meeting', ru: 'Обучение / встречи' }, { c: 'routine', de: 'Routine / Frei', ru: 'Рутина / свободно' },
+    ];
+    const sum = g => cells.flat().filter(c => c && wpBy(c.kind) && wpBy(c.kind).c === g).length;
+    $('#main').innerHTML = `<div class="wp">
+      <div class="head"><div><h1 class="wp-title">${L('Wochenplan', 'План недели')}</h1><p class="sub" style="margin:0;font-size:16px;color:var(--ink)">${esc(t('Plane deine Woche in festen Blöcken', 'Планируй неделю фиксированными блоками'))}</p></div>
+        <div class="wp-week"><button class="btn" id="wPrev" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b>${esc(t('KW', 'Неделя'))} ${week} · ${dd(mon0)}–${dd(sun)}${sun.getUTCFullYear()}</b><button class="btn" id="wNext" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button>${isCur ? '' : `<button class="btn small" id="wToday">${L('Diese Woche', 'Текущая неделя')}</button>`}</div></div>
+      <p class="muted" style="margin:0 0 8px;font-size:12px">${esc(TOUCH ? t('Feld antippen → Block auswählen und bei Bedarf einen Kommentar schreiben. Felder mit Kommentar haben ein rotes Dreieck; Finger kurz darauf halten zeigt den Kommentar.', 'Нажмите на ячейку → выберите блок и при необходимости напишите комментарий. У ячеек с комментарием красный уголок; задержите на ней палец, чтобы прочитать комментарий.') : t('Feld anklicken → Block auswählen und bei Bedarf einen Kommentar schreiben. Felder mit Kommentar haben ein rotes Dreieck; Maus darüber zeigt den Kommentar.', 'Нажмите на ячейку → выберите блок и при необходимости напишите комментарий. У ячеек с комментарием красный уголок, при наведении он показывается.'))}</p>
+      <div class="toolbar"><button class="btn" id="wEx">${L('Beispielwoche übernehmen', 'Взять пример недели')}</button><button class="btn" id="wCopy">${L('Vorwoche kopieren', 'Скопировать прошлую неделю')}</button><button class="btn danger" id="wClear">${L('Woche leeren', 'Очистить неделю')}</button>
+        <button class="btn" id="wTgl" style="margin-left:auto">${wpState.showExample ? L('Beispielwoche ausblenden', 'Скрыть пример') : L('Beispielwoche zeigen', 'Показать пример')}</button></div>
+      <div id="wMine">${wpTable(cells, true, `${esc(t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`)}</div>
+      <div class="wp-sum">${groups.map(g => `<span style="background:${WP_COLORS[g.c]}"${tipA(g.de, g.ru)}>${esc(t(g.de, g.ru))}<b>${sum(g.c)} ${esc(t('Std.', 'ч'))}</b></span>`).join('')}</div>
+      ${wpState.showExample ? wpTable(WP_EXAMPLE, false, esc(t('Beispielwoche', 'Пример недели'))) : ''}
+    </div>`;
+
+    const go2 = d => { const m = weekMonday(wpState.year, wpState.week); m.setUTCDate(m.getUTCDate() + d * 7); Object.assign(wpState, isoWeek(new Date(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate()))); viewWoche(); };
+    $('#wPrev').onclick = () => go2(-1); $('#wNext').onclick = () => go2(1);
+    if ($('#wToday')) $('#wToday').onclick = () => { Object.assign(wpState, isoWeek(now)); viewWoche(); };
+    $('#wTgl').onclick = () => { wpState.showExample = !wpState.showExample; viewWoche(); };
+    const fillAll = src => { const all = []; for (let d = 0; d < 7; d++) for (let r = 0; r < 13; r++) { const c = src[d] && src[d][r]; all.push({ day: d, slot: r, kind: c ? c.kind : '', text: c ? c.text : '', comment: '' }); } return all; };
+    $('#wEx').onclick = async () => { await call('setSlots', year, week, fillAll(WP_EXAMPLE)); toast(t('Beispielwoche übernommen', 'Пример недели перенесён')); viewWoche(); };
+    $('#wCopy').onclick = async () => {
+      const m = weekMonday(year, week); m.setUTCDate(m.getUTCDate() - 7); const pw = isoWeek(new Date(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate()));
+      const prev = await call('getWeek', pw.year, pw.week);
+      if (!prev.length) { toast(t('Die Vorwoche ist leer.', 'Прошлая неделя пустая.')); return; }
+      const src = Array.from({ length: 7 }, () => Array(13).fill(null)); prev.forEach(r => { src[r.day][r.slot] = r; });
+      await call('setSlots', year, week, fillAll(src)); toast(t('Vorwoche kopiert (ohne Kommentare)', 'Прошлая неделя скопирована (без комментариев)')); viewWoche();
+    };
+    $('#wClear').onclick = e => armDelete(e.currentTarget, async () => { await call('clearWeek', year, week); viewWoche(); });
+
+    // Klick auf ein Feld → Menü mit Blöcken + Kommentar
+    const grid = $('#wMine table');
+    const refreshCell = (d, r) => {
+      const old = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`);
+      const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${cellHtml(cells[d][r], d, r)}</tr>`;
+      const td = tmp.querySelector('td'); td.classList.add('sel'); old.replaceWith(td);
+      const box = document.querySelector('.wp-sum'); if (box) box.querySelectorAll('b').forEach((b, i) => { b.textContent = `${sum(groups[i].c)} ${t('Std.', 'ч')}`; });
+      return td;
+    };
+    const save = (d, r) => { const c = cells[d][r]; return call('setSlots', year, week, [{ day: d, slot: r, kind: c ? c.kind : '', text: c ? c.text : '', comment: c ? c.comment : '' }]); };
+    grid.addEventListener('click', async e => {
+      const td0 = e.target.closest('td.cell'); if (!td0) return;
+      const d = +td0.dataset.d, r = +td0.dataset.r;
+      if (cellMenuCommit) await cellMenuCommit(); // offenes Menü zuerst speichern
+      openCellMenu(grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`), d, r);
+    });
+    function openCellMenu(td, d, r) {
+      closeCellMenu();
+      grid.querySelectorAll('td.sel').forEach(x => x.classList.remove('sel')); td.classList.add('sel');
+      const c = cells[d][r] || { kind: '', text: '', comment: '' };
+      const dayN = (lang === 'ru' ? DAYS_RU : DAYS_DE)[d];
+      const menu = document.createElement('div'); menu.className = 'cellmenu'; menu.id = 'cellmenu';
+      const opts = WP.filter(p => !['vm', 'vba'].includes(p.k));
+      menu.innerHTML = `<div class="cm-head">${esc(dayN)} · ${esc(wpRow(r))}</div>
+        <div class="cm-list">${opts.map(p => `<button class="cm-opt ${c.kind === p.k ? 'on' : ''}" data-k="${p.k}"${tipA(p.brDe || p.de, p.brRu || p.ru)}><i style="background:${WP_COLORS[p.c]}"></i>${esc(t(p.brDe || p.de, p.brRu || p.ru))}</button>`).join('')}</div>
+        <label class="cm-lbl" for="cmNote">${L('Kommentar', 'Комментарий')}</label>
+        <textarea id="cmNote" rows="3" placeholder="${esc(t('z. B. Termin mit Familie Weber, Thema Baufi', 'например: встреча с семьёй Weber, тема Baufi'))}">${esc(c.comment || '')}</textarea>
+        <div class="cm-foot"><button class="btn small danger" data-clear>${L('Feld leeren', 'Очистить ячейку')}</button><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
+      document.body.appendChild(menu);
+      // Position neben dem Feld, immer im Fenster
+      const rc = td.getBoundingClientRect(); const mw = menu.offsetWidth, mh = menu.offsetHeight;
+      let x = rc.right + 6, y = rc.top;
+      if (x + mw > innerWidth - 8) x = rc.left - mw - 6;
+      if (x < 8) x = Math.max(8, Math.min(rc.left, innerWidth - mw - 8));
+      if (y + mh > innerHeight - 8) y = Math.max(8, innerHeight - mh - 8);
+      menu.style.left = x + 'px'; menu.style.top = y + 'px';
+      const note = menu.querySelector('#cmNote');
+      let cur = Object.assign({}, c);
+      const commit = async () => {
+        cur.comment = note.value.trim();
+        const empty = !cur.kind && !cur.text && !cur.comment;
+        cells[d][r] = empty ? null : { ...cur };
+        refreshCell(d, r); await save(d, r);
+      };
+      menu.addEventListener('click', async ev => {
+        const o = ev.target.closest('[data-k]');
+        if (o) {
+          cur.kind = o.dataset.k; if (cur.text && wpBy(c.kind) !== wpBy(cur.kind)) cur.text = '';
+          menu.querySelectorAll('.cm-opt').forEach(b => b.classList.toggle('on', b === o));
+          await commit(); note.focus(); return;
+        }
+        if (ev.target.closest('[data-clear]')) { cur = { kind: '', text: '', comment: '' }; note.value = ''; await commit(); closeCellMenu(); return; }
+        if (ev.target.closest('[data-done]')) { await commit(); closeCellMenu(); }
+      });
+      note.addEventListener('keydown', async ev => {
+        if (ev.key === 'Escape') { closeCellMenu(); }
+        if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { await commit(); closeCellMenu(); }
+      });
+      cellMenuCommit = commit;
+    }
+  }
+  let cellMenuCommit = null;
+  function closeCellMenu() {
+    const m = $('#cellmenu'); if (!m) return;
+    m.remove(); cellMenuCommit = null;
+    document.querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
+  }
+  // Klick außerhalb: Kommentar speichern und Menü schließen
+  document.addEventListener('mousedown', async e => {
+    const m = $('#cellmenu'); if (!m || m.contains(e.target) || e.target.closest('#wMine td.cell')) return;
+    if (cellMenuCommit) await cellMenuCommit();
+    closeCellMenu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCellMenu(); });
+
+  // =====================================================================
+  // Auswertung – für das Gespräch mit dem Bitroer
+  // =====================================================================
+  const FUNNEL_RU = { 'Kontakte': 'Контакты', 'Kundenseminar': 'Семинар клиентов', 'BIS': 'BIS', 'EFS': 'EFS', 'Kunde': 'Клиент', 'VM': 'VM', 'VIP': 'VIP' };
+  async function viewAuswertung() {
+    const s = await call('stats', state.year);
+    const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+    const maxF = Math.max(1, s.funnel[0].value);
+    const curM = state.year === now.getFullYear() ? now.getMonth() + 1 : 12;
+    const products = s.coverage.slice().sort((a, b) => a.value - b.value);
+    const coverShow = products.filter(p => ['Riester', 'Rürup', 'BAV', 'RisikoLV', 'BU', 'KV Zusatz', 'Depot', 'Sparplan', 'Bausparen', 'VSP', 'Rechtsschutz', 'Wohngebäude', 'KFZ'].includes(p.product)).slice(0, 8);
+    const ru = lang === 'ru';
+    const card = (kDe, kRu, v, d) => `<div class="card"><div class="k">${L(kDe, kRu)}</div><div class="v">${v}</div><div class="d">${esc(d)}</div></div>`;
+    $('#main').innerHTML = `
+      ${head('Auswertung', 'Анализ', 'Überblick für das Planungsgespräch mit dem Bitroer.', 'Обзор для встречи с битроером по планированию.',
+        `${yearSel()}${api.mode === 'web' ? '' : `<button class="btn" id="print">${L('Drucken / PDF', 'Печать / PDF')}</button>`}`)}
+      <div class="cards">
+        ${card('Kontakte', 'Контакты', s.total, ru ? `${s.ohneSel} без селекции` : `${s.ohneSel} ohne Selektion`)}
+        ${card('Eigenkontakte', 'Свои контакты', s.quelle.eigen, ru ? `${pct(s.quelle.eigen, s.total)} % всех контактов` : `${pct(s.quelle.eigen, s.total)} % aller Kontakte`)}
+        ${card('Empfehlungen', 'Рекомендации', s.quelle.empf, ru ? `${pct(s.quelle.empf, s.total)} % · от ${s.referrer.length} человек` : `${pct(s.quelle.empf, s.total)} % · von ${s.referrer.length} Personen`)}
+        ${card('Kunden', 'Клиенты', s.kundenCount, ru ? `${pct(s.kundenCount, s.total)} % контактов` : `${pct(s.kundenCount, s.total)} % der Kontakte`)}
+        ${card(`FFG ${MONTHS_DE[curM - 1].slice(0, 3)}`, `FFG ${MONTHS_RU[curM - 1].slice(0, 3)}`, `${s.ffg[curM - 1].done} / ${s.ffg[curM - 1].geplant}`, t('geführt / geplant', 'проведено / запланировано'))}
+      </div>
+      <div class="panels">
+        <div class="panel"><h3>${L('Schwachstellen & Gesprächspunkte', 'Слабые места и темы для разговора')}</h3>${s.hints.length ? `<ul class="hints">${s.hints.map(h => `<li data-tip="${esc(ru ? h.de : h.ru)}">${esc(ru ? h.ru : h.de)}</li>`).join('')}</ul>` : `<p class="muted">${esc(t('Keine Auffälligkeiten.', 'Ничего необычного.'))}</p>`}</div>
+        <div class="panel"><h3>${L('Weg vom Kontakt zum Kunden', 'Путь от контакта к клиенту')} <small>${esc(t('Anzahl · Anteil aller Kontakte', 'количество · доля от всех контактов'))}</small></h3>
+          ${s.funnel.map((f, i) => `<div class="hbar"><span>${L(f.label, FUNNEL_RU[f.label] || f.label)}</span><div class="track" data-tip="${esc(t(f.label, FUNNEL_RU[f.label]))}: ${f.value}"><div class="fill" style="width:${f.value / maxF * 100}%"></div></div><span class="val">${f.value}${i ? ` · ${pct(f.value, s.total)} %` : ''}</span></div>`).join('')}</div>
+        <div class="panel"><h3>${L('Selektion', 'Селекция')}</h3>
+          ${s.selektion.map(x => `<div class="hbar"><span><span class="dot on" style="--c:${x.color};width:10px;height:10px;display:inline-block;vertical-align:-1px;margin-right:6px"></span>${L(x.label, x.ru)}</span><div class="track"><div class="fill" style="width:${x.value / Math.max(1, s.total) * 100}%"></div></div><span class="val">${x.value}</span></div>`).join('')}
+          <div class="hbar"><span class="muted">${L('ohne Selektion', 'без селекции')}</span><div class="track"><div class="fill" style="width:${s.ohneSel / Math.max(1, s.total) * 100}%;background:#b9b8b2"></div></div><span class="val">${s.ohneSel}</span></div></div>
+        <div class="panel"><h3>${L('Top-Empfehlungsgeber', 'Кто больше всех рекомендует')} <small>${esc(t('Klick zeigt die Kontakte', 'клик покажет контакты'))}</small></h3>
+          <div class="reflist">${s.referrer.slice(0, 8).map(r => `<a data-ref="${esc(r.name)}">${esc(r.name)}</a><span>${r.value}</span>`).join('') || `<span class="muted">${esc(t('Noch keine Empfehlungen.', 'Рекомендаций пока нет.'))}</span>`}</div></div>
+        <div class="panel"><h3>${L('Umsatz', 'Оборот')} ${state.year}</h3>${monthChart(s.umsatz, [{ key: 'policiert', cnt: 'npol', de: 'Policiert', ru: 'Оформлено', color: 'var(--s1)' }, { key: 'pot', cnt: 'npot', de: 'Potenzial', ru: 'Потенциал', color: 'var(--s2)' }], curM)}</div>
+        <div class="panel"><h3>${L('Potenzial FFG', 'Потенциал FFG')} ${state.year}</h3>${monthChart(s.ffg, [{ key: 'geplant', num: true, de: 'Geplant', ru: 'Запланировано', color: 'var(--s2)' }, { key: 'done', num: true, de: 'FFG geführt', ru: 'FFG проведено', color: 'var(--s1)' }], curM)}</div>
+        <div class="panel"><h3>${L('Kundenbestand: größte Lücken', 'Клиентская база: самые большие пробелы')} </h3>
+          <div class="hbar hhead"><span>${L('Produkt', 'Продукт')}</span><span class="val">${L('Kunden mit Vertrag / Kunden gesamt', 'клиентов с договором / всего клиентов')}</span></div>
+          ${coverShow.map(p => `<div class="hbar"><span>${esc(p.product)}</span><div class="track"><div class="fill" style="width:${p.value / Math.max(1, s.kundenCount) * 100}%"></div></div><span class="val">${p.value} / ${s.kundenCount}</span></div>`).join('')}</div>
+      </div>`;
+    bindYear(viewAuswertung);
+    if ($('#print')) $('#print').onclick = () => window.print();
+    document.querySelectorAll('[data-ref]').forEach(a => a.onclick = () => { state.f.ref = a.dataset.ref; state.f.chips.clear(); state.f.colors.clear(); go('kontakte'); });
+  }
+
+  // =====================================================================
+  // Daten & Backup
+  // =====================================================================
+  async function viewDaten() {
+    info = await call('info');
+    const backups = await call('listBackups');
+    const web = api.mode === 'web';
+    const btn = (a, de, ru, cls) => `<button class="btn ${cls || ''}" data-a="${a}">${L(de, ru)}</button>`;
+    const fmtDate = iso => (iso ? new Date(iso).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : t('noch nie', 'ещё ни разу'));
+    let body;
+    if (web && cloud && datenAus()) { // Bereich vom Betreuer ausgeschaltet: nur Konto und Programm
+      body = `${head('Konto', 'Аккаунт', 'Dein Zugang und die Synchronisation.', 'Твой доступ и синхронизация.')}
+      ${await cloudSection()}
+      <div class="section"><h3>${L('Programm', 'Программа')}</h3><p>${esc(t('Version', 'Версия'))} ${esc(info.version)} · ${esc(t('Datenbank-Version', 'Версия базы'))} ${info.schema}.</p>
+        <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}</div></div>`;
+    } else if (web) {
+      const last = await call('lastExport');
+      const cs = await cloudSection();
+      body = `
+      ${cloud ? head('Daten & Backup', 'Данные и бэкап', 'Deine Daten liegen in der Cloud (Frankfurt) und zusätzlich auf diesem Gerät.', 'Твои данные хранятся в облаке (Франкфурт) и дополнительно на этом устройстве.')
+        : head('Daten & Backup', 'Данные и бэкап', 'Die Daten liegen nur auf diesem Gerät. Sichere sie regelmäßig als Datei (z. B. in iCloud Drive).', 'Данные хранятся только на этом устройстве. Регулярно сохраняйте их файлом (например, в iCloud Drive).')}
+      ${cs}
+      <div class="section"><h3>${L('Sicherung als Datei', 'Резервная копия файлом')}</h3>
+        <p>${esc(t('Wichtig: Wenn Safari-Daten gelöscht werden oder das iPad zurückgesetzt wird, sind die Daten nur über diese Datei wiederherstellbar. Speichere sie über „Teilen → In Dateien sichern“ in iCloud Drive.', 'Важно: если очистить данные Safari или сбросить iPad, данные можно вернуть только из этого файла. Сохраните его через «Поделиться → Сохранить в Файлы» в iCloud Drive.'))}</p>
+        <p>${esc(t('Letzte Sicherung: ', 'Последняя копия: '))}<b>${esc(fmtDate(last))}</b>${info.persisted ? '' : ` · <span class="muted">${esc(t('Speicher nicht dauerhaft geschützt – App über „Zum Home-Bildschirm“ öffnen.', 'Хранилище не защищено от очистки — открывайте программу с экрана «Домой».'))}</span>`}</p>
+        <div class="toolbar">${btn('backupNow', 'Sicherung speichern', 'Сохранить копию', 'primary')}${btn('loadBackupFile', 'Sicherung laden …', 'Загрузить копию …')}</div></div>
+      <div class="section"><h3>Excel</h3>
+        <p>${esc(t('Export: alle Tabellen als .xlsx (z. B. für den Bitroer). Import: liest das Blatt „Kontakt-Potenzial“ (vorhandene Namen werden aktualisiert).', 'Экспорт: все таблицы в .xlsx (например, для битроера). Импорт: читает лист «Kontakt-Potenzial» (существующие имена обновляются).'))}</p>
+        <div class="toolbar">${btn('exportExcel', 'Nach Excel exportieren', 'Экспорт в Excel')}${btn('importExcel', 'Aus Excel importieren …', 'Импорт из Excel …')}</div></div>
+      <div class="section"><h3>${L('Automatische Schnappschüsse', 'Автоматические снимки')}</h3>
+        <p>${esc(t('Einmal pro Tag, vor Import und vor Wiederherstellung (die letzten 10, auf diesem Gerät). Hilft bei Fehlern, ersetzt aber nicht die Sicherung als Datei.', 'Раз в день, перед импортом и восстановлением (последние 10, на этом устройстве). Помогает при ошибках, но не заменяет копию файлом.'))}</p>
+        <div class="backups">${backups.map(b => `<div><span>${esc(b.file)}</span><span><span class="muted">${Math.round(b.size / 1024)} KB</span> <button class="btn small" data-restore="${esc(b.id)}">${L('Wiederherstellen', 'Восстановить')}</button></span></div>`).join('') || `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}</div></div>
+      <div class="section"><h3>${L('Programm', 'Программа')}</h3><p>${esc(t('Version', 'Версия'))} ${esc(info.version)} · ${esc(t('Datenbank-Version', 'Версия базы'))} ${info.schema}. ${esc(t('Updates werden automatisch geladen; die Daten bleiben erhalten.', 'Обновления загружаются автоматически, данные сохраняются.'))}</p>
+        <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}${cloud ? '' : btn('resetDemo', 'Alles löschen und Beispieldaten laden', 'Удалить всё и загрузить примеры', 'danger')}</div></div>`;
+    } else {
+      body = `
+      ${head('Daten & Backup', 'Данные и бэкап', 'Deine Daten gehören dir und liegen in einer eigenen Datei auf deinem Computer.', 'Ваши данные принадлежат вам и лежат в отдельном файле на вашем компьютере.')}
+      <div class="section"><h3>${L('Speicherort der Datenbank', 'Где хранится база данных')}</h3>
+        <p>${esc(t('Die Datei liegt außerhalb des Programms. Ein Update ersetzt nur das Programm – die Datei bleibt, wie sie ist. Vor jedem Update wird automatisch ein Backup erstellt.', 'Файл лежит отдельно от программы. Обновление заменяет только программу, файл остаётся как есть. Перед каждым обновлением автоматически делается бэкап.'))}</p>
+        <p><code>${esc(info.dbPath)}</code> · ${esc(t('Datenbank-Version', 'Версия базы'))} ${info.schema} · ${esc(t('App-Version', 'Версия программы'))} ${esc(info.version)}</p>
+        <div class="toolbar">${btn('openDataFolder', 'Ordner öffnen', 'Открыть папку')}${btn('chooseDb', 'Andere Datenbank-Datei öffnen …', 'Открыть другой файл базы …')}</div></div>
+      <div class="section"><h3>Excel</h3>
+        <p>${esc(t('Export: alle Tabellen als .xlsx (z. B. für den Bitroer). Import: liest das Blatt „Kontakt-Potenzial“ (Spalten wie in der Tabelle; vorhandene Namen werden aktualisiert).', 'Экспорт: все таблицы в .xlsx (например, для битроера). Импорт: читает лист «Kontakt-Potenzial» (колонки как в таблице, существующие имена обновляются).'))}</p>
+        <div class="toolbar">${btn('exportExcel', 'Nach Excel exportieren', 'Экспорт в Excel', 'primary')}${btn('importExcel', 'Aus Excel importieren …', 'Импорт из Excel …')}</div></div>
+      <div class="section"><h3>${L('Backups', 'Резервные копии')}</h3>
+        <p>${esc(t('Automatisch bei jedem Start (die letzten 30 bleiben erhalten), vor jedem Update und vor jedem Import. Ordner „Backups“ neben der Datenbank.', 'Автоматически при каждом запуске (хранятся последние 30), перед каждым обновлением и импортом. Папка «Backups» рядом с базой.'))}</p>
+        <div class="toolbar">${btn('backupNow', 'Backup jetzt erstellen', 'Сделать бэкап сейчас')}</div>
+        <div class="backups">${backups.map(b => `<div><span>${esc(b.file)}</span><span><span class="muted">${Math.round(b.size / 1024)} KB</span> <button class="btn small" data-restore="${esc(b.file)}">${L('Wiederherstellen', 'Восстановить')}</button></span></div>`).join('') || `<div class="muted">${esc(t('Noch keine Backups.', 'Бэкапов пока нет.'))}</div>`}</div></div>
+      <div class="section"><h3>${L('Updates', 'Обновления')}</h3><p>${esc(t('Die App prüft beim Start, ob es eine neue Version gibt, und installiert sie auf Wunsch. (Im Prototyp noch nicht aktiv.)', 'Программа при запуске проверяет новую версию и устанавливает её по желанию. (В прототипе ещё не включено.)'))}</p>
+        <div class="toolbar">${btn('checkUpdates', 'Nach Updates suchen', 'Проверить обновления')}</div></div>`;
+    }
+    $('#main').innerHTML = body;
+    bindCloudSection();
+    document.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+      const a = b.dataset.a;
+      if (a === 'resetDemo' && !b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = t('Wirklich alles löschen? Nochmal tippen', 'Точно удалить всё? Нажмите ещё раз'); return; }
+      try {
+        const r = await call(a);
+        if (a === 'exportExcel' && r) toast(t('Gespeichert: ', 'Сохранено: ') + r);
+        else if (a === 'importExcel' && r) toast(t(`Import: ${r.added} neu, ${r.updated} aktualisiert`, `Импорт: ${r.added} новых, ${r.updated} обновлено`));
+        else if (a === 'backupNow' && r) toast(web ? t('Sicherung gespeichert', 'Копия сохранена') : t('Backup erstellt', 'Бэкап создан'));
+        else if (a === 'loadBackupFile' && r) toast(t('Sicherung geladen', 'Копия загружена'));
+        else if (a === 'checkUpdates') toast(r && r.message ? r.message : t('Prototyp: Update-Kanal noch nicht eingerichtet.', 'Прототип: канал обновлений ещё не настроен.'));
+        else if (a === 'chooseDb' && r) toast(t('Datenbank geöffnet', 'База открыта'));
+        viewDaten(); refreshCounts(); renderBanner();
+      } catch (e) { /* Hinweis schon gezeigt */ }
+    });
+    document.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => armRestore(b));
+  }
+  // Erinnerung (nur Web/iPad): Sicherung älter als 7 Tage
+  async function renderBanner() {
+    const el = $('#banner'); if (!el) return;
+    if (cloud) {
+      el.hidden = !hinweise.length;
+      el.innerHTML = hinweise.length ? `<span>🔔 ${esc(lang === 'ru' ? hinweise[0].text_ru : hinweise[0].text_de)}${hinweise.length > 1 ? ` <span class="muted">(+${hinweise.length - 1})</span>` : ''}</span><button class="btn small primary" id="bannerBtn">OK</button>` : '';
+      const hb = $('#bannerBtn'); if (hb) hb.onclick = async () => { const h = hinweise.shift(); renderBanner(); try { await api.call('hinweisGelesen', h.id); } catch (e) { /* */ } };
+      return;
+    }
+    if (api.mode !== 'web' || !window.PP_PWA) { el.hidden = true; return; }
+    const last = await call('lastExport');
+    const due = !last || (Date.now() - new Date(last).getTime()) > 7 * 86400000;
+    el.hidden = !due;
+    el.innerHTML = due ? `<span>${esc(t('Letzte Sicherung ist älter als 7 Tage. Bitte jetzt als Datei sichern.', 'Последней копии больше 7 дней. Сохраните копию файлом.'))}</span><button class="btn small primary" id="bannerBtn">${L('Sicherung speichern', 'Сохранить копию')}</button>` : '';
+    const b = $('#bannerBtn'); if (b) b.onclick = async () => { try { const r = await call('backupNow'); if (r) toast(t('Sicherung gespeichert', 'Копия сохранена')); renderBanner(); } catch (e) { /* */ } };
+  }
+  const ru2 = (de, ru) => t(de, ru);
+  function armRestore(b) {
+    if (!b.classList.contains('danger')) { b.classList.add('danger'); b.textContent = t('Sicher? Nochmal klicken', 'Точно? Нажмите ещё раз'); return; }
+    call('restoreBackup', b.dataset.restore).then(() => { toast(t('Backup wiederhergestellt', 'Бэкап восстановлен')); viewDaten(); refreshCounts(); });
+  }
+  async function refreshCounts() { state.contacts = await call('listContacts'); refreshNav(); }
+
+  // =====================================================================
+  // Cloud: Anmeldung, erster Start, Einladung, Hinweise, Partner
+  // =====================================================================
+  const fmtTime = iso => (iso ? new Date(iso).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'de-DE', { hour: '2-digit', minute: '2-digit' }) : '');
+  const fmtDT = iso => (iso ? new Date(iso).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const pname = p => `${p.vorname || ''} ${p.nachname || ''}`.trim() || p.email;
+  function syncText(s) {
+    if (!s) return '';
+    switch (s.status) {
+      case 'ok': return s.pending ? t(`${s.pending} Änderungen warten`, `${s.pending} изменений ждут отправки`) : t('Synchronisiert ', 'Синхронизировано ') + fmtTime(s.at);
+      case 'busy': return t('Synchronisiere …', 'Синхронизация …');
+      case 'offline': return t('Offline – auf dem Gerät gespeichert', 'Нет сети — сохранено на устройстве');
+      case 'auth': return t('Anmeldung abgelaufen – bitte neu anmelden', 'Вход устарел — войди снова');
+      case 'error': return t('Fehler bei der Synchronisation', 'Ошибка синхронизации');
+      default: return t('Verbinde …', 'Подключение …');
+    }
+  }
+  // ---------- Konto oben rechts: wer angemeldet ist, Synchronisation, Menü ----------
+  const lokalNotiz = () => (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры'));
+  const syncKlasse = s => (s.status === 'ok' && s.pending ? 'pend' : (s.status || 'start'));
+  const acct = { offen: false, abmelden: false };
+  function acctMenu() {
+    const s = cloud.sync || {}, p = cloud.partner;
+    const daten = datenAus() ? t('Mein Konto', 'Мой аккаунт') : t('Daten & Backup', 'Данные и бэкап');
+    return `<div class="acct-menu" role="menu">
+      <div class="am-head">${avatar(p, true)}<div><b>${esc(pname(p))}</b><small>${esc(cloud.email || p.email)}</small><small>${esc(p.stufe)}${p.is_admin ? ' · ' + esc(t('Hauptadministrator', 'главный администратор')) : ''}</small></div></div>
+      <div class="am-sync st-${esc(syncKlasse(s))}"><span class="sdot"></span><span class="cl-st">${esc(syncText(s))}</span>
+        ${s.status === 'auth' ? `<button class="btn small primary" data-am="login">${L('Neu anmelden', 'Войти снова')}</button>` : `<button class="btn small" data-am="sync" ${s.status === 'busy' ? 'disabled' : ''}>${L('Jetzt synchronisieren', 'Синхронизировать')}</button>`}</div>
+      ${ansicht ? '' : `<button class="am-item" role="menuitem" data-am="daten">${esc(daten)}</button>`}
+      <button class="am-item" role="menuitem" data-am="pw">${esc(t('Passwort ändern', 'Сменить пароль'))}</button>
+      <div class="am-sep"></div>
+      <button class="am-item danger" role="menuitem" data-am="logout">${esc(!acct.abmelden ? t('Abmelden', 'Выйти') : s.pending ? t('Noch nicht alles gesendet – trotzdem abmelden?', 'Ещё не всё отправлено — всё равно выйти?') : t('Wirklich abmelden? Nochmal tippen', 'Точно выйти? Нажми ещё раз'))}</button>
+    </div>`;
+  }
+  function renderCloudBox() {
+    const el = $('#cloud'), bar = $('#topbar'); if (!el || !bar) return;
+    if (!api || api.mode !== 'web' || !window.PPCloud) { bar.hidden = true; return; }
+    bar.hidden = false;
+    if (!cloud) {
+      el.innerHTML = `<span class="tb-note">${esc(lokalNotiz())}</span><button class="btn small primary" data-cloud="login"${tipA('Mit Einladung deines Betreuers anmelden', 'Войти по приглашению твоего Betreuer')}>☁ ${esc(t('Anmelden', 'Войти'))}</button>`;
+      return;
+    }
+    const s = cloud.sync || {}, p = cloud.partner;
+    el.innerHTML = `<button class="sync-chip st-${esc(syncKlasse(s))}" data-cloud="${s.status === 'auth' ? 'login' : 'sync'}"${tipA(s.status === 'auth' ? 'Neu anmelden' : 'Jetzt synchronisieren', s.status === 'auth' ? 'Войти снова' : 'Синхронизировать сейчас')}><span class="sdot"></span><span class="cl-st">${esc(syncText(s))}</span></button>
+      <button class="acct-btn${state.view === 'daten' ? ' aktiv' : ''}" data-cloud="menu" aria-haspopup="menu" aria-expanded="${acct.offen}"${tipA('Mein Konto', 'Мой аккаунт')}>${avatar(p)}<span class="an">${esc(pname(p))}</span><span class="chev">▾</span></button>
+      ${acct.offen ? acctMenu() : ''}`;
+  }
+  const acctZu = () => { if (!acct.offen) return; acct.offen = false; acct.abmelden = false; renderCloudBox(); };
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cloud]');
+    if (b) {
+      if (b.dataset.cloud === 'login') { acctZu(); openLogin(cloud ? cloud.email : ''); }
+      else if (b.dataset.cloud === 'sync') call('syncNow').catch(() => {});
+      else if (b.dataset.cloud === 'menu') { acct.offen = !acct.offen; acct.abmelden = false; renderCloudBox(); }
+      return;
+    }
+    const m = e.target.closest('[data-am]');
+    if (!m) { if (acct.offen && !e.target.closest('.acct-menu')) acctZu(); return; }
+    const a = m.dataset.am;
+    if (a === 'sync') { call('syncNow').catch(() => {}); return; }
+    if (a === 'logout') {
+      if (!acct.abmelden) { acct.abmelden = true; renderCloudBox(); return; }
+      busy(m, true); await call('cloudLogout'); location.reload(); return;
+    }
+    acctZu();
+    if (a === 'login') openLogin(cloud ? cloud.email : '');
+    else if (a === 'daten') go('daten');
+    else if (a === 'pw') openPasswortAendern();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') acctZu(); });
+
+  function modal(html, wide) {
+    $('#modal').innerHTML = `<div class="box ${wide === 'mid' ? 'mid' : wide ? 'wide' : 'narrow'}">${html}</div>`;
+    $('#modal').classList.remove('hidden');
+    $('#modal').onclick = e => { if (e.target.closest('[data-close]')) closeModal(); };
+    $('#modal').onchange = null;
+    // erstes Feld fokussieren – aber nicht, wenn schon in ein Feld des Fensters getippt wird
+    const f = $('#modal input:not([readonly])'); if (f && !TOUCH) setTimeout(() => { const a = document.activeElement; if (f.isConnected && !(a && a !== document.body && $('#modal').contains(a))) f.focus(); }, 30);
+    return $('#modal .box');
+  }
+  const closeModal = () => { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; };
+  const busy = (btn, on) => { if (!btn) return; btn.disabled = on; btn.classList.toggle('busy', on); };
+
+  // ---------- Anmelden ----------
+  function openLogin(email) {
+    const box = modal(`<header><b>${L('Anmelden', 'Вход')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="loginForm" autocomplete="on">
+        <p class="muted">${esc(t('Mit der E-Mail und dem Passwort, das du über den Einladungslink deines Betreuers festgelegt hast.', 'С e-mail и паролем, который ты задал(а) по ссылке-приглашению от своего Betreuer.'))}</p>
+        <label>${L('E-Mail', 'E-mail')}<input class="inp" name="email" type="email" autocomplete="username" required value="${esc(email || '')}"></label>
+        <label>${L('Passwort', 'Пароль')}<input class="inp" name="password" type="password" autocomplete="current-password" required></label>
+        <p class="small"><button type="button" class="btn textlink" data-a="vergessen">${L('Passwort vergessen?', 'Забыл(а) пароль?')}</button></p>
+        <div class="err" hidden></div>
+      </form>
+      <footer><span class="muted" style="margin-right:auto">${esc(t('Noch kein Zugang? Dein Betreuer schickt dir einen Link.', 'Ещё нет доступа? Betreuer пришлёт тебе ссылку.'))}</span>
+        <button class="btn primary" form="loginForm" type="submit">${L('Anmelden', 'Войти')}</button></footer>`);
+    box.querySelector('#loginForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try {
+        const r = await api.call('cloudLogin', f.email.value, f.password.value);
+        await afterLogin(r);
+      } catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+      busy(btn, false);
+    };
+    box.querySelector('[data-a=vergessen]').onclick = () => openVergessen(box.querySelector('#loginForm').email.value);
+  }
+
+  // ---------- Passwort vergessen: E-Mail mit Code → neues Passwort ----------
+  function openVergessen(email) {
+    const box = modal(`<header><b>${L('Passwort vergessen', 'Забыл(а) пароль')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="vgForm">
+        <p class="muted">${esc(t('Gib die E-Mail ein, mit der du dich anmeldest. Du bekommst eine E-Mail mit einem Code für ein neues Passwort.', 'Введи e-mail, с которым входишь. Придёт письмо с кодом для нового пароля.'))}</p>
+        <label>${L('E-Mail', 'E-mail')}<input class="inp" name="email" type="email" autocomplete="username" required value="${esc(email || '')}"></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer><button class="btn" data-a="back">${L('Zurück', 'Назад')}</button><button class="btn primary" form="vgForm" type="submit">${L('Code senden', 'Отправить код')}</button></footer>`);
+    box.querySelector('[data-a=back]').onclick = () => openLogin(box.querySelector('#vgForm').email.value);
+    box.querySelector('#vgForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try { await window.PPCloud.passwortVergessen(f.email.value); openNeuesPasswort(f.email.value.trim(), null); }
+      catch (ex) { err.textContent = errText(ex); err.hidden = false; busy(btn, false); }
+    };
+  }
+  /** Neues Passwort festlegen. zugang = null: mit Code aus der E-Mail; sonst Zugang aus dem Link der E-Mail. */
+  function openNeuesPasswort(email, zugang) {
+    const mitCode = !zugang;
+    const box = modal(`<header><b>${L('Neues Passwort', 'Новый пароль')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="npForm">
+        ${mitCode ? `<p>${esc(t(`Wenn es zu ${email} einen Zugang gibt, kommt gleich eine E-Mail mit einem Code. Schau auch im Spam-Ordner nach. Der Code gilt eine Stunde.`, `Если для ${email} есть доступ, сейчас придёт письмо с кодом. Загляни и в папку «Спам». Код действует один час.`))}</p>
+        <label>${L('Code aus der E-Mail', 'Код из письма')}<input class="inp" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label>`
+        : `<label>${L('E-Mail (dein Login)', 'E-mail (твой логин)')}<input class="inp" name="email" type="email" autocomplete="username" readonly value="${esc(email)}"></label>`}
+        <label>${L('Neues Passwort (mindestens 10 Zeichen)', 'Новый пароль (не короче 10 знаков)')}<input class="inp" name="p1" type="password" autocomplete="new-password" required></label>
+        <label>${L('Passwort wiederholen', 'Повтори пароль')}<input class="inp" name="p2" type="password" autocomplete="new-password" required></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer>${mitCode ? `<button class="btn" data-a="nochmal">${L('Neuen Code senden', 'Прислать новый код')}</button>` : ''}<button class="btn primary" form="npForm" type="submit">${L('Passwort speichern und anmelden', 'Сохранить пароль и войти')}</button></footer>`);
+    const err = box.querySelector('.err');
+    const zeige = m => { err.textContent = m; err.hidden = false; };
+    const nb = box.querySelector('[data-a=nochmal]');
+    if (nb) nb.onclick = async () => {
+      err.hidden = true; busy(nb, true);
+      try { await window.PPCloud.passwortVergessen(email); zugang = null; toast(t('Neuer Code ist unterwegs', 'Новый код отправлен')); } catch (ex) { zeige(errText(ex)); }
+      busy(nb, false);
+    };
+    box.querySelector('#npForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]');
+      err.hidden = true;
+      if (f.p1.value.length < 10) return zeige(t(ERR.password_short[0], ERR.password_short[1]));
+      if (f.p1.value !== f.p2.value) return zeige(t('Die Passwörter sind nicht gleich', 'Пароли не совпадают'));
+      busy(btn, true);
+      try {
+        // der Code gilt nur einmal: nach erfolgreicher Prüfung den Zugang behalten (z. B. falls das Passwort abgelehnt wird)
+        if (!zugang) zugang = await window.PPCloud.codePruefen(email, f.code.value);
+        await window.PPCloud.neuesPasswort(zugang, f.p1.value);
+        const r = await api.call('cloudLogin', zugang.email || email, f.p1.value);
+        toast(t('Neues Passwort gespeichert', 'Новый пароль сохранён'));
+        await afterLogin(r);
+      } catch (ex) { zeige(errText(ex)); }
+      busy(btn, false);
+    };
+  }
+  /** Link aus der E-Mail (falls die Vorlage einen Link statt Code schickt): #access_token=…&type=recovery oder #error_code=… */
+  async function recoveryAusLink() {
+    const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const istReset = h.get('type') === 'recovery' && h.get('access_token');
+    const fehler = h.get('error_code') || (h.get('error') && h.get('error_description') ? h.get('error') : null);
+    if (!istReset && !fehler) return false;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ }
+    if (istReset) {
+      try { const z = await window.PPCloud.linkPruefen(h.get('access_token')); openNeuesPasswort(z.email, z); return true; } catch (e) { /* abgelaufen → Hinweis unten */ }
+    }
+    const box = modal(`<header><b>Partner+</b><button class="btn small" data-close>✕</button></header>
+      <div class="body form"><p>${esc(t('Dieser Link aus der E-Mail ist abgelaufen oder schon benutzt. Fordere einfach einen neuen Code an.', 'Эта ссылка из письма устарела или уже использована. Просто запроси новый код.'))}</p></div>
+      <footer><button class="btn" data-close>OK</button><button class="btn primary" data-a="neu">${L('Neuen Code anfordern', 'Запросить новый код')}</button></footer>`);
+    box.querySelector('[data-a=neu]').onclick = () => openVergessen('');
+    return true;
+  }
+
+  // Nach der Anmeldung: Datenbank für dieses Konto vorbereiten (einmal je Gerät)
+  async function afterLogin(r) {
+    if (r.same) { closeModal(); cloud = await api.call('cloudState'); renderSide(); call('syncNow').catch(() => {}); return; }
+    if (r.ready) { location.reload(); return; }
+    // Neue Partner beginnen leer; Daten vom Server werden geladen. Daten ohne Anmeldung lassen sich später unter „Daten & Backup“ übernehmen.
+    return runSetup(r.server ? 'server' : 'empty', r);
+  }
+  async function runSetup(choice, r) {
+    const box = modal(`<header><b>${L('Einrichten', 'Настройка')}</b></header>
+      <div class="body form"><p class="progress">${esc(choice === 'server' ? t('Deine Daten werden geladen …', 'Загружаю твои данные …') : t('Dein Konto wird eingerichtet …', 'Настраиваю твой аккаунт …'))}</p><div class="err" hidden></div></div>
+      <footer><button class="btn" data-a="back" hidden>${L('Zurück', 'Назад')}</button><button class="btn primary" data-a="retry" hidden>${L('Nochmal versuchen', 'Попробовать ещё раз')}</button></footer>`);
+    try {
+      const counts = await api.call('cloudSetup', choice);
+      box.querySelector('.progress').textContent = t(`Fertig: ${counts.contacts || 0} Kontakte. Partner+ startet neu …`, `Готово: ${counts.contacts || 0} контактов. Partner+ перезапускается …`);
+      setTimeout(() => location.reload(), 900);
+    } catch (ex) {
+      const err = box.querySelector('.err'); err.textContent = errText(ex); err.hidden = false;
+      const rb = box.querySelector('[data-a=retry]'); rb.hidden = false; rb.onclick = () => runSetup(choice, r);
+      const bb = box.querySelector('[data-a=back]'); bb.hidden = false; bb.textContent = t('Abmelden', 'Выйти'); bb.onclick = async () => { await api.call('cloudLogout'); location.reload(); };
+    }
+  }
+
+  // ---------- Einladungslink (#einladung=…) ----------
+  async function openInvite(tok) {
+    const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ } };
+    let inv = null;
+    try { inv = await window.PPCloud.einladungInfo(tok); } catch (e) { toast(errText(e)); return; }
+    if (!inv) {
+      const box = modal(`<header><b>Partner+</b><button class="btn small" data-close>✕</button></header><div class="body form"><p>${esc(cloud
+        ? t('Dieser Link ist schon benutzt. Du bist bereits angemeldet, alles in Ordnung.', 'Эта ссылка уже использована. Ты уже вошёл, всё в порядке.')
+        : t('Dieser Link ist schon benutzt oder abgelaufen. Ein Link funktioniert nur einmal. Wenn du dein Passwort schon festgelegt hast, melde dich einfach mit E-Mail und Passwort an. Sonst bitte deinen Betreuer um einen neuen Link.', 'Эта ссылка уже использована или устарела: ссылка работает один раз. Если ты уже задал пароль, просто войди с e-mail и паролем. Иначе попроси у Betreuer новую ссылку.'))}</p></div>
+        <footer>${cloud ? '' : `<button class="btn" data-a="login">${L('Anmelden', 'Войти')}</button>`}<button class="btn primary" data-close>OK</button></footer>`);
+      const lb = box.querySelector('[data-a=login]'); if (lb) lb.onclick = () => openLogin('');
+      clearHash(); return;
+    }
+    const reset = inv.art === 'reset';
+    const box = modal(`<header><b>${esc(reset ? t('Neues Passwort festlegen', 'Новый пароль') : t('Willkommen bei Partner+', 'Добро пожаловать в Partner+'))}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="invForm">
+        <p>${esc(reset ? t(`Hallo ${inv.vorname}, lege ein neues Passwort fest.`, `Привет, ${inv.vorname}! Задай новый пароль.`)
+          : inv.betreuer ? t(`Hallo ${inv.vorname}, ${inv.betreuer} lädt dich zu Partner+ ein. Lege dein Passwort fest – damit meldest du dich auf allen Geräten an.`, `Привет, ${inv.vorname}! ${inv.betreuer} приглашает тебя в Partner+. Задай свой пароль — с ним ты будешь входить на всех устройствах.`)
+          : t(`Hallo ${inv.vorname}, lege dein Passwort fest – damit meldest du dich auf allen Geräten an.`, `Привет, ${inv.vorname}! Задай свой пароль — с ним ты будешь входить на всех устройствах.`))}</p>
+        <label>${L('E-Mail (dein Login)', 'E-mail (твой логин)')}<input class="inp" name="email" type="email" autocomplete="username" readonly value="${esc(inv.email)}"></label>
+        <label>${L('Passwort (mindestens 10 Zeichen)', 'Пароль (не короче 10 знаков)')}<input class="inp" name="p1" type="password" autocomplete="new-password" required></label>
+        <label>${L('Passwort wiederholen', 'Повтори пароль')}<input class="inp" name="p2" type="password" autocomplete="new-password" required></label>
+        <div class="err" hidden></div>
+      </form>
+      <footer><span class="muted" style="margin-right:auto">${esc(t('Link gültig bis ', 'Ссылка действует до ') + fmtDT(inv.gueltig_bis))}</span><button class="btn primary" form="invForm" type="submit">${esc(reset ? t('Passwort speichern', 'Сохранить пароль') : t('Passwort festlegen und anmelden', 'Задать пароль и войти'))}</button></footer>`);
+    box.querySelector('#invForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true;
+      if (f.p1.value.length < 10) { err.textContent = t(ERR.password_short[0], ERR.password_short[1]); err.hidden = false; return; }
+      if (f.p1.value !== f.p2.value) { err.textContent = t('Die Passwörter sind nicht gleich', 'Пароли не совпадают'); err.hidden = false; return; }
+      busy(btn, true);
+      try {
+        await window.PPCloud.einladungAnnehmen(tok, f.p1.value);
+        clearHash();
+        const r = await api.call('cloudLogin', inv.email, f.p1.value);
+        await afterLogin(r);
+      } catch (ex) {
+        const k = ex.body && ex.body.error; err.textContent = k && ERR[k] ? t(ERR[k][0], ERR[k][1]) : errText(ex); err.hidden = false;
+      }
+      busy(btn, false);
+    };
+  }
+
+  // ---------- Hinweise vom Server (z. B. „du wurdest verschoben“) ----------
+  let hinweise = [];
+  hooks.hinweise = h => { hinweise = h || []; renderBanner(); };
+  hooks.status = s => { if (cloud) { cloud.sync = Object.assign({}, s); renderCloudBox(); } };
+  let changePending = false;
+  const editing = () => { const a = document.activeElement; return !$('#modal').classList.contains('hidden') || !!(a && a.closest && a.closest('#main') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('#cellmenu:not([hidden])'); };
+  hooks.change = () => { if (state.view === 'partner') return; if (editing()) { changePending = true; return; } render(); };
+  // Eigene Partnerzeile vom Server (alle 10 Minuten): Bereiche, Admin, Stufe können sich geändert haben
+  hooks.me = p => {
+    if (!cloud || !p) return;
+    const merk = x => JSON.stringify([x.bereiche_aus, x.is_admin, x.stufe]);
+    const anders = merk(cloud.partner) !== merk(p);
+    cloud.partner = p;
+    if (!anders) return;
+    renderSide();
+    if (editing() || pt.drag) refreshNav(); else render();
+  };
+  document.addEventListener('focusout', () => setTimeout(() => { if (changePending && !editing()) { changePending = false; render(); } }, 300));
+
+  // ---------- Partner: Baum mit Ziehen, Karte, Bereiche, Admin, Protokoll (0.9) ----------
+  const STATUS = { angelegt: ['angelegt', 'создан'], eingeladen: ['eingeladen', 'приглашён'], aktiv: ['aktiv', 'активен'], deaktiviert: ['ausgeschieden', 'выбыл'] };
+  const STUFE_FARBE = { VM: '#868e96', VBA: '#2f9e44', AL: '#1f5fbf', RGS: '#7048e8', GS: '#e8590c', HGS: '#c92a2a', RD1: '#0c8599', RD2: '#0b7285', DL: '#8f5d00' };
+  let stufenCache = null;
+  const pt = { list: [], me: null, byId: {}, kids: {}, wurzeln: [], zu: new Set(), sel: null, off: false, q: '', drag: null, erst: true, nachZiehen: 0 };
+  const MQ_SCHMAL = window.matchMedia ? matchMedia('(max-width: 899px)') : null;
+  const schmal = () => !!(MQ_SCHMAL && MQ_SCHMAL.matches);
+  const rangOf = c => ((stufenCache || []).find(s => s.code === c) || {}).rang || 0;
+  const kann = c => !!((stufenCache || []).find(s => s.code === c) || {}).kann_partner;
+  const sname = c => { const s = (stufenCache || []).find(x => x.code === c); return s ? `${s.code} · ${t(s.name_de, s.name_ru)}` : c; };
+  const initialen = p => (((p.vorname || '')[0] || '') + ((p.nachname || '')[0] || '') || (p.email || '?')[0]).toUpperCase();
+  const avatar = (p, big) => `<span class="av${big ? ' big' : ''}" style="--c:${STUFE_FARBE[p.stufe] || '#868e96'}">${esc(initialen(p))}</span>`;
+  const inAst = (p, a) => p.path === a.path || String(p.path).startsWith(a.path + '.'); // p liegt im Ast von a
+  const unterMir = p => p.id !== pt.me.id && inAst(p, pt.me);
+  const darfBearbeiten = p => p.id !== pt.me.id && (unterMir(p) || pt.me.is_admin);
+  const darfZiehen = p => p.status !== 'deaktiviert' && p.id !== pt.me.id && (pt.me.is_admin || (unterMir(p) && !p.is_owner));
+  /** Warum darf p nicht zu z? null = erlaubt (gleiche Regeln wie partner_verschieben auf dem Server) */
+  function warumNicht(p, z) {
+    if (!z || z.id === p.id) return 'selbst';
+    if (p.betreuer_id === z.id) return 'schon_dort';
+    if (z.status === 'deaktiviert') return 'betreuer_deaktiviert';
+    if (inAst(z, p)) return 'kreis';
+    if (!kann(z.stufe)) return 'vm_ohne_partner';
+    if (!pt.me.is_admin && !(z.id === pt.me.id || unterMir(z))) return 'keine_berechtigung';
+    return null;
+  }
+  const teamGroesse = p => { let n = 0; const st = [...(pt.kids[p.id] || [])]; while (st.length) { const x = st.pop(); if (x.status !== 'deaktiviert') n++; st.push(...(pt.kids[x.id] || [])); } return n; };
+
+  async function ptLaden() {
+    const [list, st, me] = await Promise.all([api.call('partners'), stufenCache ? Promise.resolve(stufenCache) : api.call('stufen'), api.call('me')]);
+    stufenCache = st; pt.list = list || []; pt.me = me;
+    const merk = p => JSON.stringify([p.bereiche_aus, p.is_admin, p.stufe]);
+    const anders = merk(cloud.partner) !== merk(me);
+    cloud.partner = me;
+    if (anders) { renderSide(); refreshNav(); }
+    pt.byId = Object.fromEntries(pt.list.map(p => [p.id, p]));
+    pt.kids = {};
+    for (const p of pt.list) if (p.betreuer_id && pt.byId[p.betreuer_id]) (pt.kids[p.betreuer_id] = pt.kids[p.betreuer_id] || []).push(p);
+    const ord = (a, b) => (a.status === 'deaktiviert') - (b.status === 'deaktiviert') || rangOf(b.stufe) - rangOf(a.stufe) || pname(a).localeCompare(pname(b), 'de');
+    Object.values(pt.kids).forEach(k => k.sort(ord));
+    pt.wurzeln = pt.list.filter(p => !p.betreuer_id || !pt.byId[p.betreuer_id]).sort(ord);
+    if (pt.sel && !pt.byId[pt.sel]) pt.sel = null;
+    if (pt.erst) { // großer Baum: ab der dritten Ebene zugeklappt
+      pt.erst = false;
+      if (pt.list.length > 60) {
+        const tiefe = p => String(p.path).split('.').length, min = Math.min(...pt.list.map(tiefe));
+        pt.list.forEach(p => { if (tiefe(p) - min >= 2 && pt.kids[p.id]) pt.zu.add(p.id); });
+      }
+    }
+  }
+  async function viewPartner() {
+    const h = () => head('Partner', 'Партнёры', 'Dein Team als Baum.', 'Твоя команда в виде дерева.');
+    if (!pt.me) $('#main').innerHTML = `${h()}<div class="loading">…</div>`;
+    try { await ptLaden(); } catch (e) { $('#main').innerHTML = `${h()}<div class="loading">${esc(errText(e))}</div>`; return; }
+    if (state.view === 'partner') ptZeichnen();
+  }
+  /** Nach einer Aktion: neu laden, Baum und Karte auffrischen (oeffnen: Karte auf schmalem Bildschirm wieder zeigen) */
+  async function ptNeu(oeffnen) {
+    try { await ptLaden(); } catch (e) { toast(errText(e)); }
+    if (state.view !== 'partner' || !$('#main .ptree')) return;
+    const main = $('#main'), y = main.scrollTop;
+    ptZeichnen(oeffnen); main.scrollTop = y;
+  }
+
+  function ptZeichnen(oeffnen) {
+    const me = pt.me;
+    const neu = me.is_admin || kann(me.stufe);
+    const offN = pt.list.filter(p => p.status === 'deaktiviert').length;
+    $('#main').innerHTML = `${head('Partner', 'Партнёры',
+        me.is_admin ? 'Als Hauptadministrator siehst und ordnest du den ganzen Baum. Kundendaten siehst du nur von dir und deinem Team.' : 'Du siehst dich, deinen Betreuer und dein Team.',
+        me.is_admin ? 'Как главный администратор ты видишь и упорядочиваешь всё дерево. Данные клиентов видишь только свои и своей команды.' : 'Ты видишь себя, своего Betreuer и свою команду.',
+        neu ? `<button class="btn primary" id="pNew">+ ${L('Neuer Partner', 'Новый партнёр')}</button>` : '')}
+      <div class="ptools">
+        <input class="inp" id="pSuche" type="search" placeholder="${esc(t('Partner suchen …', 'Найти партнёра …'))}" value="${esc(pt.q)}">
+        ${offN ? `<label class="check"><input type="checkbox" id="pOff" ${pt.off ? 'checked' : ''}> ${esc(t(`Ausgeschiedene zeigen (${offN})`, `Показать выбывших (${offN})`))}</label>` : ''}
+        <span class="grow"></span>
+        <button class="btn small" id="pAuf"></button>
+        <button class="btn small" id="pLog">${L('Protokoll', 'Журнал')}</button>
+      </div>
+      <p class="muted small phint">${esc(TOUCH
+        ? t('Verschieben: am Griff ⠿ festhalten und auf den neuen Betreuer ziehen. Antippen öffnet die Karte.', 'Перенос: зажми ⠿ и перетащи на нового Betreuer. Нажатие открывает карточку.')
+        : t('Verschieben: Partner auf den neuen Betreuer ziehen (das ganze Team geht mit). Klick öffnet die Karte.', 'Перенос: перетащи партнёра на нового Betreuer (вся его команда переходит с ним). Клик открывает карточку.'))}</p>
+      <div class="playout"><ul class="ptree" id="pTree"></ul><aside class="ppanel" id="pPanel"></aside></div>`;
+    const tree = $('#pTree');
+    ptBaum(); ptPanel(!!oeffnen);
+    const pn = $('#pNew'); if (pn) pn.onclick = () => openNewPartner(pt.list, me, rangOf, pt.sel);
+    $('#pSuche').oninput = e => { pt.q = e.target.value; ptBaum(); };
+    const po = $('#pOff'); if (po) po.onchange = () => { pt.off = po.checked; ptBaum(); };
+    $('#pAuf').onclick = () => {
+      if (pt.zu.size) pt.zu.clear(); else pt.list.forEach(p => { if (pt.kids[p.id] && !pt.wurzeln.includes(p)) pt.zu.add(p.id); });
+      ptBaum();
+    };
+    $('#pLog').onclick = openProtokoll;
+    tree.addEventListener('click', e => {
+      if (pt.nachZiehen) { pt.nachZiehen = 0; return; } // Klick, der direkt aus dem Loslassen kommt
+      const tg = e.target.closest('[data-tg]');
+      if (tg) { const id = tg.dataset.tg; if (pt.zu.has(id)) pt.zu.delete(id); else pt.zu.add(id); ptBaum(); return; }
+      const n = e.target.closest('.pnode[data-id]'); if (!n) return;
+      pt.sel = n.dataset.id; ptMarkSel(); ptPanel(true);
+    });
+    tree.addEventListener('keydown', e => {
+      const n = e.target.closest && e.target.closest('.pnode[data-id]');
+      if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pt.sel = n.dataset.id; ptMarkSel(); ptPanel(true); }
+    });
+    ptZiehen(tree);
+  }
+  if (MQ_SCHMAL && MQ_SCHMAL.addEventListener) MQ_SCHMAL.addEventListener('change', () => {
+    if (state.view !== 'partner' || !pt.me || !$('#main .ptree')) return;
+    if ($('#modal .pp')) closeModal();
+    ptPanel(false);
+  });
+
+  function ptBaum() {
+    const tree = $('#pTree'); if (!tree) return;
+    const me = pt.me, q = pt.q.trim().toLowerCase();
+    let sicht = null; // Suche: Treffer und ihre Betreuer darüber
+    if (q) {
+      sicht = new Set();
+      for (const p of pt.list) if ((pname(p) + ' ' + p.email + ' ' + p.stufe).toLowerCase().includes(q)) { let x = p; while (x && !sicht.has(x.id)) { sicht.add(x.id); x = pt.byId[x.betreuer_id]; } }
+    }
+    const zeigen = p => (pt.off || p.status !== 'deaktiviert') && (!sicht || sicht.has(p.id));
+    const knoten = p => {
+      const kids = (pt.kids[p.id] || []).filter(zeigen);
+      const zu = !q && kids.length && pt.zu.has(p.id);
+      const st = STATUS[p.status] || [p.status, p.status];
+      const ctx = !me.is_admin && p.id !== me.id && !unterMir(p); // mein Betreuer: nur zur Orientierung
+      const n = ctx ? 0 : teamGroesse(p); // vom Betreuer sehe ich nur mich, nicht sein ganzes Team
+      return `<li>
+        <div class="pnode${p.id === me.id ? ' me' : ''}${p.status === 'deaktiviert' ? ' off' : ''}${ctx ? ' ctx' : ''}${pt.sel === p.id ? ' sel' : ''}" data-id="${p.id}" tabindex="0">
+          ${kids.length ? `<button class="tg" data-tg="${p.id}" aria-label="${esc(zu ? t('aufklappen', 'развернуть') : t('zuklappen', 'свернуть'))}">${zu ? '▸' : '▾'}</button>` : '<span class="tg"></span>'}
+          ${avatar(p)}
+          <span class="pn-main"><span class="pn-name">${esc(pname(p))}${p.id === me.id ? ` <span class="pill">${esc(t('ich', 'я'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm">${esc(t('Admin', 'Админ'))}</span>` : ''}${ctx ? ` <span class="pill">${esc(t('dein Betreuer', 'твой Betreuer'))}</span>` : ''}</span>
+            <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · <span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${n ? ` · ${esc(t(`${n} im Team`, `в команде ${n}`))}` : ''}${zu ? ` · <span class="zu">${esc(t('zugeklappt', 'свёрнуто'))}</span>` : ''}</span></span>
+          ${darfZiehen(p) ? '<span class="grip" data-grip title="⠿">⠿</span>' : ''}
+        </div>
+        ${kids.length && !zu ? `<ul class="tkids">${kids.map(knoten).join('')}</ul>` : ''}
+      </li>`;
+    };
+    const w = pt.wurzeln.filter(zeigen);
+    tree.innerHTML = w.map(knoten).join('') || `<li class="muted pempty">${esc(q ? t('Keine Treffer.', 'Ничего не найдено.') : t('Noch keine Partner.', 'Партнёров пока нет.'))}</li>`;
+    const auf = $('#pAuf'); if (auf) auf.innerHTML = pt.zu.size ? L('Alle aufklappen', 'Развернуть всё') : L('Alle zuklappen', 'Свернуть всё');
+  }
+  function ptMarkSel() {
+    document.querySelectorAll('#pTree .pnode.sel').forEach(n => n.classList.remove('sel'));
+    const n = pt.sel && document.querySelector(`#pTree .pnode[data-id="${pt.sel}"]`); if (n) n.classList.add('sel');
+  }
+
+  // Ziehen mit Maus, Finger oder Stift (Pointer Events; auf Touch nur am Griff, damit Scrollen geht)
+  function ptZiehen(tree) {
+    tree.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || pt.drag) return;
+      const node = e.target.closest('.pnode[data-id]'); if (!node) return;
+      const p = pt.byId[node.dataset.id]; if (!p || !darfZiehen(p)) return;
+      const griff = !!e.target.closest('[data-grip]');
+      if (e.pointerType !== 'mouse' && !griff) return;
+      if (!griff && e.target.closest('button, input, select, a')) return;
+      if (griff) e.preventDefault();
+      const d = { p, node, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, an: false, ziel: null, zielEl: null, ghost: null, raf: 0 };
+      pt.drag = d;
+      const main = $('#main');
+      const suchen = () => {
+        const el = document.elementFromPoint(d.x, d.y), n = el && el.closest('#pTree .pnode[data-id]');
+        const z = n ? pt.byId[n.dataset.id] : null;
+        if (d.zielEl && d.zielEl !== n) d.zielEl.classList.remove('drop-ok', 'drop-no');
+        d.zielEl = n; d.ziel = z;
+        const why = d.ghost.querySelector('.why'); d.ghost.classList.remove('ok', 'no');
+        if (n && z && z.id !== d.p.id) {
+          const r = warumNicht(d.p, z);
+          n.classList.toggle('drop-ok', !r); n.classList.toggle('drop-no', !!r);
+          d.ghost.classList.add(r ? 'no' : 'ok');
+          why.textContent = r ? errText({ code: r }) : t(`zu ${pname(z)}`, `к ${pname(z)}`);
+        } else why.textContent = t('auf den neuen Betreuer ziehen', 'перетащи на нового Betreuer');
+      };
+      const anfangen = () => {
+        d.an = true;
+        const n = teamGroesse(p);
+        d.ghost = document.createElement('div'); d.ghost.className = 'pghost';
+        d.ghost.innerHTML = `${avatar(p)}<span><span>${esc(pname(p))}${n ? ` <span class="muted">+${n}</span>` : ''}</span><span class="why"></span></span>`;
+        document.body.appendChild(d.ghost);
+        node.classList.add('dragging'); document.body.classList.add('pdragging');
+        const loop = () => { // am Rand automatisch scrollen
+          const r = main.getBoundingClientRect(), v = d.y < r.top + 48 ? -1 : d.y > r.bottom - 48 ? 1 : 0;
+          if (v) { main.scrollTop += v * 12; suchen(); }
+          d.raf = requestAnimationFrame(loop);
+        };
+        d.raf = requestAnimationFrame(loop);
+      };
+      const bewegen = ev => {
+        if (ev.pointerId !== d.id) return;
+        d.x = ev.clientX; d.y = ev.clientY;
+        if (!d.an) { if (Math.hypot(d.x - d.x0, d.y - d.y0) < (griff ? 3 : 7)) return; anfangen(); }
+        ev.preventDefault();
+        d.ghost.style.transform = `translate(${Math.round(d.x + 14)}px, ${Math.round(d.y + 12)}px)`;
+        suchen();
+      };
+      const ende = (ev, fallen) => {
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== d.id) return;
+        window.removeEventListener('pointermove', bewegen); window.removeEventListener('pointerup', hoch);
+        window.removeEventListener('pointercancel', weg); window.removeEventListener('keydown', taste);
+        cancelAnimationFrame(d.raf);
+        const ziel = d.an && fallen ? d.ziel : null;
+        if (d.ghost) d.ghost.remove();
+        if (d.zielEl) d.zielEl.classList.remove('drop-ok', 'drop-no');
+        node.classList.remove('dragging'); document.body.classList.remove('pdragging');
+        pt.drag = null;
+        if (!d.an) return;
+        pt.nachZiehen = 1; setTimeout(() => { pt.nachZiehen = 0; }, 0);
+        if (!ziel) return;
+        const r = warumNicht(p, ziel);
+        if (r) { if (r !== 'selbst') toast(errText({ code: r })); return; }
+        verschiebenFragen(p, ziel, false);
+      };
+      const hoch = ev => ende(ev, true), weg = ev => ende(ev, false);
+      const taste = ev => { if (ev.key === 'Escape') ende(null, false); };
+      window.addEventListener('pointermove', bewegen, { passive: false });
+      window.addEventListener('pointerup', hoch); window.addEventListener('pointercancel', weg); window.addEventListener('keydown', taste);
+    });
+  }
+
+  function bestaetigen(titel, text, ok, gefahr) {
+    return new Promise(res => {
+      const box = modal(`<header><b>${esc(titel)}</b><button class="btn small" data-close>✕</button></header>
+        <div class="body form"><p style="white-space:pre-line">${esc(text)}</p></div>
+        <footer><button class="btn" data-a="nein">${L('Abbrechen', 'Отмена')}</button><button class="btn ${gefahr ? 'danger' : 'primary'}" data-a="ja">${esc(ok)}</button></footer>`);
+      let fertig = false;
+      const fin = v => { if (fertig) return; fertig = true; closeModal(); res(v); };
+      box.querySelector('[data-a=ja]').onclick = () => fin(true);
+      box.querySelector('[data-a=nein]').onclick = () => fin(false);
+      box.querySelector('[data-close]').onclick = () => fin(false);
+    });
+  }
+  async function verschiebenFragen(p, z, ausKarte) {
+    const n = teamGroesse(p);
+    const hinweis = !inAst(p, pt.me) && (z.id === pt.me.id || inAst(z, pt.me)); // fremden Partner zu sich holen → Hinweise an alle
+    const ok = await bestaetigen(t('Partner verschieben', 'Перенести партнёра'),
+      t(`${pname(p)}${n ? ` mit ${n} Partner${n === 1 ? '' : 'n'} im Team` : ''} zu ${pname(z)} verschieben?`, `Перенести ${pname(p)}${n ? ` вместе с командой (${n})` : ''} к ${pname(z)}?`)
+      + (hinweis ? '\n\n' + t('Der Partner, sein bisheriger Betreuer und der Eigentümer bekommen einen Hinweis.', 'Партнёр, его прежний Betreuer и владелец получат уведомление.') : ''),
+      t('Verschieben', 'Перенести'));
+    if (!ok) { if (ausKarte) ptPanel(true); return; }
+    try { await api.call('partnerVerschieben', p.id, z.id); pt.zu.delete(z.id); toast(t(`Verschoben zu ${pname(z)}`, `Перенесено к ${pname(z)}`)); } catch (e) { toast(errText(e)); }
+    await ptNeu(ausKarte);
+  }
+
+  // ---------- Karte eines Partners ----------
+  function ptPanel(oeffnen) {
+    const p = pt.sel && pt.byId[pt.sel];
+    const side = $('#pPanel');
+    if (schmal()) { // iPad hochkant, Handy: Karte als Fenster
+      if (side) { side.hidden = true; side.innerHTML = ''; }
+      const offen = $('#modal .pp');
+      if (!p) { if (offen) closeModal(); return; }
+      if (!offen && !oeffnen) return;
+      if (!offen && !$('#modal').classList.contains('hidden')) return; // ein anderes Fenster ist offen
+      const box = modal(`<div class="pp">${panelHtml(p, true)}</div>`);
+      box.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { pt.sel = null; ptMarkSel(); }));
+      panelBind(box, p);
+      return;
+    }
+    if (!side) return;
+    side.hidden = false;
+    side.innerHTML = p ? `<div class="pp">${panelHtml(p, false)}</div>`
+      : `<div class="pp-empty muted">${esc(t('Tippe auf einen Partner, um seine Karte zu öffnen: Zugang, Stufe, Bereiche, Protokoll.', 'Нажми на партнёра, чтобы открыть его карточку: доступ, ступень, разделы, журнал.'))}</div>`;
+    if (p) panelBind(side, p);
+  }
+  function panelHtml(p, fenster) {
+    const me = pt.me, self = p.id === me.id, edit = darfBearbeiten(p), off = p.status === 'deaktiviert';
+    const st = STATUS[p.status] || [p.status, p.status];
+    const b = pt.byId[p.betreuer_id];
+    const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length, alle = teamGroesse(p);
+    const ctx = !me.is_admin && !self && !unterMir(p);
+    const out = [];
+    out.push(`<div class="pp-head">${avatar(p, true)}<div><b class="pp-name">${esc(pname(p))}</b><div class="muted small">${esc(sname(p.stufe))}</div></div>${fenster ? '<button class="btn small" data-close>✕</button>' : ''}</div>`);
+    out.push(`<dl class="pp-facts">
+      <dt>${L('E-Mail', 'E-mail')}</dt><dd>${esc(p.email)}</dd>
+      ${p.telefon ? `<dt>${L('Telefon', 'Телефон')}</dt><dd>${esc(p.telefon)}</dd>` : ''}
+      <dt>${L('Status', 'Статус')}</dt><dd><span class="pill st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${p.is_admin ? ` <span class="pill adm">${esc(t('Hauptadministrator', 'Главный администратор'))}</span>` : ''}</dd>
+      <dt>Betreuer</dt><dd>${b ? esc(pname(b)) : p.betreuer_id ? '…' : esc(t('— Wurzel —', '— корень —'))}</dd>
+      ${ctx ? '' : `<dt>${L('Team', 'Команда')}</dt><dd>${esc(t(`${direkt} direkt, ${alle} insgesamt`, `${direkt} напрямую, всего ${alle}`))}</dd>
+      <dt>${L('Synchronisiert', 'Синхронизация')}</dt><dd>${esc(fmtDT(p.letzte_sync))}</dd>`}
+    </dl>`);
+    // Kundendaten des Partners (nur eigenes Team; ändern nur direkter Betreuer mit Erlaubnis)
+    if (unterMir(p)) {
+      const darf = p.betreuer_id === me.id && p.betreuer_darf_bearbeiten && !off;
+      const offen = ansicht && ansicht.id === p.id;
+      out.push(`<div class="pp-sec"><h4>${L('Kundendaten', 'Данные клиентов')}</h4>
+        <p class="muted small">${esc(darf ? t(`${p.vorname || pname(p)} hat dir erlaubt, die Daten zu ändern.`, `${p.vorname || pname(p)} разрешил(а) тебе менять данные.`)
+          : p.betreuer_id === me.id ? t(`Nur ansehen. Ändern geht, wenn ${p.vorname || pname(p)} es im eigenen Konto erlaubt: Daten & Backup → Cloud → „Mein Betreuer … darf meine Daten ändern“.`, `Только просмотр. Менять можно, если ${p.vorname || pname(p)} разрешит это в своём аккаунте: Daten & Backup → Cloud → «Mein Betreuer … darf meine Daten ändern».`)
+          : t('Nur ansehen (nicht dein direkter Partner).', 'Только просмотр (не твой прямой партнёр).'))}</p>
+        <div class="toolbar"><button class="btn small primary" data-pa="daten" ${offen ? 'disabled' : ''}>${offen ? L('Ist geöffnet', 'Уже открыто') : L('Daten öffnen', 'Открыть данные')}</button></div></div>`);
+    }
+    // Zugang
+    const zug = [];
+    if (edit && !off && p.status !== 'aktiv') zug.push(`<button class="btn small primary" data-pa="inv">${L(p.status === 'eingeladen' ? 'Neuer Einladungslink' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка-приглашение' : 'Пригласить')}</button>`);
+    if (unterMir(p) && !off && p.status === 'aktiv') zug.push(`<button class="btn small" data-pa="reset">${L('Passwort zurücksetzen', 'Сбросить пароль')}</button>`);
+    if (zug.length) out.push(`<div class="pp-sec"><h4>${L('Zugang', 'Доступ')}</h4><div class="toolbar">${zug.join('')}</div></div>`);
+    // Stufe und Verschieben
+    if (edit && !off) {
+      const stufen = stufenCache.filter(s => me.is_admin || s.rang <= rangOf(me.stufe)).filter(s => s.kann_partner || !direkt || s.code === p.stufe);
+      out.push(`<div class="pp-sec"><h4>${L('Stufe', 'Ступень')}</h4><select class="inp" data-pa="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === p.stufe ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></div>`);
+    }
+    if (darfZiehen(p)) {
+      const ziele = pt.list.filter(z => !warumNicht(p, z)).sort((a, c) => String(a.path).localeCompare(String(c.path)));
+      const tiefe = z => String(z.path).split('.').length, min = Math.min(...pt.list.map(tiefe));
+      if (ziele.length) out.push(`<div class="pp-sec"><h4>${L('Verschieben zu …', 'Перенести к …')}</h4><div class="pp-row"><select class="inp" data-pa="ziel">${ziele.map(z => `<option value="${z.id}">${'  '.repeat(tiefe(z) - min)}${esc(pname(z))} (${esc(z.stufe)})</option>`).join('')}</select><button class="btn small" data-pa="move">${L('Verschieben', 'Перенести')}</button></div></div>`);
+    }
+    // Bereiche
+    if (edit && !off) {
+      const aus = p.bereiche_aus || [];
+      out.push(`<div class="pp-sec"><h4>${L('Bereiche', 'Разделы')}</h4>
+        <p class="muted small">${esc(t('Ausgeschaltete Bereiche erscheinen nicht im Menü. Die Daten bleiben erhalten und werden weiter synchronisiert.', 'Выключенные разделы не показываются в меню. Данные сохраняются и синхронизируются дальше.'))}</p>
+        <div class="pp-ber">${VIEWS.filter(v => v.id).map(v => `<label class="check"><input type="checkbox" data-ber="${v.id}" ${aus.includes(v.id) ? '' : 'checked'}> ${esc(t(v.de, v.ru))}</label>`).join('')}</div>
+        ${alle ? `<label class="check"><input type="checkbox" data-pa="ast"> ${esc(t(`Genauso für das ganze Team darunter (${alle})`, `Так же для всей команды ниже (${alle})`))}</label>` : ''}
+        <div class="toolbar"><button class="btn small primary" data-pa="bereiche">${L('Bereiche speichern', 'Сохранить разделы')}</button></div></div>`);
+    } else if (self && (p.bereiche_aus || []).length) {
+      out.push(`<div class="pp-sec"><p class="muted small">${esc(t('Einige Bereiche hat dein Betreuer für dich ausgeschaltet.', 'Некоторые разделы для тебя выключил твой Betreuer.'))}</p></div>`);
+    }
+    // Stammdaten (selbst, Betreuer darüber, Admin)
+    if ((self || edit) && !off) {
+      const mailFix = p.status === 'aktiv';
+      out.push(`<details class="pp-sec"><summary>${L('Name, E-Mail, Telefon ändern', 'Изменить имя, e-mail, телефон')}</summary>
+        <form class="form" data-pa="stamm">
+          <label>${L('Vorname', 'Имя')}<input class="inp" name="vorname" value="${esc(p.vorname)}"></label>
+          <label>${L('Nachname', 'Фамилия')}<input class="inp" name="nachname" value="${esc(p.nachname)}"></label>
+          <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" value="${esc(p.email)}" ${mailFix ? 'readonly' : ''}></label>
+          ${mailFix ? `<p class="muted small">${esc(t('Die E-Mail ist der Login und bleibt nach der ersten Anmeldung fest.', 'E-mail — это логин, после первого входа он не меняется.'))}</p>` : ''}
+          <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel" value="${esc(p.telefon)}"></label>
+          <div class="toolbar"><button class="btn small primary" type="submit">${L('Speichern', 'Сохранить')}</button></div>
+        </form></details>`);
+    }
+    // Hauptadministrator
+    if (me.is_admin && !self && !off) {
+      out.push(`<div class="pp-sec"><label class="check"><input type="checkbox" data-pa="admin" ${p.is_admin ? 'checked' : ''} ${p.is_owner ? 'disabled' : ''}> <b>${esc(t('Hauptadministrator', 'Главный администратор'))}</b></label>
+        <p class="muted small">${esc(t('Sieht und ordnet den ganzen Partner-Baum. Kundendaten sieht er nur von sich und seinem Team.', 'Видит и упорядочивает всё дерево партнёров. Данные клиентов видит только свои и своей команды.'))}${p.is_owner ? ' ' + esc(t('Eigentümer: bleibt immer Admin.', 'Владелец: всегда остаётся админом.')) : ''}</p></div>`);
+    }
+    // Ausgeschieden
+    if (edit && !off && !p.is_owner) out.push(`<div class="pp-sec"><div class="toolbar"><button class="btn small danger" data-pa="deakt">${L('Ausgeschieden: Zugang sperren', 'Выбыл(а): закрыть доступ')}</button></div></div>`);
+    if (off) out.push(`<div class="pp-sec"><p class="muted small">${esc(t('Ausgeschieden. Der Zugang ist gesperrt.', 'Выбыл(а). Доступ закрыт.'))}</p></div>`);
+    out.push(`<div class="pp-sec"><h4>${L('Protokoll', 'Журнал')}</h4><div class="pp-log muted">…</div></div>`);
+    return out.join('');
+  }
+  function panelBind(box, p) {
+    const q = s => box.querySelector(s);
+    const b = pt.byId[p.betreuer_id];
+    const inv = q('[data-pa=inv]'); if (inv) inv.onclick = async () => { await makeLink(p, 'einladung', inv); ptNeu(false); };
+    const da = q('[data-pa=daten]'); if (da) da.onclick = () => ansichtOeffnen(p, da);
+    const rs = q('[data-pa=reset]');
+    if (rs) rs.onclick = async () => {
+      if (!rs.classList.contains('danger')) { rs.classList.add('danger'); rs.textContent = t('Sicher? Altes Passwort wird ungültig', 'Точно? Старый пароль перестанет работать'); return; }
+      await makeLink(p, 'reset', rs); ptNeu(false);
+    };
+    const su = q('select[data-pa=stufe]');
+    if (su) su.onchange = async () => { try { await api.call('partnerStufe', p.id, su.value); toast(t('Stufe gespeichert', 'Ступень сохранена')); } catch (e) { toast(errText(e)); } ptNeu(true); };
+    const mv = q('[data-pa=move]');
+    if (mv) mv.onclick = () => { const z = pt.byId[q('select[data-pa=ziel]').value]; if (z) verschiebenFragen(p, z, true); };
+    const bs = q('[data-pa=bereiche]');
+    if (bs) bs.onclick = async () => {
+      const aus = [...box.querySelectorAll('input[data-ber]')].filter(i => !i.checked).map(i => i.dataset.ber);
+      const ast = !!(q('input[data-pa=ast]') && q('input[data-pa=ast]').checked);
+      busy(bs, true);
+      try { await api.call('partnerBereiche', p.id, aus, ast); toast(t('Bereiche gespeichert', 'Разделы сохранены')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const fm = q('form[data-pa=stamm]');
+    if (fm) fm.onsubmit = async e => {
+      e.preventDefault();
+      const btn = fm.querySelector('button[type=submit]'); busy(btn, true);
+      try {
+        await api.call('partnerAendern', { id: p.id, vorname: fm.vorname.value.trim(), nachname: fm.nachname.value.trim(), email: fm.email.value.trim(), telefon: fm.telefon.value.trim() });
+        toast(t('Gespeichert', 'Сохранено')); await ptNeu(true);
+        if (p.id === pt.me.id) renderCloudBox();
+      } catch (ex) { toast(errText(ex)); busy(btn, false); }
+    };
+    const ad = q('input[data-pa=admin]');
+    if (ad) ad.onchange = async () => {
+      const v = ad.checked;
+      const ok = await bestaetigen(t('Hauptadministrator', 'Главный администратор'),
+        v ? t(`${pname(p)} zum Hauptadministrator machen? Er kann dann den ganzen Partner-Baum sehen und ordnen und weitere Admins ernennen. Kundendaten anderer Teams sieht er nicht.`, `Сделать ${pname(p)} главным администратором? Тогда он(а) сможет видеть и упорядочивать всё дерево партнёров и назначать других админов. Данные клиентов чужих команд он(а) не видит.`)
+          : t(`${pname(p)} den Status Hauptadministrator entziehen?`, `Снять с ${pname(p)} статус главного администратора?`),
+        v ? t('Zum Admin machen', 'Сделать админом') : t('Status entziehen', 'Снять статус'), !v);
+      if (!ok) { ptPanel(true); return; }
+      try { await api.call('partnerAdmin', p.id, v); toast(t('Gespeichert', 'Сохранено')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const de = q('[data-pa=deakt]');
+    if (de) de.onclick = async () => {
+      const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length;
+      const ok = await bestaetigen(t('Partner ist ausgeschieden', 'Партнёр выбыл'),
+        t(`${pname(p)}: Zugang sofort sperren?`, `${pname(p)}: сразу закрыть доступ?`) + '\n'
+        + (direkt ? t(`Die ${direkt} direkten Partner gehen zu ${b ? pname(b) : '—'}.`, `Его прямые партнёры (${direkt}) перейдут к ${b ? pname(b) : '—'}.`) + '\n' : '')
+        + t('Das lässt sich in der App nicht rückgängig machen.', 'В программе это нельзя отменить.'),
+        t('Zugang sperren', 'Закрыть доступ'), true);
+      if (!ok) { ptPanel(true); return; }
+      try { await api.call('partnerDeaktivieren', p.id); toast(t('Zugang gesperrt', 'Доступ закрыт')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const lg = q('.pp-log');
+    if (lg) api.call('protokoll', p.id, 30).then(rows => { if (lg.isConnected) { lg.classList.remove('muted'); lg.innerHTML = logListe(rows, false); } })
+      .catch(e => { if (lg.isConnected) lg.textContent = errText(e); });
+  }
+
+  // ---------- Daten eines Partners ansehen / ändern (0.10) ----------
+  async function ansichtOeffnen(p, btn) {
+    const edit = p.betreuer_id === pt.me.id && !!p.betreuer_darf_bearbeiten && p.status !== 'deaktiviert';
+    busy(btn, true);
+    if (ansicht) { try { await api.call('ansichtEnde', false); } catch (e) { toast(errText(e)); busy(btn, false); return; } }
+    try { await api.call('ansicht', p.id, edit); } catch (e) { toast(errText(e)); busy(btn, false); ansicht = null; ansichtLeiste(); return; }
+    ansicht = { id: p.id, name: pname(p), edit };
+    if ($('#modal .pp')) closeModal();
+    ansichtLeiste(); state.view = 'kontakte'; await render(); $('#main').scrollTop = 0;
+    toast(edit ? t(`Daten von ${pname(p)} geöffnet`, `Открыты данные: ${pname(p)}`) : t(`Daten von ${pname(p)} (nur ansehen)`, `Данные: ${pname(p)} (только просмотр)`));
+  }
+  async function ansichtSchliessen(force) {
+    try { await api.call('ansichtEnde', !!force); } catch (e) {
+      if (e.code === 'nicht_gesendet') {
+        const ok = await bestaetigen(t('Noch nicht gesendet', 'Ещё не отправлено'),
+          t('Deine letzten Änderungen an diesen Daten konnten noch nicht gesendet werden (keine Verbindung). Wenn du jetzt zurückgehst, gehen sie verloren.', 'Последние изменения в этих данных ещё не отправлены (нет связи). Если вернуться сейчас, они пропадут.'),
+          t('Trotzdem zurück', 'Всё равно вернуться'), true);
+        if (ok) return ansichtSchliessen(true);
+      } else toast(errText(e));
+      return;
+    }
+    ansicht = null; ansichtLeiste(); state.view = 'partner'; await render();
+  }
+  function ansichtLeiste() {
+    document.body.classList.toggle('nurlesen', !!(ansicht && !ansicht.edit));
+    let bar = $('#ansichtBar');
+    if (!ansicht) { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'ansichtBar'; $('#main').parentNode.insertBefore(bar, $('#main')); }
+    bar.className = 'ansicht-bar' + (ansicht.edit ? ' edit' : '');
+    bar.innerHTML = `<span>${ansicht.edit ? '✎' : '👁'} ${esc(t('Daten von ', 'Данные: '))}<b>${esc(ansicht.name)}</b> · ${esc(ansicht.edit ? t('du darfst ändern', 'можно изменять') : t('nur ansehen', 'только просмотр'))}</span>
+      <button class="btn small" id="ansichtZurueck">${L('Zurück zu meinen Daten', 'Вернуться к моим данным')}</button>`;
+    $('#ansichtZurueck').onclick = () => ansichtSchliessen(false);
+  }
+  // Nur ansehen: Eingabefelder sperren (Klicks auf Schalter fängt die Sperre in call() ab)
+  function nurLesenMarkieren() {
+    document.querySelectorAll('#main input.cell, #main textarea, #main input[data-s], #main #ziel, #main #gName, #main #gDate').forEach(i => { i.readOnly = true; });
+  }
+
+  // ---------- Protokoll ----------
+  function logText(e) {
+    const d = e.details || {}, nm = id => (id && pt.byId[id] ? pname(pt.byId[id]) : '—');
+    switch (e.aktion) {
+      case 'angelegt': return t(`angelegt (${d.stufe || ''})`, `создан(а) (${d.stufe || ''})`);
+      case 'stammdaten': return t('Name/E-Mail/Telefon geändert', 'изменены имя/e-mail/телефон');
+      case 'stufe': return t(`Stufe ${d.von} → ${d.nach}`, `ступень ${d.von} → ${d.nach}`);
+      case 'verschoben': return t(`verschoben: ${nm(d.von)} → ${nm(d.nach)}`, `перенесён(а): ${nm(d.von)} → ${nm(d.nach)}`);
+      case 'bereiche': {
+        const aus = (d.aus || []).map(id => { const v = VIEWS.find(x => x.id === id); return v ? t(v.de, v.ru) : id; });
+        return (aus.length ? t('Bereiche aus: ', 'выключены разделы: ') + aus.join(', ') : t('alle Bereiche an', 'все разделы включены')) + (d.ganzer_ast ? t(' (ganzes Team)', ' (вся команда)') : '');
+      }
+      case 'admin_an': return t('ist jetzt Hauptadministrator', 'стал(а) главным администратором');
+      case 'admin_aus': return t('Status Hauptadministrator entzogen', 'снят статус главного администратора');
+      case 'deaktiviert': return t('ausgeschieden, Zugang gesperrt', 'выбыл(а), доступ закрыт');
+      case 'einladung': return t('Einladungslink erstellt', 'создана ссылка-приглашение');
+      case 'passwort_reset': return t('Link für neues Passwort erstellt', 'создана ссылка для нового пароля');
+      case 'erste_anmeldung': return t('erste Anmeldung', 'первый вход');
+      case 'neues_passwort': return t('neues Passwort festgelegt', 'задан новый пароль');
+      case 'betreuer_darf_bearbeiten': return t('erlaubt dem Betreuer, die Daten zu ändern', 'разрешил(а) Betreuer менять данные');
+      case 'betreuer_darf_nicht_bearbeiten': return t('Betreuer darf die Daten nicht mehr ändern', 'запретил(а) Betreuer менять данные');
+      default: return e.aktion;
+    }
+  }
+  function logListe(rows, mitPartner) {
+    if (!rows || !rows.length) return `<div class="muted">${esc(t('Noch keine Einträge.', 'Записей пока нет.'))}</div>`;
+    const wer = e => (!e.akteur ? 'System' : e.akteur === e.partner_id ? t('selbst', 'сам(а)') : pt.byId[e.akteur] ? pname(pt.byId[e.akteur]) : t('Administrator', 'администратор'));
+    return `<ol class="loglist">${rows.map(e => `<li><span class="muted small">${esc(fmtDT(e.zeit))}</span> ${mitPartner ? `<b>${esc(e.partner_id && pt.byId[e.partner_id] ? pname(pt.byId[e.partner_id]) : '—')}</b>: ` : ''}${esc(logText(e))} <span class="muted small">· ${esc(wer(e))}</span></li>`).join('')}</ol>`;
+  }
+  async function openProtokoll() {
+    const box = modal(`<header><b>${L('Protokoll', 'Журнал')}</b><button class="btn small" data-close>✕</button></header><div class="body pp-log big">…</div>`, true);
+    try { const rows = await api.call('protokoll', null, 100); box.querySelector('.pp-log').innerHTML = logListe(rows, true); } catch (e) { box.querySelector('.pp-log').textContent = errText(e); }
+  }
+
+  function openNewPartner(list, me, rang, vorwahl) {
+    const myRang = rang(me.stufe);
+    const stufen = stufenCache.filter(s => me.is_admin || s.rang <= myRang);
+    const betreuer = list.filter(p => p.status !== 'deaktiviert' && kann(p.stufe) && (me.is_admin || p.id === me.id));
+    const vor = betreuer.some(p => p.id === vorwahl) ? vorwahl : me.id;
+    const box = modal(`<header><b>${L('Neuer Partner', 'Новый партнёр')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form grid2" id="npForm">
+        <label>${L('Vorname', 'Имя')}<input class="inp" name="vorname" required></label>
+        <label>${L('Nachname', 'Фамилия')}<input class="inp" name="nachname"></label>
+        <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" required></label>
+        <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel"></label>
+        <label class="voll">${L('Stufe', 'Ступень')}<select class="inp" name="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === 'VM' ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></label>
+        <label class="voll">Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === vor ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
+        <div class="err" hidden style="grid-column:1/-1"></div>
+      </form>
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="npForm">${L('Anlegen und Einladungslink erstellen', 'Создать и сделать ссылку-приглашение')}</button></footer>`, 'mid');
+    box.querySelector('#npForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try {
+        const root = f.betreuer.value === '__root';
+        const id = await api.call('partnerAnlegen', { vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim(), telefon: f.telefon.value.trim(), stufe: f.stufe.value, betreuer: root ? null : f.betreuer.value, wurzel: root });
+        if (!root) pt.zu.delete(f.betreuer.value);
+        pt.sel = id;
+        await makeLink({ id, vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim() }, 'einladung');
+        if (state.view === 'partner') ptNeu(false);
+      } catch (ex) { err.textContent = errText(ex); err.hidden = false; busy(btn, false); }
+    };
+  }
+
+  // Einmal-Link erzeugen und teilen (WhatsApp, Nachrichten, Kopieren)
+  async function makeLink(p, art, btn) {
+    busy(btn, true);
+    let tok;
+    try { tok = await api.call('einladung', p.id, art); } catch (e) { toast(errText(e)); busy(btn, false); return; }
+    busy(btn, false);
+    const link = window.PPCloud.link(tok);
+    const me = cloud.partner;
+    const text = art === 'reset'
+      ? t(`Hallo ${p.vorname}, hier ist dein Link für ein neues Partner+-Passwort (48 Stunden gültig): ${link}`, `Привет, ${p.vorname}! Вот ссылка для нового пароля в Partner+ (действует 48 часов): ${link}`)
+      : t(`Hallo ${p.vorname}, ich lade dich zu Partner+ ein. Öffne den Link und lege dein Passwort fest (7 Tage gültig). Dein Login: ${p.email}\n${link}\n${pname(me)}`, `Привет, ${p.vorname}! Приглашаю тебя в Partner+. Открой ссылку и задай пароль (действует 7 дней). Твой логин: ${p.email}\n${link}\n${pname(me)}`);
+    const box = modal(`<header><b>${esc(art === 'reset' ? t('Link für neues Passwort', 'Ссылка для нового пароля') : t('Einladungslink', 'Ссылка-приглашение'))} · ${esc(pname(p))}</b><button class="btn small" data-close>✕</button></header>
+      <div class="body form">
+        <p class="muted">${esc(t('Der Link funktioniert genau einmal. Schick ihn nur an diese Person, z. B. per WhatsApp.', 'Ссылка работает один раз. Отправь её только этому человеку, например в WhatsApp.'))}</p>
+        <textarea class="inp linktext" readonly rows="5">${esc(text)}</textarea>
+      </div>
+      <footer><button class="btn" data-a="copy">${L('Kopieren', 'Копировать')}</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">WhatsApp</a>${navigator.share ? `<button class="btn primary" data-a="share">${L('Teilen …', 'Поделиться …')}</button>` : ''}<button class="btn" data-close>${L('Fertig', 'Готово')}</button></footer>`);
+    const copy = box.querySelector('[data-a=copy]');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(text); } catch (e) { const ta = box.querySelector('textarea'); ta.select(); document.execCommand('copy'); }
+      toast(t('Kopiert', 'Скопировано'));
+    };
+    const sh = box.querySelector('[data-a=share]');
+    if (sh) sh.onclick = async () => { try { await navigator.share({ text }); } catch (e) { /* abgebrochen */ } };
+  }
+
+  // ---------- Abschnitt „Cloud“ auf der Seite Daten ----------
+  async function cloudSection() {
+    if (!window.PPCloud || api.mode !== 'web') return '';
+    if (!cloud) return `<div class="section"><h3>${L('Cloud', 'Облако')}</h3>
+      <p>${esc(t('Du arbeitest ohne Anmeldung: die Daten liegen nur auf diesem Gerät. Mit der Einladung deines Betreuers meldest du dich an – dann sind deine Daten in der Cloud gesichert und auf allen Geräten gleich.', 'Ты работаешь без входа: данные только на этом устройстве. По приглашению своего Betreuer ты входишь — тогда данные сохраняются в облаке и одинаковы на всех устройствах.'))}</p>
+      <div class="toolbar"><button class="btn primary" data-cloud="login">☁ ${L('Anmelden', 'Войти')}</button></div></div>`;
+    const p = cloud.partner, s = cloud.sync || {};
+    const bn = p.betreuer_id ? await api.call('betreuerName', p.betreuer_id).catch(() => '') : '';
+    const li = ansicht ? null : await api.call('lokalInfo').catch(() => null);
+    const lokal = li && li.contacts ? `<div class="lokal">
+        <p><b>${esc(t(`Auf diesem Gerät gibt es noch Daten ohne Anmeldung (${li.contacts} Kontakte).`, `На этом устройстве остались данные без входа (контактов: ${li.contacts}).`))}</b>
+        ${esc(li.konto ? t(`Du kannst sie in dein Konto übernehmen. Achtung: Sie ersetzen die Daten im Konto (jetzt ${li.konto} Kontakte). Vorher wird ein Schnappschuss gespeichert.`, `Их можно перенести в аккаунт. Внимание: они заменят данные в аккаунте (сейчас контактов: ${li.konto}). Перед этим сохраняется снимок.`)
+          : t('Du kannst sie in dein Konto übernehmen, dann sind sie auf allen Geräten da.', 'Их можно перенести в аккаунт, тогда они будут на всех устройствах.'))}</p>
+        <div class="toolbar"><button class="btn" data-a2="lokal">${L('In mein Konto übernehmen', 'Перенести в мой аккаунт')}</button></div></div>` : '';
+    return `<div class="section"><h3>${L('Cloud', 'Облако')}</h3>
+      <p>${esc(t('Angemeldet als ', 'Вход выполнен: '))}<b>${esc(pname(p))}</b> (${esc(cloud.email || p.email)}) · ${esc(p.stufe)}${p.is_admin ? ' · ' + esc(t('Hauptadministrator', 'главный администратор')) : ''}</p>
+      <p>${esc(syncText(s))}${s.status === 'error' && s.msg ? ` <span class="muted">(${esc(s.msg)})</span>` : ''}</p>
+      ${p.betreuer_id ? `<label class="check"><input type="checkbox" id="bDarf" ${p.betreuer_darf_bearbeiten ? 'checked' : ''}> ${esc(t(`Mein Betreuer ${bn} darf meine Daten ändern`, `Мой Betreuer ${bn} может изменять мои данные`))}</label>
+        <p class="muted small">${esc(t('Sehen kann dein Betreuer deine Daten immer; ändern nur, wenn du das hier erlaubst.', 'Видеть твои данные Betreuer может всегда, изменять — только если ты разрешишь здесь.'))}</p>` : ''}
+      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="pw">${L('Passwort ändern', 'Сменить пароль')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div>${lokal}</div>`;
+  }
+  function openPasswortAendern() {
+    const box = modal(`<header><b>${L('Passwort ändern', 'Сменить пароль')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="pwForm">
+        <input type="email" name="email" autocomplete="username" value="${esc((cloud && (cloud.email || cloud.partner.email)) || '')}" hidden readonly>
+        <label>${L('Bisheriges Passwort', 'Текущий пароль')}<input class="inp" name="alt" type="password" autocomplete="current-password" required></label>
+        <label>${L('Neues Passwort (mindestens 10 Zeichen)', 'Новый пароль (не короче 10 знаков)')}<input class="inp" name="p1" type="password" autocomplete="new-password" required></label>
+        <label>${L('Passwort wiederholen', 'Повтори пароль')}<input class="inp" name="p2" type="password" autocomplete="new-password" required></label>
+        <p class="muted small">${esc(t('Passwort vergessen? Melde dich ab und tippe bei der Anmeldung auf „Passwort vergessen?“.', 'Забыл(а) пароль? Выйди и при входе нажми «Passwort vergessen?».'))}</p>
+        <div class="err" hidden></div>
+      </form>
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" form="pwForm" type="submit">${L('Passwort speichern', 'Сохранить пароль')}</button></footer>`);
+    box.querySelector('#pwForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      const zeige = m => { err.textContent = m; err.hidden = false; };
+      err.hidden = true;
+      if (f.p1.value.length < 10) return zeige(t(ERR.password_short[0], ERR.password_short[1]));
+      if (f.p1.value !== f.p2.value) return zeige(t('Die Passwörter sind nicht gleich', 'Пароли не совпадают'));
+      busy(btn, true);
+      try { await window.PPCloud.passwortAendern(f.alt.value, f.p1.value); closeModal(); toast(t('Passwort geändert', 'Пароль изменён')); }
+      catch (ex) {
+        zeige(ex.code === 'invalid_credentials' || ex.code === 'invalid_grant' || /Invalid login credentials/i.test(ex.message || '')
+          ? t('Das bisherige Passwort stimmt nicht', 'Текущий пароль неверный') : errText(ex));
+        busy(btn, false);
+      }
+    };
+  }
+  function bindCloudSection() {
+    const cb = $('#bDarf');
+    if (cb) cb.onchange = async () => { try { cloud.partner = await call('betreuerDarf', cb.checked); toast(t('Gespeichert', 'Сохранено')); } catch (e) { cb.checked = !cb.checked; } };
+    document.querySelectorAll('[data-a2]').forEach(b => b.onclick = async () => {
+      if (b.dataset.a2 === 'syncNow') { await call('syncNow'); viewDaten(); return; }
+      if (b.dataset.a2 === 'pw') { openPasswortAendern(); return; }
+      if (b.dataset.a2 === 'lokal') {
+        if (!b.classList.contains('confirm')) { b.classList.add('confirm', 'primary'); b.textContent = t('Sicher? Nochmal tippen zum Übernehmen', 'Точно? Нажми ещё раз, чтобы перенести'); return; }
+        busy(b, true); b.textContent = t('Wird übernommen und gesendet …', 'Переношу и отправляю …');
+        try { const c = await api.call('lokalUebernehmen'); toast(t(`Übernommen: ${c.contacts || 0} Kontakte, in der Cloud gesichert`, `Перенесено: ${c.contacts || 0} контактов, сохранено в облаке`)); }
+        catch (e) { toast(errText(e)); }
+        await refreshCounts(); viewDaten(); return;
+      }
+      if (b.dataset.a2 === 'logout') {
+        if (!b.classList.contains('confirm')) {
+          b.classList.add('confirm');
+          b.textContent = cloud.sync && cloud.sync.pending ? t('Noch nicht alles gesendet – trotzdem abmelden?', 'Ещё не всё отправлено — всё равно выйти?') : t('Wirklich abmelden? Nochmal tippen', 'Точно выйти? Нажми ещё раз');
+          return;
+        }
+        await call('cloudLogout'); location.reload();
+      }
+    });
+  }
+
+  // ---------- Start ----------
+  (async function start() {
+    try {
+      try { const l = localStorage.getItem(LS('lang')); if (l === 'de' || l === 'ru') lang = l; const th = localStorage.getItem(LS('theme')); if (th === 'light' || th === 'dark') theme = th; } catch (e) { /* */ }
+      applyTheme();
+      api = await makeApi();
+      const st = await call('getSettings');
+      if (st.lang === 'de' || st.lang === 'ru') lang = st.lang;
+      if (st.theme === 'light' || st.theme === 'dark') { theme = st.theme; applyTheme(); }
+      document.documentElement.lang = lang;
+      info = await call('info');
+      if (!info.products && window.Core) info.products = window.Core.PRODUCT_GROUPS;
+      if (api.mode === 'web' && info.cloud) cloud = await api.call('cloudState');
+      renderSide();
+      await render();
+      renderBanner();
+      const inv = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash);
+      if (inv && window.PPCloud) openInvite(inv[1]);
+      else if (window.PPCloud) await recoveryAusLink();
+      window.addEventListener('hashchange', () => { const m = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash); if (!window.PPCloud) return; if (m) openInvite(m[1]); else recoveryAusLink(); });
+    } catch (e) {
+      $('#main').innerHTML = `<div class="loading">${esc(t('Fehler beim Start: ', 'Ошибка запуска: '))}${esc(e.message || e)}</div>`;
+    }
+  })();
+})();
