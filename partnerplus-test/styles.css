@@ -547,3 +547,21 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .mb-leer { color: var(--side-mute); padding: 0 0 0 20px; }
 @media (pointer: coarse) { .mb-item { padding: 8px 6px; } }
 @media (max-width: 760px) { .msgbox { margin: 8px 0 0; } .mb-item { display: inline-block; width: auto; max-width: 48%; vertical-align: top; } }
+
+/* 0.14: Chat-Vorschau beim Überfahren – Karte im App-Stil: Kopf, Nachrichten (eigene blau, neue rot), Fuß */
+.tip.rich { background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); padding: 0; width: 330px; max-width: calc(100vw - 16px); border-radius: 10px; overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.18); white-space: normal; }
+.ct-head { display: flex; align-items: center; gap: 7px; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 650; }
+.ct-head svg { color: var(--accent); flex: none; }
+.ct-titel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-anz { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 9px; background: var(--line); color: var(--ink-2); font-size: 11px; font-weight: 600; text-align: center; }
+.ct-liste { display: flex; flex-direction: column; gap: 5px; padding: 8px; }
+.ct-msg { padding: 6px 9px 7px 10px; border-left: 3px solid var(--line-2); border-radius: 3px 6px 6px 3px; background: var(--surface-2); }
+.ct-msg.eigen { border-left-color: var(--accent); background: var(--accent-soft); }
+.ct-msg.neu { border-left-color: var(--bad); background: rgba(201, 42, 42, .07); }
+.ct-kopf { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; line-height: 1.3; }
+.ct-kopf b { font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ct-msg.eigen .ct-kopf b { color: var(--accent); }
+.ct-neu { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--bad); }
+.ct-kopf time { margin-left: auto; color: var(--ink-3); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ct-text { margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: var(--ink); white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ct-fuss { padding: 6px 12px 8px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 11px; }

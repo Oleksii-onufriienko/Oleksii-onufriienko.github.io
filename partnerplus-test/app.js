@@ -33,6 +33,14 @@
   // Schwebender Hinweis (fährt kurz ein, wird nie abgeschnitten)
   const tip = document.createElement('div'); tip.id = 'tip'; tip.className = 'tip'; tip.hidden = true; document.body.appendChild(tip);
   let tipEl = null, tipTimer = null;
+  // Reicher Hinweis (Chat-Vorschau): Funktion liefert fertiges, escaptes HTML oder null → sonst reiner Text
+  let tipHtml = null;
+  const tipFill = el => {
+    const h = tipHtml ? tipHtml(el) : null;
+    if (h) { tip.innerHTML = h; tip.classList.remove('note'); tip.classList.add('rich'); }
+    else { tip.textContent = el.dataset.tip; tip.classList.remove('rich'); tip.classList.toggle('note', !!el.dataset.note); }
+    return !!h;
+  };
   document.addEventListener('mouseover', e => {
     const el = e.target.closest('[data-tip]');
     if (el === tipEl) return;
@@ -40,7 +48,7 @@
     if (!el) return;
     tipTimer = setTimeout(() => {
       if (!el.isConnected) return;
-      tip.textContent = el.dataset.tip; tip.classList.toggle('note', !!el.dataset.note); tip.hidden = false;
+      tipFill(el); tip.hidden = false;
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
       let x = r.left, y = r.bottom + 6;
       if (el.closest('nav')) { x = r.right + 8; y = r.top + (r.height - h) / 2; }
@@ -56,11 +64,11 @@
   document.addEventListener('touchstart', e => {
     const el = e.target.closest('[data-tip]'); clearTimeout(pressTimer); if (!el) return;
     pressTimer = setTimeout(() => {
-      tip.textContent = el.dataset.tip; tip.classList.toggle('note', !!el.dataset.note); tip.hidden = false;
+      const reich = tipFill(el); tip.hidden = false;
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
       let x = Math.max(8, Math.min(r.left, innerWidth - w - 8)), y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
       tip.style.left = x + 'px'; tip.style.top = y + 'px'; requestAnimationFrame(() => tip.classList.add('in'));
-      clearTimeout(hideTimer); hideTimer = setTimeout(() => { tip.hidden = true; tip.classList.remove('in'); }, 2500);
+      clearTimeout(hideTimer); hideTimer = setTimeout(() => { tip.hidden = true; tip.classList.remove('in'); }, reich ? 6000 : 2500);
     }, 450);
   }, { passive: true });
   document.addEventListener('click', () => { tip.hidden = true; tip.classList.remove('in'); clearTimeout(tipTimer); }, true);
@@ -791,6 +799,31 @@
   const chatTip = f => [t(`Nachrichten (${f.anzahl}) – neueste zuerst:`, `Сообщения (${f.anzahl}) — новые сверху:`),
     ...(f.verlauf || []).map(v => `${fmtKurz(v.zeit)} · ${v.eigen ? t('ich', 'я') : v.autor}: ${v.text}`),
     f.anzahl > (f.verlauf || []).length ? '…' : ''].filter(Boolean).join('\n');
+  /** Datum kurz und lesbar: heute 17:42 · gestern 09:10 · 03.12. 14:05 */
+  const fmtChat = iso => {
+    if (!iso) return '';
+    const d = new Date(iso), jetzt = new Date(), uhr = d.toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'de-DE', { hour: '2-digit', minute: '2-digit' });
+    const tag = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), diff = Math.round((tag(jetzt) - tag(d)) / 864e5);
+    if (diff === 0) return `${t('heute', 'сегодня')} ${uhr}`;
+    if (diff === 1) return `${t('gestern', 'вчера')} ${uhr}`;
+    return `${d.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'de-DE', { day: '2-digit', month: '2-digit', year: d.getFullYear() === jetzt.getFullYear() ? undefined : '2-digit' })} ${uhr}`;
+  };
+  /** Chat-Vorschau beim Überfahren: Kopf mit Kunde und Anzahl, je Nachricht Autor · Zeit und Text; neu = rot, eigene = blau */
+  tipHtml = el => {
+    if (!el.classList || !el.classList.contains('hat-chat') || !chatAn()) return null;
+    const tr = el.closest('tr[data-id]'), c = tr && state.contacts.find(x => x.id === +tr.dataset.id), f = c && chat.map[c.uid];
+    if (!f) return null;
+    const verlauf = f.verlauf || [];
+    let neu = f.ungelesen || 0;
+    const msgs = verlauf.map(v => {
+      const istNeu = !v.eigen && neu > 0; if (istNeu) neu--;
+      return `<div class="ct-msg${v.eigen ? ' eigen' : ''}${istNeu ? ' neu' : ''}"><div class="ct-kopf"><b>${esc(v.eigen ? t('Ich', 'Я') : v.autor)}</b>${istNeu ? `<span class="ct-neu">${esc(t('neu', 'новое'))}</span>` : ''}<time>${esc(fmtChat(v.zeit))}</time></div><div class="ct-text">${esc(v.text)}</div></div>`;
+    }).join('');
+    const mehr = f.anzahl - verlauf.length;
+    return `<div class="ct-head">${CHAT_SVG}<span class="ct-titel">${esc(c.name || '—')}</span><span class="ct-anz">${f.anzahl}</span></div>
+      <div class="ct-liste">${msgs}</div>
+      <div class="ct-fuss">${mehr > 0 ? esc(t(`+ ${mehr} ältere · `, `+ ещё ${mehr} · `)) : ''}${esc(t('Klick öffnet den Chat', 'Клик открывает чат'))}</div>`;
+  };
   /** Rotes Dreieck, Zähler und Vorschau an den Namen setzen (ohne die Tabelle neu zu zeichnen) */
   function chatDeko() {
     if (!chatAn() || state.view !== 'kontakte' || chat.owner !== chatOwner()) return;
