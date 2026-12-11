@@ -599,7 +599,17 @@
       if (f.q) { const q = f.q.toLowerCase(); if (!COLS.some(col => String(c[col.f] == null ? '' : c[col.f]).toLowerCase().includes(q))) return false; }
       return true;
     });
-    if (f.sort) {
+    if (f.sort === 'chat') {
+      // Nach Nachrichten: zuerst Kunden mit ungelesenen, dann nach der neuesten Nachricht anderer (z. B. vom Betreuer),
+      // dann nach der neuesten überhaupt; Kunden ohne Nachrichten bleiben in ihrer Reihenfolge unten
+      const mp = chatAn() && chat.owner === chatOwner() ? chat.map : {};
+      const key = c => { const x = c.uid && mp[c.uid]; return x ? [x.ungelesen > 0 ? 1 : 0, x.letzte_fremd || '', x.letzte || ''] : null; };
+      rows = rows.map((c, i) => [c, key(c), i]).sort((A, B) => {
+        const a = A[1], b = B[1];
+        if (!a || !b) return a ? -1 : b ? 1 : A[2] - B[2];
+        return (b[0] - a[0]) || b[1].localeCompare(a[1]) || b[2].localeCompare(a[2]) || A[2] - B[2];
+      }).map(x => x[0]);
+    } else if (f.sort) {
       const k = f.sort;
       rows = rows.slice().sort((a, b) => {
         let x = a[k], y = b[k];
@@ -618,6 +628,9 @@
   const bisText = c => [fmtDatum(c.bis_datum), BIS_ORTE.filter(o => bisOrte(c).includes(o.key)).map(o => o.label).join(', ')].filter(Boolean).join(' · ');
   const bisTd = c => `<td class="c bis-td"${c.bis && bisHatDaten(c) ? ` data-tip="${esc('BIS: ' + bisText(c))}"` : ''}>${xBtn('bis', c.bis)}${c.bis && bisHatDaten(c) ? '<i class="bis-mk"></i>' : ''}</td>`;
   const CHAT_SVG = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/></svg>';
+  // Chat-Zustand am Kunden: alles gelesen (Haken) · meine Nachricht wartet aufs Lesen (drei Punkte)
+  const CHAT_OK_SVG = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/><path d="M6.6 7.6l2.2 2.2 4.4-4.4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHAT_WAIT_SVG = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/><circle cx="6.8" cy="7.5" r="1.15" fill="#fff"/><circle cx="10" cy="7.5" r="1.15" fill="#fff"/><circle cx="13.2" cy="7.5" r="1.15" fill="#fff"/></svg>';
   function contactRow(c, i) {
     return `<tr data-id="${c.id}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
       const v = c[col.f];
@@ -656,13 +669,14 @@
         <span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length} контактов` : `<b>${rows.length}</b> von ${state.contacts.length} Kontakten`}</span>
       </div>
       <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
-        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th>
+        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' && chatAn() ? `<button class="chat-sort${f.sort === 'chat' ? ' on' : ''}" data-chatsort data-tip="${esc(f.sort === 'chat' ? t('Sortierung nach Nachrichten aufheben', 'Отменить сортировку по сообщениям') : t('Nach Nachrichten sortieren: neue und frische zuerst', 'Сортировать по сообщениям: новые и свежие сверху'))}">${CHAT_SVG}${f.sort === 'chat' ? '<span>▼</span>' : ''}</button>` : ''}</th>`).join('')}<th></th>
       </tr></thead><tbody>
         ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots('RBGO', false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
         ${rows.map(contactRow).join('') || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
       </tbody></table></div>
       <datalist id="refs">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
       ${legend()}
+      ${chatAn() ? `<div class="legend chat-legend"><b>${L('Nachrichten:', 'Сообщения:')}</b><span class="item"><span class="chat-n">2</span>${L('neu für dich', 'новые для тебя')}</span><span class="item"><span class="lg-ic offen">${CHAT_WAIT_SVG}</span>${L('deine Nachricht noch nicht gelesen', 'твоё сообщение ещё не прочитано')}</span><span class="item"><span class="lg-ic ok">${CHAT_OK_SVG}</span>${L('alles gelesen', 'всё прочитано')}</span><span class="muted">· ${L('Roter Winkel am Namen = es gibt Nachrichten.', 'Красный уголок у имени = есть сообщения.')}</span></div>` : ''}
       <div class="legend"><b>${L('Abkürzungen:', 'Сокращения:')}</b> ${esc(t('LP = Lebenspartner/in · BIS = Berufsinformationsseminar · EFS = Einführungsseminar (nach dem BIS) · VIP = VIP-Kunde · VM = Vermögensberater',
         'LP = спутник жизни (Lebenspartner) · BIS = информационный семинар о профессии · EFS = вводный семинар (после BIS) · VIP = VIP-клиент · VM = финансовый консультант (Vermögensberater)'))}</div>`;
 
@@ -684,6 +698,8 @@
       if (f.sort === k) { if (f.dir === 1) f.dir = -1; else { f.sort = null; f.dir = 1; } } else { f.sort = k; f.dir = 1; }
       viewKontakte();
     });
+    const cs = m.querySelector('[data-chatsort]');
+    if (cs) cs.onclick = e => { e.stopPropagation(); if (f.sort === 'chat') f.sort = null; else { f.sort = 'chat'; f.dir = 1; } viewKontakte(); };
     stickCols(m);
     if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; }
     chatDeko(); chatLaden();
@@ -808,7 +824,18 @@
     if (diff === 1) return `${t('gestern', 'вчера')} ${uhr}`;
     return `${d.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'de-DE', { day: '2-digit', month: '2-digit', year: d.getFullYear() === jetzt.getFullYear() ? undefined : '2-digit' })} ${uhr}`;
   };
-  /** Chat-Vorschau beim Überfahren: Kopf mit Kunde und Anzahl, je Nachricht Autor · Zeit und Text; neu = rot, eigene = blau */
+  /** Zustand eines Fadens aus meiner Sicht: neu (ungelesen für mich) · offen (meine Nachricht noch nicht gelesen) · ok (alles gelesen) */
+  // Ältere Server ohne Lesestatus (vor 0003) liefern kein „offen“ → Zustand unbekannt, Darstellung wie bisher
+  const chatStatus = f => (!f ? '' : f.ungelesen > 0 ? 'neu' : f.offen == null ? 'da' : f.offen > 0 ? 'offen' : 'ok');
+  const chatStatusHtml = f => {
+    const st = chatStatus(f);
+    if (st === 'neu') return `<span class="ct-st neu">${esc(t(`${f.ungelesen} neu`, `${f.ungelesen} новых`))}</span>`;
+    if (st === 'offen') return `<span class="ct-st offen">${esc(t('noch nicht gelesen', 'ещё не прочитано'))}</span>`;
+    if (st === 'ok') return `<span class="ct-st ok">✓ ${esc(t('alles gelesen', 'всё прочитано'))}</span>`;
+    return '';
+  };
+  const eigenStatus = g => (g ? `<span class="m-st ok">✓ ${esc(t('gelesen', 'прочитано'))}</span>` : `<span class="m-st offen">${esc(t('nicht gelesen', 'не прочитано'))}</span>`);
+  /** Chat-Vorschau beim Überfahren: Kopf mit Kunde und Zustand, je Nachricht Autor · Zeit und Text; neu = rot, eigene = blau */
   tipHtml = el => {
     if (!el.classList || !el.classList.contains('hat-chat') || !chatAn()) return null;
     const tr = el.closest('tr[data-id]'), c = tr && state.contacts.find(x => x.id === +tr.dataset.id), f = c && chat.map[c.uid];
@@ -817,23 +844,24 @@
     let neu = f.ungelesen || 0;
     const msgs = verlauf.map(v => {
       const istNeu = !v.eigen && neu > 0; if (istNeu) neu--;
-      return `<div class="ct-msg${v.eigen ? ' eigen' : ''}${istNeu ? ' neu' : ''}"><div class="ct-kopf"><b>${esc(v.eigen ? t('Ich', 'Я') : v.autor)}</b>${istNeu ? `<span class="ct-neu">${esc(t('neu', 'новое'))}</span>` : ''}<time>${esc(fmtChat(v.zeit))}</time></div><div class="ct-text">${esc(v.text)}</div></div>`;
+      return `<div class="ct-msg${v.eigen ? ' eigen' : ''}${istNeu ? ' neu' : ''}"><div class="ct-kopf"><b>${esc(v.eigen ? t('Ich', 'Я') : v.autor)}</b>${istNeu ? `<span class="ct-neu">${esc(t('neu', 'новое'))}</span>` : ''}${v.eigen && v.gelesen != null ? eigenStatus(v.gelesen) : ''}<time>${esc(fmtChat(v.zeit))}</time></div><div class="ct-text">${esc(v.text)}</div></div>`;
     }).join('');
     const mehr = f.anzahl - verlauf.length;
-    return `<div class="ct-head">${CHAT_SVG}<span class="ct-titel">${esc(c.name || '—')}</span><span class="ct-anz">${f.anzahl}</span></div>
+    return `<div class="ct-head">${CHAT_SVG}<span class="ct-titel">${esc(c.name || '—')}</span>${chatStatusHtml(f)}</div>
       <div class="ct-liste">${msgs}</div>
-      <div class="ct-fuss">${mehr > 0 ? esc(t(`+ ${mehr} ältere · `, `+ ещё ${mehr} · `)) : ''}${esc(t('Klick öffnet den Chat', 'Клик открывает чат'))}</div>`;
+      <div class="ct-fuss">${esc(t(`${f.anzahl} ${f.anzahl === 1 ? 'Nachricht' : 'Nachrichten'}`, `Сообщений: ${f.anzahl}`))}${mehr > 0 ? esc(t(` (${verlauf.length} neueste gezeigt)`, ` (показаны ${verlauf.length} последних)`)) : ''} · ${esc(t('Klick öffnet den Chat', 'Клик открывает чат'))}</div>`;
   };
   /** Rotes Dreieck, Zähler und Vorschau an den Namen setzen (ohne die Tabelle neu zu zeichnen) */
   function chatDeko() {
     if (!chatAn() || state.view !== 'kontakte' || chat.owner !== chatOwner()) return;
     document.querySelectorAll('#ct tbody tr[data-id]').forEach(tr => {
       const c = state.contacts.find(x => x.id === +tr.dataset.id), td = tr.querySelector('td.name-td'); if (!c || !td) return;
-      const f = chat.map[c.uid];
-      td.classList.toggle('hat-chat', !!f); td.classList.toggle('chat-neu', !!(f && f.ungelesen));
+      const f = chat.map[c.uid], st = chatStatus(f);
+      td.classList.toggle('hat-chat', !!f);
+      td.classList.toggle('chat-neu', st === 'neu'); td.classList.toggle('chat-offen', st === 'offen'); td.classList.toggle('chat-ok', st === 'ok');
       if (f) { td.dataset.tip = chatTip(f); td.dataset.note = '1'; } else { delete td.dataset.tip; delete td.dataset.note; }
       const b = td.querySelector('.chat-btn');
-      if (b) b.innerHTML = f && f.ungelesen ? `<span class="chat-n">${f.ungelesen}</span>` : CHAT_SVG;
+      if (b) b.innerHTML = st === 'neu' ? `<span class="chat-n">${f.ungelesen}</span>` : st === 'offen' ? CHAT_WAIT_SVG : st === 'ok' ? CHAT_OK_SVG : CHAT_SVG;
     });
   }
   async function chatLaden(force) {
@@ -847,7 +875,7 @@
         if (chatOwner() !== owner) return;
         chat.owner = owner; chat.zeit = Date.now();
         chat.map = Object.fromEntries((rows || []).map(r => [r.kontakt_uid, r]));
-        chatDeko();
+        if (state.view === 'kontakte' && state.f.sort === 'chat') viewKontakte(); else chatDeko();
       } catch (e) { /* offline: ohne Nachrichten weiter */ }
       finally { chat.laedt = null; }
     })();
@@ -869,13 +897,19 @@
     const liste = box.querySelector('.chat-liste'), err = box.querySelector('.err'), form = box.querySelector('#chatForm');
     let nachr = [];
     const zeichnen = () => {
-      liste.innerHTML = nachr.length ? nachr.map(n => `<div class="msg${n.eigen ? ' eigen' : ''}"><div class="msg-kopf"><b>${esc(n.eigen ? t('Ich', 'Я') : n.autor)}</b><span>${esc(fmtDT(n.zeit))}</span></div><div class="msg-text">${esc(n.inhalt != null ? n.inhalt : n.text)}</div></div>`).join('')
+      liste.innerHTML = nachr.length ? nachr.map(n => `<div class="msg${n.eigen ? ' eigen' : ''}"><div class="msg-kopf"><b>${esc(n.eigen ? t('Ich', 'Я') : n.autor)}</b><span>${esc(fmtDT(n.zeit))}${n.eigen && n.gelesen != null ? ' · ' + eigenStatus(n.gelesen) : ''}</span></div><div class="msg-text">${esc(n.inhalt != null ? n.inhalt : n.text)}</div></div>`).join('')
         : `<div class="muted">${esc(t('Noch keine Nachrichten. Schreib die erste – sie sehen du, dein Partner und seine Betreuer.', 'Сообщений пока нет. Напиши первое — его увидят ты, партнёр и его Betreuer.'))}</div>`;
     };
     try {
       nachr = await api.call('nachrichtenLesen', owner, c.uid, true);
       zeichnen();
-      const f = chat.map[c.uid]; if (f) { f.ungelesen = 0; chatDeko(); }
+      const f = chat.map[c.uid];
+      if (f) {
+        const mitStatus = nachr.some(n => n.gelesen != null);
+        f.ungelesen = 0; if (mitStatus) f.offen = nachr.filter(n => n.eigen && !n.gelesen).length;
+        f.verlauf = nachr.slice(0, 5).map(n => ({ zeit: n.zeit, autor: n.autor, text: n.inhalt != null ? n.inhalt : n.text, eigen: n.eigen, gelesen: n.gelesen }));
+        chatDeko();
+      }
       ungelesenLaden();
     } catch (e) { liste.innerHTML = `<div class="muted">${esc(errText(e))}</div>`; }
     form.onsubmit = async ev => {
@@ -885,10 +919,16 @@
       busy(btn, true);
       try {
         const n = await api.call('nachrichtSchreiben', owner, c.uid, txt);
+        // Lesestatus nur zeigen, wenn der Server ihn kennt (0003). Ohne Empfänger (eigene Kunden, kein Betreuer darüber)
+        // ist eine Nachricht eine Notiz und gilt als gelesen. Danach den Stand vom Server holen.
+        const ohneEmpf = !!(cloud.partner && owner === cloud.partner.id && !cloud.partner.betreuer_id);
+        const vorher = chat.map[c.uid], mitStatus = nachr.some(x => x.gelesen != null) || !!(vorher && vorher.offen != null);
+        if (mitStatus) n.gelesen = ohneEmpf;
         nachr.unshift(n); zeichnen(); ta.value = '';
-        const f = chat.map[c.uid] || (chat.map[c.uid] = { kontakt_uid: c.uid, anzahl: 0, ungelesen: 0, verlauf: [] });
-        f.anzahl++; f.letzte = n.zeit; f.verlauf = [{ zeit: n.zeit, autor: n.autor, text: n.text, eigen: true }, ...(f.verlauf || [])].slice(0, 5);
-        chatDeko();
+        const f = vorher || (chat.map[c.uid] = { kontakt_uid: c.uid, anzahl: 0, ungelesen: 0, verlauf: [] });
+        f.anzahl++; f.letzte = n.zeit; if (mitStatus && !ohneEmpf) f.offen = (f.offen || 0) + 1;
+        f.verlauf = [{ zeit: n.zeit, autor: n.autor, text: n.text, eigen: true, gelesen: n.gelesen }, ...(f.verlauf || [])].slice(0, 5);
+        chatDeko(); chatLaden(true);
       } catch (ex) { err.textContent = errText(ex); err.hidden = false; }
       busy(btn, false);
     };
