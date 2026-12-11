@@ -869,10 +869,17 @@
   }
   function renderMsgBox() {
     const el = $('#msgbox'); if (!el) return;
-    const u = chat.ungelesen || [];
-    if (!chatAn() || !u.length) { el.hidden = true; el.innerHTML = ''; return; }
-    const ich = cloud.partner.id, summe = u.reduce((a, x) => a + x.anzahl, 0), zeig = u.slice(0, 4);
+    const u = chatAn() ? chat.ungelesen || [] : [];
+    // Immer sichtbar (Wunsch Oleksii 11.12.): ohne neue Nachrichten ruhig und grau, ohne Anmeldung mit Hinweis
+    if (!api || api.mode !== 'web') { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
+    el.classList.toggle('leer', !u.length);
+    if (!u.length) {
+      el.innerHTML = `<div class="mb-head"${tipA('Hier erscheinen neue Nachrichten zu Kunden', 'Здесь появляются новые сообщения по клиентам')}>${CHAT_SVG}<span>${esc(t('Neue Nachrichten', 'Новые сообщения'))}</span></div>
+        <div class="mb-leer">${esc(chatAn() ? t('Keine ungelesenen', 'Непрочитанных нет') : t('Nach der Anmeldung', 'После входа в аккаунт'))}</div>`;
+      return;
+    }
+    const ich = cloud.partner.id, summe = u.reduce((a, x) => a + x.anzahl, 0), zeig = u.slice(0, 4);
     el.innerHTML = `<div class="mb-head"${tipA('Ungelesene Nachrichten zu Kunden', 'Непрочитанные сообщения по клиентам')}>${CHAT_SVG}<span>${esc(t('Neue Nachrichten', 'Новые сообщения'))}</span><span class="mb-n">${summe}</span></div>
       ${zeig.map((x, i) => `<button class="mb-item" data-mb="${i}" title="${esc(`${x.letzter_autor}: ${x.letzter_text}`)}"><span class="mb-name">${esc(x.kontakt_name || '—')}${x.anzahl > 1 ? ` <i>${x.anzahl}</i>` : ''}</span><small>${esc(x.owner_id === ich ? x.letzter_autor : t('bei ', 'у ') + x.owner_name)}</small></button>`).join('')}
       ${u.length > zeig.length ? `<div class="mb-mehr">${esc(t(`+ ${u.length - zeig.length} weitere`, `+ ещё ${u.length - zeig.length}`))}</div>` : ''}`;

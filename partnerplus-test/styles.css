@@ -542,5 +542,8 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .mb-name i { font-style: normal; color: #e03131; font-weight: 700; }
 .mb-item small { display: block; color: var(--side-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mb-mehr { color: var(--side-mute); padding: 2px 6px; }
+.msgbox.leer .mb-head { color: var(--side-ink); font-weight: 600; margin-bottom: 2px; }
+.msgbox.leer .mb-head svg { color: var(--side-mute); }
+.mb-leer { color: var(--side-mute); padding: 0 0 0 20px; }
 @media (pointer: coarse) { .mb-item { padding: 8px 6px; } }
 @media (max-width: 760px) { .msgbox { margin: 8px 0 0; } .mb-item { display: inline-block; width: auto; max-width: 48%; vertical-align: top; } }
