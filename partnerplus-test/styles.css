@@ -500,7 +500,7 @@ body.umgebung-test .brand .logo { background: #d9480f; }
 body.umgebung-test #brandSub { color: #d9480f; font-weight: 700; }
 @media (max-width: 760px) { body.umgebung-test #app { height: auto; } }
 
-/* ---------- 0.14: Selektion „Führungsposition“, BIS mit Datum/Ort, Nachrichten zu Kunden ---------- */
+/* ---------- 0.14: Selektion „Fürsprecher“ (bis 0.14.6 „Führungsposition“), BIS mit Datum/Ort, Nachrichten zu Kunden ---------- */
 .tip.note { max-width: 320px; }
 .grid td.bis-td { position: relative; }
 .bis-mk { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
