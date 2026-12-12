@@ -7,9 +7,14 @@
   const MONTHS_RU = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
   const SEL = (window.Core && window.Core.SELEKTION) || [
     { key: 'R', color: '#e03131', label: 'Heißer Kontakt', ru: 'Горячий контакт' }, { key: 'B', color: '#1c6dd0', label: 'Autorität', ru: 'Авторитет' },
-    { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' }, { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' }];
+    { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' }, { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' },
+    { key: 'F', color: '#9c36b5', label: 'Führungsposition', ru: 'Руководящая должность' }];
   const now = new Date();
   const TOUCH = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  // Umgebung: Produktiv oder Test (umgebung.js, beim Bauen erzeugt). Test hat eigenen Speicher auf dem Gerät.
+  const UMG = window.PP_UMGEBUNG || { ziel: 'prod' };
+  const TEST = UMG.ziel === 'test';
+  const LS = k => (UMG.speicher || 'pp-') + k;
 
   // ---------- Sprache ----------
   // lang = Sprache der Oberfläche. Beim Überfahren zeigt ein Hinweis die jeweils andere Sprache.
@@ -29,6 +34,14 @@
   // Schwebender Hinweis (fährt kurz ein, wird nie abgeschnitten)
   const tip = document.createElement('div'); tip.id = 'tip'; tip.className = 'tip'; tip.hidden = true; document.body.appendChild(tip);
   let tipEl = null, tipTimer = null;
+  // Reicher Hinweis (Chat-Vorschau): Funktion liefert fertiges, escaptes HTML oder null → sonst reiner Text
+  let tipHtml = null;
+  const tipFill = el => {
+    const h = tipHtml ? tipHtml(el) : null;
+    if (h) { tip.innerHTML = h; tip.classList.remove('note'); tip.classList.add('rich'); }
+    else { tip.textContent = el.dataset.tip; tip.classList.remove('rich'); tip.classList.toggle('note', !!el.dataset.note); }
+    return !!h;
+  };
   document.addEventListener('mouseover', e => {
     const el = e.target.closest('[data-tip]');
     if (el === tipEl) return;
@@ -36,7 +49,7 @@
     if (!el) return;
     tipTimer = setTimeout(() => {
       if (!el.isConnected) return;
-      tip.textContent = el.dataset.tip; tip.classList.toggle('note', !!el.dataset.note); tip.hidden = false;
+      tipFill(el); tip.hidden = false;
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
       let x = r.left, y = r.bottom + 6;
       if (el.closest('nav')) { x = r.right + 8; y = r.top + (r.height - h) / 2; }
@@ -52,11 +65,11 @@
   document.addEventListener('touchstart', e => {
     const el = e.target.closest('[data-tip]'); clearTimeout(pressTimer); if (!el) return;
     pressTimer = setTimeout(() => {
-      tip.textContent = el.dataset.tip; tip.classList.toggle('note', !!el.dataset.note); tip.hidden = false;
+      const reich = tipFill(el); tip.hidden = false;
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
       let x = Math.max(8, Math.min(r.left, innerWidth - w - 8)), y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
       tip.style.left = x + 'px'; tip.style.top = y + 'px'; requestAnimationFrame(() => tip.classList.add('in'));
-      clearTimeout(hideTimer); hideTimer = setTimeout(() => { tip.hidden = true; tip.classList.remove('in'); }, 2500);
+      clearTimeout(hideTimer); hideTimer = setTimeout(() => { tip.hidden = true; tip.classList.remove('in'); }, reich ? 6000 : 2500);
     }, 450);
   }, { passive: true });
   document.addEventListener('click', () => { tip.hidden = true; tip.classList.remove('in'); clearTimeout(tipTimer); }, true);
@@ -78,7 +91,7 @@
     const DBKEY = cloudOn ? 'db:' + pid : 'db', SNAPKEY = cloudOn ? 'snapshots:' + pid : 'snapshots';
     let bytes = await store.get(DBKEY);
     if (!bytes && !cloudOn) { // ältere Vorschau-Daten aus localStorage übernehmen
-      try { const s = localStorage.getItem('pp-db'); if (s) bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) { /* */ }
+      try { const s = localStorage.getItem(LS('db')); if (s) bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) { /* */ }
     }
     let db;
     try { db = bytes ? new SQL.Database(bytes) : new SQL.Database(); } catch (e) { db = new SQL.Database(); bytes = null; }
@@ -163,8 +176,8 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.13.2', schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
-      resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem('pp-db'); } catch (e) { /* */ } location.reload(); },
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
       syncNow: () => syncNow(),
@@ -244,6 +257,20 @@
       betreuerName: async id => { const r = await Cloud.get('partners?select=vorname,nachname&id=eq.' + encodeURIComponent(id)); return r && r[0] ? `${r[0].vorname} ${r[0].nachname}`.trim() : ''; },
       hinweise: () => Cloud.hinweise(),
       hinweisGelesen: id => Cloud.hinweisGelesen(id),
+      // ---- E-Mail ändern (0.14) ----
+      partnerEmail: (id, email) => Cloud.rpc('partner_email_aendern', { p_id: id, p_email: email }),
+      emailAendern: (neu, passwort) => Cloud.emailAendern(neu, passwort),
+      // ---- Nachrichten zu Kunden (0.14): Faden = Kunden eines Partners (owner) + Kontakt-uid ----
+      chatOwner: () => (view ? view.id : pid),
+      nachrichtenUebersicht: owner => Cloud.nachrichtenUebersicht(owner),
+      nachrichtenLesen: (owner, uid, gelesen) => Cloud.nachrichtenLesen(owner, uid, gelesen),
+      nachrichtSchreiben: async (owner, uid, text) => {
+        // Neuer Kontakt muss erst auf dem Server sein, sonst kennt ihn die Datenbank noch nicht
+        if (owner === pid && Sync.pendingCount(core)) await syncNow();
+        if (view && owner === view.id && view.edit && Sync.pendingCount(view.core)) await viewSync();
+        return Cloud.nachrichtSchreiben(owner, uid, text);
+      },
+      nachrichtenUngelesen: () => Cloud.nachrichtenUngelesen(),
       lastExport: () => store.get('lastExport'),
       exportExcel: async () => {
         if (!window.ExcelJS) throw new Error(t('In dieser Vorschau nicht verfügbar', 'В этом превью недоступно'));
@@ -301,7 +328,7 @@
     const memStore = { get: async k => mem.get(k), set: async (k, v) => { mem.set(k, v); }, del: async k => { mem.delete(k); } };
     return new Promise(resolve => {
       let req;
-      try { req = indexedDB.open('partnerplus', 1); } catch (e) { resolve(memStore); return; }
+      try { req = indexedDB.open(UMG.idb || 'partnerplus', 1); } catch (e) { resolve(memStore); return; }
       req.onupgradeneeded = () => req.result.createObjectStore('kv');
       req.onerror = () => resolve(memStore);
       req.onsuccess = () => {
@@ -372,10 +399,17 @@
     current_password_mismatch: ['Das bisherige Passwort stimmt nicht', 'Текущий пароль неверный'],
     current_password_required: ['Bitte das bisherige Passwort eingeben', 'Введи текущий пароль'],
     over_request_rate_limit: ['Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute.', 'Слишком много попыток за короткое время. Подожди минуту.'],
+    email_ungueltig: ['Bitte eine gültige E-Mail-Adresse eingeben', 'Введи правильный e-mail'],
+    email_gleich: ['Das ist schon die aktuelle E-Mail', 'Это и так текущий e-mail'],
+    passwort_falsch: ['Das Passwort stimmt nicht', 'Пароль неверный'],
+    konto: ['Das Konto konnte nicht geändert werden. Bitte später nochmal versuchen.', 'Не удалось изменить учётную запись. Попробуй позже ещё раз.'],
+    text_leer: ['Bitte eine Nachricht schreiben', 'Напиши сообщение'],
+    text_zu_lang: ['Die Nachricht ist zu lang (höchstens 2000 Zeichen)', 'Сообщение слишком длинное (не больше 2000 знаков)'],
+    kontakt_unbekannt: ['Dieser Kontakt ist noch nicht in der Cloud. Bitte kurz warten, bis synchronisiert ist.', 'Этого контакта ещё нет в облаке. Подожди немного, пока пройдёт синхронизация.'],
   };
   function errText(e) {
     if (!e) return '';
-    const k = e.offline ? 'offline' : [e.code, e.message].find(x => x && ERR[x]);
+    const k = e.offline ? 'offline' : [e.code, e.message, e.body && e.body.error].find(x => x && ERR[x]);
     if (k) return t(ERR[k][0], ERR[k][1]);
     if (/Invalid login credentials/i.test(e.message || '')) return t(ERR.invalid_credentials[0], ERR.invalid_credentials[1]);
     return e.message || String(e);
@@ -412,9 +446,10 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = t('Prototyp 0.13.2', 'Прототип 0.13.2');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.0', 'Прототип 0.14.0');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
+    renderMsgBox();
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
   }
@@ -431,7 +466,7 @@
   $('#lang').addEventListener('click', async e => {
     const b = e.target.closest('[data-lang]'); if (!b || b.dataset.lang === lang) return;
     lang = b.dataset.lang; document.documentElement.lang = lang;
-    try { localStorage.setItem('pp-lang', lang); } catch (err) { /* */ }
+    try { localStorage.setItem(LS('lang'), lang); } catch (err) { /* */ }
     call('saveSetting', 'lang', lang).catch(() => {});
     tip.hidden = true; tipEl = null;
     renderSide(); ansichtLeiste(); await render();
@@ -442,7 +477,7 @@
   $('#theme').addEventListener('click', e => {
     const b = e.target.closest('[data-theme-set]'); if (!b || b.dataset.themeSet === theme) return;
     theme = b.dataset.themeSet; applyTheme();
-    try { localStorage.setItem('pp-theme', theme); } catch (err) { /* */ }
+    try { localStorage.setItem(LS('theme'), theme); } catch (err) { /* */ }
     call('saveSetting', 'theme', theme).catch(() => {});
     renderSide();
   });
@@ -520,7 +555,7 @@
   // =====================================================================
   const COLS = [
     { f: 'name', de: 'Name, Vorname', ru: 'Фамилия, имя', t: 'text', w: 180, ex: 'Mustermann, Max', tipDe: 'Nachname, Vorname', tipRu: 'Фамилия, имя' },
-    { f: 'selektion', de: 'Selektion', ru: 'Селекция', t: 'sel', w: 92, ex: 'dots', tipDe: 'Kreise anklicken – siehe Legende unten', tipRu: 'Нажмите на кружки, расшифровка внизу' },
+    { f: 'selektion', de: 'Selektion', ru: 'Селекция', t: 'sel', w: 112, ex: 'dots', tipDe: 'Kreise anklicken – siehe Legende unten', tipRu: 'Нажмите на кружки, расшифровка внизу' },
     { f: 'alter_', de: 'Alter', ru: 'Возраст', t: 'num', w: 52, ex: '25' },
     { f: 'beruf', de: 'Beruf / Ausbildung', ru: 'Профессия / образование', t: 'text', w: 140, ex: 'Ingenieur' },
     { f: 'taetigkeit', de: 'Aktuelle Tätigkeit', ru: 'Текущая работа', t: 'text', w: 140, ex: 'Hausmeister' },
@@ -532,7 +567,7 @@
     { f: 'telefon', de: 'Telefon', ru: 'Телефон', t: 'text', w: 120, ex: '0176 …' },
     { f: 'kundenseminar', de: 'Kund. Seminar', ru: 'Семинар клиентов', t: 'x', ex: '×', tipDe: 'War auf einem Kundenseminar', tipRu: 'Был на семинаре для клиентов' },
     { f: 'pot_bis', de: 'Potenzial BIS', ru: 'Потенциал BIS', t: 'x', ex: '×', tipDe: 'Kandidat für das Berufsinformationsseminar (BIS)', tipRu: 'Кандидат на BIS (информационный семинар о профессии)' },
-    { f: 'bis', de: 'BIS', ru: 'BIS', t: 'x', ex: '×', tipDe: 'Berufsinformationsseminar besucht', tipRu: 'Был на BIS (информационный семинар о профессии)' },
+    { f: 'bis', de: 'BIS', ru: 'BIS', t: 'x', ex: '×', tipDe: 'Berufsinformationsseminar besucht – antippen: Datum und Ort (Online, Marburg, BBZ)', tipRu: 'Был на BIS (информационный семинар о профессии) — нажми: дата и место (Online, Marburg, BBZ)' },
     { f: 'efs', de: 'EFS', ru: 'EFS', t: 'x', ex: '×', tipDe: 'Einführungsseminar besucht (2. Teil nach dem BIS)', tipRu: 'Был на EFS (вводный семинар, вторая часть после BIS)' },
     { f: 'kunde', de: 'Kunde', ru: 'Клиент', t: 'x', ex: '×', tipDe: 'Ist Kunde → erscheint im Kundenbestand', tipRu: 'Клиент → появляется в клиентской базе' },
     { f: 'vm', de: 'VM', ru: 'VM', t: 'x', ex: '', tipDe: 'Ist Vermögensberater (VM) geworden', tipRu: 'Стал финансовым консультантом (VM)' },
@@ -565,7 +600,17 @@
       if (f.q) { const q = f.q.toLowerCase(); if (!COLS.some(col => String(c[col.f] == null ? '' : c[col.f]).toLowerCase().includes(q))) return false; }
       return true;
     });
-    if (f.sort) {
+    if (f.sort === 'chat') {
+      // Nach Nachrichten: zuerst Kunden mit ungelesenen, dann nach der neuesten Nachricht anderer (z. B. vom Betreuer),
+      // dann nach der neuesten überhaupt; Kunden ohne Nachrichten bleiben in ihrer Reihenfolge unten
+      const mp = chatAn() && chat.owner === chatOwner() ? chat.map : {};
+      const key = c => { const x = c.uid && mp[c.uid]; return x ? [x.ungelesen > 0 ? 1 : 0, x.letzte_fremd || '', x.letzte || ''] : null; };
+      rows = rows.map((c, i) => [c, key(c), i]).sort((A, B) => {
+        const a = A[1], b = B[1];
+        if (!a || !b) return a ? -1 : b ? 1 : A[2] - B[2];
+        return (b[0] - a[0]) || b[1].localeCompare(a[1]) || b[2].localeCompare(a[2]) || A[2] - B[2];
+      }).map(x => x[0]);
+    } else if (f.sort) {
       const k = f.sort;
       rows = rows.slice().sort((a, b) => {
         let x = a[k], y = b[k];
@@ -576,9 +621,22 @@
     }
     return rows;
   }
+  // BIS mit Datum und Ort (0.14)
+  const BIS_ORTE = (window.Core && window.Core.BIS_ORTE) || [{ key: 'online', label: 'Online' }, { key: 'marburg', label: 'Marburg' }, { key: 'bbz', label: 'BBZ' }];
+  const bisOrte = c => String(c.bis_ort || '').split(',').map(x => x.trim()).filter(Boolean);
+  const bisHatDaten = c => !!(String(c.bis_datum || '').trim() || bisOrte(c).length);
+  const fmtDatum = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : (d || ''); };
+  const bisText = c => [fmtDatum(c.bis_datum), BIS_ORTE.filter(o => bisOrte(c).includes(o.key)).map(o => o.label).join(', ')].filter(Boolean).join(' · ');
+  const bisTd = c => `<td class="c bis-td"${c.bis && bisHatDaten(c) ? ` data-tip="${esc('BIS: ' + bisText(c))}"` : ''}>${xBtn('bis', c.bis)}${c.bis && bisHatDaten(c) ? '<i class="bis-mk"></i>' : ''}</td>`;
+  const CHAT_SVG = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/></svg>';
+  // Chat-Zustand am Kunden: alles gelesen (Haken) · meine Nachricht wartet aufs Lesen (drei Punkte)
+  const CHAT_OK_SVG = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/><path d="M6.6 7.6l2.2 2.2 4.4-4.4" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHAT_WAIT_SVG = '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/><circle cx="6.8" cy="7.5" r="1.15" fill="#fff"/><circle cx="10" cy="7.5" r="1.15" fill="#fff"/><circle cx="13.2" cy="7.5" r="1.15" fill="#fff"/></svg>';
   function contactRow(c, i) {
     return `<tr data-id="${c.id}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
       const v = c[col.f];
+      if (col.f === 'bis') return bisTd(c);
+      if (col.f === 'name' && chatAn()) return `<td class="sl name-td" style="min-width:${col.w}px"><input class="cell" data-f="name" value="${esc(v)}"><button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button></td>`;
       if (col.t === 'x') return `<td class="c">${xBtn(col.f, v)}</td>`;
       if (col.t === 'sel') return `<td>${dots(c.selektion || '', true)}</td>`;
       const cls = col.t === 'num' ? 'cell num' : 'cell';
@@ -588,6 +646,10 @@
   }
   async function viewKontakte() {
     const f = state.f;
+    // Tabelle bleibt beim Neuzeichnen (Sortieren, Filtern, Synchronisation) an derselben Stelle stehen
+    const tabKey = 'kontakte:' + (ansicht ? ansicht.id : 'ich');
+    const altW = $('#main .tablewrap');
+    const halt = altW && altW.dataset.v === tabKey ? { l: altW.scrollLeft, t: altW.scrollTop, m: $('#main').scrollTop } : null;
     const refs = {};
     state.contacts.forEach(c => { const r = (c.empf_von || '').trim(); if (r) refs[r] = (refs[r] || 0) + 1; });
     const refOpts = Object.entries(refs).sort((a, b) => b[1] - a[1]);
@@ -607,14 +669,15 @@
         ${f.chips.size || f.colors.size || f.ref || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : ''}
         <span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length} контактов` : `<b>${rows.length}</b> von ${state.contacts.length} Kontakten`}</span>
       </div>
-      <div class="tablewrap"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
-        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}<th></th>
+      <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
+        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' && chatAn() ? `<button class="chat-sort${f.sort === 'chat' ? ' on' : ''}" data-chatsort data-tip="${esc(f.sort === 'chat' ? t('Sortierung nach Nachrichten aufheben', 'Отменить сортировку по сообщениям') : t('Nach Nachrichten sortieren: neue und frische zuerst', 'Сортировать по сообщениям: новые и свежие сверху'))}">${CHAT_SVG}${f.sort === 'chat' ? '<span>▼</span>' : ''}</button>` : ''}</th>`).join('')}<th></th>
       </tr></thead><tbody>
-        ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots('RBGO', false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
+        ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots(SEL.map(s => s.key).join(''), false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
         ${rows.map(contactRow).join('') || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
       </tbody></table></div>
       <datalist id="refs">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
       ${legend()}
+      ${chatAn() ? `<div class="legend chat-legend"><b>${L('Nachrichten:', 'Сообщения:')}</b><span class="item"><span class="chat-n">2</span>${L('neu für dich', 'новые для тебя')}</span><span class="item"><span class="lg-ic offen">${CHAT_WAIT_SVG}</span>${L('deine Nachricht noch nicht gelesen', 'твоё сообщение ещё не прочитано')}</span><span class="item"><span class="lg-ic ok">${CHAT_OK_SVG}</span>${L('alles gelesen', 'всё прочитано')}</span><span class="muted">· ${L('Roter Winkel am Namen = es gibt Nachrichten.', 'Красный уголок у имени = есть сообщения.')}</span></div>` : ''}
       <div class="legend"><b>${L('Abkürzungen:', 'Сокращения:')}</b> ${esc(t('LP = Lebenspartner/in · BIS = Berufsinformationsseminar · EFS = Einführungsseminar (nach dem BIS) · VIP = VIP-Kunde · VM = Vermögensberater',
         'LP = спутник жизни (Lebenspartner) · BIS = информационный семинар о профессии · EFS = вводный семинар (после BIS) · VIP = VIP-клиент · VM = финансовый консультант (Vermögensberater)'))}</div>`;
 
@@ -636,7 +699,11 @@
       if (f.sort === k) { if (f.dir === 1) f.dir = -1; else { f.sort = null; f.dir = 1; } } else { f.sort = k; f.dir = 1; }
       viewKontakte();
     });
+    const cs = m.querySelector('[data-chatsort]');
+    if (cs) cs.onclick = e => { e.stopPropagation(); if (f.sort === 'chat') f.sort = null; else { f.sort = 'chat'; f.dir = 1; } viewKontakte(); };
     stickCols(m);
+    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; }
+    chatDeko(); chatLaden();
     const tbody = m.querySelector('#ct tbody');
     tbody.addEventListener('change', async e => {
       const inp = e.target.closest('input[data-f]'); if (!inp) return;
@@ -649,7 +716,10 @@
     tbody.addEventListener('click', async e => {
       const tr = e.target.closest('tr[data-id]'); if (!tr) return;
       const id = +tr.dataset.id; const c = state.contacts.find(x => x.id === id);
+      if (e.target.closest('[data-chat]') || (e.target.matches('td.hat-chat'))) { openChat(c); return; }
+      if (ansicht && !ansicht.edit && e.target.closest('input[data-f="name"]') && chatAn()) { openChat(c); return; }
       const xb = e.target.closest('[data-x]');
+      if (xb && xb.dataset.x === 'bis') { bisKlick(c, xb.closest('td')); return; }
       if (xb) {
         const fld = xb.dataset.x; const v = c[fld] ? 0 : 1;
         Object.assign(c, await call('saveContact', { id, [fld]: v }));
@@ -673,6 +743,244 @@
     const el = $(sel); const pos = el ? el.selectionStart : 0;
     viewKontakte(); const n = $(sel); if (n) { n.focus(); n.setSelectionRange(pos, pos); }
   }
+
+  // ---------- BIS: Datum und Ort (0.14) ----------
+  // Leeres Feld antippen → Fenster mit Datum und Online / Marburg / BBZ (mehrere möglich).
+  // Angekreuztes Feld: ohne Angaben sofort aus; mit Angaben erst nachfragen (Löschen / Ändern / Abbrechen).
+  function bisZeigen(c, td) {
+    if (!td || !td.isConnected) return;
+    const n = document.createElement('tbody'); n.innerHTML = `<tr>${bisTd(c)}</tr>`;
+    td.replaceWith(n.querySelector('td'));
+  }
+  async function bisSpeichern(c, td, werte) {
+    Object.assign(c, await call('saveContact', Object.assign({ id: c.id }, werte)));
+    const neu = $(`#ct tr[data-id="${c.id}"] td.bis-td`) || td;
+    bisZeigen(c, neu); refreshNav(); updateChipCounts();
+  }
+  function bisKlick(c, td) {
+    if (ansicht && !ansicht.edit) { toast(t(ERR.nur_lesen[0], ERR.nur_lesen[1])); return; }
+    if (!c.bis) { openBisMenu(c, td, false); return; }
+    if (!bisHatDaten(c)) { bisSpeichern(c, td, { bis: 0 }); return; }
+    openBisMenu(c, td, true);
+  }
+  function openBisMenu(c, td, frage) {
+    closeCellMenu();
+    td.classList.add('sel');
+    const menu = document.createElement('div'); menu.className = 'cellmenu bismenu'; menu.id = 'cellmenu';
+    const heute = new Date().toISOString().slice(0, 10);
+    let orte = new Set(bisOrte(c));
+    const formular = () => `<div class="cm-head">BIS · ${esc(c.name || t('ohne Namen', 'без имени'))}</div>
+      <label class="cm-lbl" for="bisDatum">${L('Datum', 'Дата')}</label>
+      <input type="date" class="inp" id="bisDatum" value="${esc(c.bis_datum || heute)}">
+      <div class="cm-lbl">${L('Wo? (mehrere möglich)', 'Где? (можно несколько)')}</div>
+      <div class="bis-orte">${BIS_ORTE.map(o => `<button class="cm-opt ${orte.has(o.key) ? 'on' : ''}" data-ort="${o.key}" aria-pressed="${orte.has(o.key)}">${esc(o.label)}</button>`).join('')}</div>
+      <div class="cm-foot"><button class="btn small" data-bis="abbr">${L('Abbrechen', 'Отмена')}</button><button class="btn small primary" data-bis="ok">${L('Speichern', 'Сохранить')}</button></div>`;
+    const nachfrage = () => `<div class="cm-head">BIS · ${esc(c.name || '')}</div>
+      <p class="bis-frage">${esc(t('Die BIS-Markierung mit Datum und Ort löschen. Sicher?', 'Удаляем отметку BIS вместе с датой и местом. Уверены?'))}</p>
+      <p class="muted small">${esc(bisText(c))}</p>
+      <div class="cm-foot"><button class="btn small" data-bis="abbr">${L('Abbrechen', 'Отмена')}</button><span style="display:flex;gap:6px"><button class="btn small" data-bis="aendern">${L('Ändern', 'Изменить')}</button><button class="btn small danger" data-bis="weg">${L('Löschen', 'Удалить')}</button></span></div>`;
+    menu.innerHTML = frage ? nachfrage() : formular();
+    document.body.appendChild(menu);
+    const platz = () => {
+      const rc = td.getBoundingClientRect(); const mw = menu.offsetWidth, mh = menu.offsetHeight;
+      let x = rc.right + 6, y = rc.top;
+      if (x + mw > innerWidth - 8) x = rc.left - mw - 6;
+      if (x < 8) x = Math.max(8, Math.min(rc.left, innerWidth - mw - 8));
+      if (y + mh > innerHeight - 8) y = Math.max(8, innerHeight - mh - 8);
+      menu.style.left = x + 'px'; menu.style.top = y + 'px';
+    };
+    platz();
+    menu.addEventListener('click', async ev => {
+      const o = ev.target.closest('[data-ort]');
+      if (o) { const k = o.dataset.ort; orte.has(k) ? orte.delete(k) : orte.add(k); o.classList.toggle('on', orte.has(k)); o.setAttribute('aria-pressed', orte.has(k)); return; }
+      const b = ev.target.closest('[data-bis]'); if (!b) return;
+      const a = b.dataset.bis;
+      if (a === 'abbr') { closeCellMenu(); return; }
+      if (a === 'aendern') { menu.innerHTML = formular(); platz(); return; }
+      if (a === 'weg') { closeCellMenu(); await bisSpeichern(c, td, { bis: 0, bis_datum: '', bis_ort: '' }); return; }
+      if (a === 'ok') {
+        const d = menu.querySelector('#bisDatum').value || '';
+        closeCellMenu();
+        await bisSpeichern(c, td, { bis: 1, bis_datum: d, bis_ort: BIS_ORTE.map(x => x.key).filter(k => orte.has(k)).join(',') });
+      }
+    });
+    menu.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'bisDatum') { ev.preventDefault(); menu.querySelector('[data-bis="ok"]').click(); } });
+  }
+
+  // ---------- Nachrichten zu Kunden (0.14) ----------
+  // Ein Faden je Kunde: der Partner selbst und seine Betreuer darüber schreiben hinein. Nur mit Anmeldung (online).
+  const chatAn = () => !!(cloud && api && api.mode === 'web' && window.PPCloud);
+  const chat = { owner: null, map: {}, zeit: 0, laedt: null, ungelesen: [] };
+  const chatOwner = () => (ansicht ? ansicht.id : cloud && cloud.partner ? cloud.partner.id : null);
+  const fmtKurz = iso => (iso ? new Date(iso).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+  const chatTip = f => [t(`Nachrichten (${f.anzahl}) – neueste zuerst:`, `Сообщения (${f.anzahl}) — новые сверху:`),
+    ...(f.verlauf || []).map(v => `${fmtKurz(v.zeit)} · ${v.eigen ? t('ich', 'я') : v.autor}: ${v.text}`),
+    f.anzahl > (f.verlauf || []).length ? '…' : ''].filter(Boolean).join('\n');
+  /** Datum kurz und lesbar: heute 17:42 · gestern 09:10 · 03.12. 14:05 */
+  const fmtChat = iso => {
+    if (!iso) return '';
+    const d = new Date(iso), jetzt = new Date(), uhr = d.toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'de-DE', { hour: '2-digit', minute: '2-digit' });
+    const tag = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), diff = Math.round((tag(jetzt) - tag(d)) / 864e5);
+    if (diff === 0) return `${t('heute', 'сегодня')} ${uhr}`;
+    if (diff === 1) return `${t('gestern', 'вчера')} ${uhr}`;
+    return `${d.toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'de-DE', { day: '2-digit', month: '2-digit', year: d.getFullYear() === jetzt.getFullYear() ? undefined : '2-digit' })} ${uhr}`;
+  };
+  /** Zustand eines Fadens aus meiner Sicht: neu (ungelesen für mich) · offen (meine Nachricht noch nicht gelesen) · ok (alles gelesen) */
+  // Ältere Server ohne Lesestatus (vor 0003) liefern kein „offen“ → Zustand unbekannt, Darstellung wie bisher
+  const chatStatus = f => (!f ? '' : f.ungelesen > 0 ? 'neu' : f.offen == null ? 'da' : f.offen > 0 ? 'offen' : 'ok');
+  const chatStatusHtml = f => {
+    const st = chatStatus(f);
+    if (st === 'neu') return `<span class="ct-st neu">${esc(t(`${f.ungelesen} neu`, `${f.ungelesen} новых`))}</span>`;
+    if (st === 'offen') return `<span class="ct-st offen">${esc(t('noch nicht gelesen', 'ещё не прочитано'))}</span>`;
+    if (st === 'ok') return `<span class="ct-st ok">✓ ${esc(t('alles gelesen', 'всё прочитано'))}</span>`;
+    return '';
+  };
+  const eigenStatus = g => (g ? `<span class="m-st ok">✓ ${esc(t('gelesen', 'прочитано'))}</span>` : `<span class="m-st offen">${esc(t('nicht gelesen', 'не прочитано'))}</span>`);
+  /** Chat-Vorschau beim Überfahren: Kopf mit Kunde und Zustand, je Nachricht Autor · Zeit und Text; neu = rot, eigene = blau */
+  tipHtml = el => {
+    if (!el.classList || !el.classList.contains('hat-chat') || !chatAn()) return null;
+    const tr = el.closest('tr[data-id]'), c = tr && state.contacts.find(x => x.id === +tr.dataset.id), f = c && chat.map[c.uid];
+    if (!f) return null;
+    const verlauf = f.verlauf || [];
+    let neu = f.ungelesen || 0;
+    const msgs = verlauf.map(v => {
+      const istNeu = !v.eigen && neu > 0; if (istNeu) neu--;
+      return `<div class="ct-msg${v.eigen ? ' eigen' : ''}${istNeu ? ' neu' : ''}"><div class="ct-kopf"><b>${esc(v.eigen ? t('Ich', 'Я') : v.autor)}</b>${istNeu ? `<span class="ct-neu">${esc(t('neu', 'новое'))}</span>` : ''}${v.eigen && v.gelesen != null ? eigenStatus(v.gelesen) : ''}<time>${esc(fmtChat(v.zeit))}</time></div><div class="ct-text">${esc(v.text)}</div></div>`;
+    }).join('');
+    const mehr = f.anzahl - verlauf.length;
+    return `<div class="ct-head">${CHAT_SVG}<span class="ct-titel">${esc(c.name || '—')}</span>${chatStatusHtml(f)}</div>
+      <div class="ct-liste">${msgs}</div>
+      <div class="ct-fuss">${esc(t(`${f.anzahl} ${f.anzahl === 1 ? 'Nachricht' : 'Nachrichten'}`, `Сообщений: ${f.anzahl}`))}${mehr > 0 ? esc(t(` (${verlauf.length} neueste gezeigt)`, ` (показаны ${verlauf.length} последних)`)) : ''} · ${esc(t('Klick öffnet den Chat', 'Клик открывает чат'))}</div>`;
+  };
+  /** Rotes Dreieck, Zähler und Vorschau an den Namen setzen (ohne die Tabelle neu zu zeichnen) */
+  function chatDeko() {
+    if (!chatAn() || state.view !== 'kontakte' || chat.owner !== chatOwner()) return;
+    document.querySelectorAll('#ct tbody tr[data-id]').forEach(tr => {
+      const c = state.contacts.find(x => x.id === +tr.dataset.id), td = tr.querySelector('td.name-td'); if (!c || !td) return;
+      const f = chat.map[c.uid], st = chatStatus(f);
+      td.classList.toggle('hat-chat', !!f);
+      td.classList.toggle('chat-neu', st === 'neu'); td.classList.toggle('chat-offen', st === 'offen'); td.classList.toggle('chat-ok', st === 'ok');
+      if (f) { td.dataset.tip = chatTip(f); td.dataset.note = '1'; } else { delete td.dataset.tip; delete td.dataset.note; }
+      const b = td.querySelector('.chat-btn');
+      if (b) b.innerHTML = st === 'neu' ? `<span class="chat-n">${f.ungelesen}</span>` : st === 'offen' ? CHAT_WAIT_SVG : st === 'ok' ? CHAT_OK_SVG : CHAT_SVG;
+    });
+  }
+  async function chatLaden(force) {
+    if (!chatAn()) return;
+    const owner = chatOwner(); if (!owner) return;
+    if (!force && chat.owner === owner && Date.now() - chat.zeit < 20000) return;
+    if (chat.laedt) return chat.laedt;
+    chat.laedt = (async () => {
+      try {
+        const rows = await api.call('nachrichtenUebersicht', owner);
+        if (chatOwner() !== owner) return;
+        chat.owner = owner; chat.zeit = Date.now();
+        chat.map = Object.fromEntries((rows || []).map(r => [r.kontakt_uid, r]));
+        if (state.view === 'kontakte' && state.f.sort === 'chat') viewKontakte(); else chatDeko();
+      } catch (e) { /* offline: ohne Nachrichten weiter */ }
+      finally { chat.laedt = null; }
+    })();
+    return chat.laedt;
+  }
+  async function openChat(c) {
+    if (!chatAn()) return;
+    const owner = chatOwner(); if (!owner || !c || !c.uid) return;
+    const fuer = ansicht ? ansicht.name : '';
+    const box = modal(`<header><div><b>${L('Nachrichten', 'Сообщения')} · ${esc(c.name || t('ohne Namen', 'без имени'))}</b>${fuer ? `<div class="muted small">${esc(t('Kunde von ', 'Клиент: '))}${esc(fuer)}</div>` : ''}</div><button class="btn small" data-close>✕</button></header>
+      <div class="body chat">
+        <form class="chat-neu-form" id="chatForm">
+          <textarea class="inp" name="text" rows="3" maxlength="2000" placeholder="${esc(t('Nachricht schreiben …', 'Написать сообщение …'))}"></textarea>
+          <div class="toolbar" style="justify-content:flex-end"><button class="btn primary" type="submit">${L('Senden', 'Отправить')}</button></div>
+        </form>
+        <div class="err" hidden></div>
+        <div class="chat-liste"><div class="muted">…</div></div>
+      </div>`, 'mid');
+    const liste = box.querySelector('.chat-liste'), err = box.querySelector('.err'), form = box.querySelector('#chatForm');
+    let nachr = [];
+    const zeichnen = () => {
+      liste.innerHTML = nachr.length ? nachr.map(n => `<div class="msg${n.eigen ? ' eigen' : ''}"><div class="msg-kopf"><b>${esc(n.eigen ? t('Ich', 'Я') : n.autor)}</b><span>${esc(fmtDT(n.zeit))}${n.eigen && n.gelesen != null ? ' · ' + eigenStatus(n.gelesen) : ''}</span></div><div class="msg-text">${esc(n.inhalt != null ? n.inhalt : n.text)}</div></div>`).join('')
+        : `<div class="muted">${esc(t('Noch keine Nachrichten. Schreib die erste – sie sehen du, dein Partner und seine Betreuer.', 'Сообщений пока нет. Напиши первое — его увидят ты, партнёр и его Betreuer.'))}</div>`;
+    };
+    try {
+      nachr = await api.call('nachrichtenLesen', owner, c.uid, true);
+      zeichnen();
+      const f = chat.map[c.uid];
+      if (f) {
+        const mitStatus = nachr.some(n => n.gelesen != null);
+        f.ungelesen = 0; if (mitStatus) f.offen = nachr.filter(n => n.eigen && !n.gelesen).length;
+        f.verlauf = nachr.slice(0, 5).map(n => ({ zeit: n.zeit, autor: n.autor, text: n.inhalt != null ? n.inhalt : n.text, eigen: n.eigen, gelesen: n.gelesen }));
+        chatDeko();
+      }
+      ungelesenLaden();
+    } catch (e) { liste.innerHTML = `<div class="muted">${esc(errText(e))}</div>`; }
+    form.onsubmit = async ev => {
+      ev.preventDefault();
+      const ta = form.text, btn = form.querySelector('button[type=submit]'), txt = ta.value.trim();
+      err.hidden = true; if (!txt) { ta.focus(); return; }
+      busy(btn, true);
+      try {
+        const n = await api.call('nachrichtSchreiben', owner, c.uid, txt);
+        // Lesestatus nur zeigen, wenn der Server ihn kennt (0003). Ohne Empfänger (eigene Kunden, kein Betreuer darüber)
+        // ist eine Nachricht eine Notiz und gilt als gelesen. Danach den Stand vom Server holen.
+        const ohneEmpf = !!(cloud.partner && owner === cloud.partner.id && !cloud.partner.betreuer_id);
+        const vorher = chat.map[c.uid], mitStatus = nachr.some(x => x.gelesen != null) || !!(vorher && vorher.offen != null);
+        if (mitStatus) n.gelesen = ohneEmpf;
+        nachr.unshift(n); zeichnen(); ta.value = '';
+        const f = vorher || (chat.map[c.uid] = { kontakt_uid: c.uid, anzahl: 0, ungelesen: 0, verlauf: [] });
+        f.anzahl++; f.letzte = n.zeit; if (mitStatus && !ohneEmpf) f.offen = (f.offen || 0) + 1;
+        f.verlauf = [{ zeit: n.zeit, autor: n.autor, text: n.text, eigen: true, gelesen: n.gelesen }, ...(f.verlauf || [])].slice(0, 5);
+        chatDeko(); chatLaden(true);
+      } catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+      busy(btn, false);
+    };
+    form.text.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) form.requestSubmit(); });
+  }
+  // Ungelesene Nachrichten links im Menü (zwischen den Bereichen und Sprache/Farbe)
+  async function ungelesenLaden() {
+    if (!chatAn()) { chat.ungelesen = []; renderMsgBox(); return; }
+    try { chat.ungelesen = (await api.call('nachrichtenUngelesen')) || []; } catch (e) { return; }
+    renderMsgBox();
+  }
+  function renderMsgBox() {
+    const el = $('#msgbox'); if (!el) return;
+    const u = chatAn() ? chat.ungelesen || [] : [];
+    // Immer sichtbar (Wunsch Oleksii 11.12.): ohne neue Nachrichten ruhig und grau, ohne Anmeldung mit Hinweis
+    if (!api || api.mode !== 'web') { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    el.classList.toggle('leer', !u.length);
+    if (!u.length) {
+      el.innerHTML = `<div class="mb-head"${tipA('Hier erscheinen neue Nachrichten zu Kunden', 'Здесь появляются новые сообщения по клиентам')}>${CHAT_SVG}<span>${esc(t('Neue Nachrichten', 'Новые сообщения'))}</span></div>
+        <div class="mb-leer">${esc(chatAn() ? t('Keine ungelesenen', 'Непрочитанных нет') : t('Nach der Anmeldung', 'После входа в аккаунт'))}</div>`;
+      return;
+    }
+    const ich = cloud.partner.id, summe = u.reduce((a, x) => a + x.anzahl, 0), zeig = u.slice(0, 4);
+    el.innerHTML = `<div class="mb-head"${tipA('Ungelesene Nachrichten zu Kunden', 'Непрочитанные сообщения по клиентам')}>${CHAT_SVG}<span>${esc(t('Neue Nachrichten', 'Новые сообщения'))}</span><span class="mb-n">${summe}</span></div>
+      ${zeig.map((x, i) => `<button class="mb-item" data-mb="${i}" title="${esc(`${x.letzter_autor}: ${x.letzter_text}`)}"><span class="mb-name">${esc(x.kontakt_name || '—')}${x.anzahl > 1 ? ` <i>${x.anzahl}</i>` : ''}</span><small>${esc(x.owner_id === ich ? x.letzter_autor : t('bei ', 'у ') + x.owner_name)}</small></button>`).join('')}
+      ${u.length > zeig.length ? `<div class="mb-mehr">${esc(t(`+ ${u.length - zeig.length} weitere`, `+ ещё ${u.length - zeig.length}`))}</div>` : ''}`;
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('#msgbox [data-mb]'); if (!b) return;
+    const x = (chat.ungelesen || [])[+b.dataset.mb]; if (!x) return;
+    busy(b, true);
+    try {
+      if (x.owner_id === cloud.partner.id) {
+        if (ansicht) { await api.call('ansichtEnde', false); ansicht = null; ansichtLeiste(); }
+      } else if (!ansicht || ansicht.id !== x.owner_id) {
+        if (!pt.list.length || !pt.byId[x.owner_id]) await ptLaden();
+        const p = pt.byId[x.owner_id]; if (!p) { toast(t(ERR.keine_berechtigung[0], ERR.keine_berechtigung[1])); return; }
+        await ansichtOeffnen(p, b);
+      }
+      state.f.chips.clear(); state.f.colors.clear(); state.f.ref = ''; state.f.q = '';
+      if (state.view !== 'kontakte') state.view = 'kontakte';
+      await render();
+      const c = state.contacts.find(k => k.uid === x.kontakt_uid);
+      if (!c) { toast(t('Kontakt nicht gefunden', 'Контакт не найден')); return; }
+      const tr = $(`#ct tr[data-id="${c.id}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600); }
+      openChat(c);
+    } catch (ex) { toast(errText(ex)); }
+    finally { busy(b, false); }
+  });
+  setInterval(() => { if (!document.hidden && chatAn()) { ungelesenLaden(); if (state.view === 'kontakte') chatLaden(true); } }, 60000);
 
   // =====================================================================
   // Kundenbestand
@@ -1360,6 +1668,7 @@
         ${s.status === 'auth' ? `<button class="btn small primary" data-am="login">${L('Neu anmelden', 'Войти снова')}</button>` : `<button class="btn small" data-am="sync" ${s.status === 'busy' ? 'disabled' : ''}>${L('Jetzt synchronisieren', 'Синхронизировать')}</button>`}</div>
       ${ansicht ? '' : `<button class="am-item" role="menuitem" data-am="daten">${esc(daten)}</button>`}
       <button class="am-item" role="menuitem" data-am="pw">${esc(t('Passwort ändern', 'Сменить пароль'))}</button>
+      <button class="am-item" role="menuitem" data-am="mail">${esc(t('E-Mail (Login) ändern', 'Изменить e-mail (логин)'))}</button>
       <div class="am-sep"></div>
       <button class="am-item danger" role="menuitem" data-am="logout">${esc(!acct.abmelden ? t('Abmelden', 'Выйти') : s.pending ? t('Noch nicht alles gesendet – trotzdem abmelden?', 'Ещё не всё отправлено — всё равно выйти?') : t('Wirklich abmelden? Nochmal tippen', 'Точно выйти? Нажми ещё раз'))}</button>
     </div>`;
@@ -1398,6 +1707,7 @@
     if (a === 'login') openLogin(cloud ? cloud.email : '');
     else if (a === 'daten') go('daten');
     else if (a === 'pw') openPasswortAendern();
+    else if (a === 'mail') openEmailAendern();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') acctZu(); });
 
@@ -1915,13 +2225,18 @@
     }
     // Stammdaten (selbst, Betreuer darüber, Admin)
     if ((self || edit) && !off) {
-      const mailFix = p.status === 'aktiv';
+      // E-Mail: selbst → eigenes Fenster (Passwort nötig); Betreuer darüber → ändern mit neuem Link;
+      // Admin außerhalb des eigenen Astes nur vor der ersten Anmeldung
+      const mailFix = self || (p.status === 'aktiv' && !unterMir(p));
       out.push(`<details class="pp-sec"><summary>${L('Name, E-Mail, Telefon ändern', 'Изменить имя, e-mail, телефон')}</summary>
         <form class="form" data-pa="stamm">
           <label>${L('Vorname', 'Имя')}<input class="inp" name="vorname" value="${esc(p.vorname)}"></label>
           <label>${L('Nachname', 'Фамилия')}<input class="inp" name="nachname" value="${esc(p.nachname)}"></label>
           <label>${L('E-Mail (Login)', 'E-mail (логин)')}<input class="inp" name="email" type="email" value="${esc(p.email)}" ${mailFix ? 'readonly' : ''}></label>
-          ${mailFix ? `<p class="muted small">${esc(t('Die E-Mail ist der Login und bleibt nach der ersten Anmeldung fest.', 'E-mail — это логин, после первого входа он не меняется.'))}</p>` : ''}
+          ${self ? `<p class="muted small">${esc(t('Die E-Mail ist dein Login.', 'E-mail — это твой логин.'))} <button class="btn small" type="button" data-pa="meinemail">${L('E-Mail ändern', 'Изменить e-mail')}</button></p>`
+            : mailFix ? `<p class="muted small">${esc(t('Die E-Mail ist der Login. Ändern kann sie nur der Betreuer darüber.', 'E-mail — это логин. Изменить его может только Betreuer выше.'))}</p>`
+            : p.status === 'aktiv' ? `<p class="muted small">${esc(t(`Neue E-Mail eintragen und speichern: du bekommst einen neuen Link für ${p.vorname || pname(p)}. Damit legt er/sie ein neues Passwort fest und meldet sich danach mit der neuen E-Mail an. Bis dahin gilt die bisherige.`, `Впиши новый e-mail и сохрани: ты получишь новую ссылку для ${p.vorname || pname(p)}. По ней задаётся новый пароль, и дальше вход идёт с новым e-mail. До этого действует прежний.`))}</p>`
+            : `<p class="muted small">${esc(t('Wenn du die E-Mail änderst, bekommst du gleich einen neuen Einladungslink.', 'Если изменишь e-mail, сразу получишь новую ссылку-приглашение.'))}</p>`}
           <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel" value="${esc(p.telefon)}"></label>
           <div class="toolbar"><button class="btn small primary" type="submit">${L('Speichern', 'Сохранить')}</button></div>
         </form></details>`);
@@ -1941,6 +2256,7 @@
     const q = s => box.querySelector(s);
     const b = pt.byId[p.betreuer_id];
     const inv = q('[data-pa=inv]'); if (inv) inv.onclick = async () => { await makeLink(p, 'einladung', inv); ptNeu(false); };
+    const mm = q('[data-pa=meinemail]'); if (mm) mm.onclick = () => openEmailAendern();
     const da = q('[data-pa=daten]'); if (da) da.onclick = () => ansichtOeffnen(p, da);
     const rs = q('[data-pa=reset]');
     if (rs) rs.onclick = async () => {
@@ -1963,8 +2279,15 @@
     if (fm) fm.onsubmit = async e => {
       e.preventDefault();
       const btn = fm.querySelector('button[type=submit]'); busy(btn, true);
+      const neuMail = fm.email.value.trim().toLowerCase(), mailNeu = !fm.email.readOnly && neuMail !== String(p.email || '').toLowerCase();
       try {
-        await api.call('partnerAendern', { id: p.id, vorname: fm.vorname.value.trim(), nachname: fm.nachname.value.trim(), email: fm.email.value.trim(), telefon: fm.telefon.value.trim() });
+        await api.call('partnerAendern', { id: p.id, vorname: fm.vorname.value.trim(), nachname: fm.nachname.value.trim(), email: p.email, telefon: fm.telefon.value.trim() });
+        if (mailNeu) {
+          const tok = await api.call('partnerEmail', p.id, neuMail);
+          await ptNeu(true);
+          linkZeigen(Object.assign({}, p, { vorname: fm.vorname.value.trim(), email: neuMail }), p.status === 'aktiv' ? 'email' : 'einladung', tok);
+          return;
+        }
         toast(t('Gespeichert', 'Сохранено')); await ptNeu(true);
         if (p.id === pt.me.id) renderCloudBox();
       } catch (ex) { toast(errText(ex)); busy(btn, false); }
@@ -2041,6 +2364,7 @@
     switch (e.aktion) {
       case 'angelegt': return t(`angelegt (${d.stufe || ''})`, `создан(а) (${d.stufe || ''})`);
       case 'stammdaten': return t('Name/E-Mail/Telefon geändert', 'изменены имя/e-mail/телефон');
+      case 'email_geaendert': return t(`E-Mail geändert: ${d.von || ''} → ${d.nach || ''}${d.selbst ? ' (selbst)' : ''}`, `e-mail изменён: ${d.von || ''} → ${d.nach || ''}${d.selbst ? ' (сам(а))' : ''}`);
       case 'stufe': return t(`Stufe ${d.von} → ${d.nach}`, `ступень ${d.von} → ${d.nach}`);
       case 'verschoben': return t(`verschoben: ${nm(d.von)} → ${nm(d.nach)}`, `перенесён(а): ${nm(d.von)} → ${nm(d.nach)}`);
       case 'bereiche': {
@@ -2106,12 +2430,18 @@
     let tok;
     try { tok = await api.call('einladung', p.id, art); } catch (e) { toast(errText(e)); busy(btn, false); return; }
     busy(btn, false);
+    linkZeigen(p, art, tok);
+  }
+  /** Link anzeigen und teilen. art: einladung | reset | email (neue E-Mail für jemanden, der schon angemeldet war) */
+  function linkZeigen(p, art, tok) {
     const link = window.PPCloud.link(tok);
     const me = cloud.partner;
-    const text = art === 'reset'
+    const text = art === 'email'
+      ? t(`Hallo ${p.vorname}, deine Login-E-Mail für Partner+ ist jetzt ${p.email}. Öffne den Link, lege ein neues Passwort fest und melde dich danach mit der neuen E-Mail an (7 Tage gültig):\n${link}\n${pname(me)}`, `Привет, ${p.vorname}! Твой e-mail для входа в Partner+ теперь ${p.email}. Открой ссылку, задай новый пароль и дальше входи с новым e-mail (действует 7 дней):\n${link}\n${pname(me)}`)
+      : art === 'reset'
       ? t(`Hallo ${p.vorname}, hier ist dein Link für ein neues Partner+-Passwort (48 Stunden gültig): ${link}`, `Привет, ${p.vorname}! Вот ссылка для нового пароля в Partner+ (действует 48 часов): ${link}`)
       : t(`Hallo ${p.vorname}, ich lade dich zu Partner+ ein. Öffne den Link und lege dein Passwort fest (7 Tage gültig). Dein Login: ${p.email}\n${link}\n${pname(me)}`, `Привет, ${p.vorname}! Приглашаю тебя в Partner+. Открой ссылку и задай пароль (действует 7 дней). Твой логин: ${p.email}\n${link}\n${pname(me)}`);
-    const box = modal(`<header><b>${esc(art === 'reset' ? t('Link für neues Passwort', 'Ссылка для нового пароля') : t('Einladungslink', 'Ссылка-приглашение'))} · ${esc(pname(p))}</b><button class="btn small" data-close>✕</button></header>
+    const box = modal(`<header><b>${esc(art === 'email' ? t('Neue E-Mail: Link', 'Новый e-mail: ссылка') : art === 'reset' ? t('Link für neues Passwort', 'Ссылка для нового пароля') : t('Einladungslink', 'Ссылка-приглашение'))} · ${esc(pname(p))}</b><button class="btn small" data-close>✕</button></header>
       <div class="body form">
         <p class="muted">${esc(t('Der Link funktioniert genau einmal. Schick ihn nur an diese Person, z. B. per WhatsApp.', 'Ссылка работает один раз. Отправь её только этому человеку, например в WhatsApp.'))}</p>
         <textarea class="inp linktext" readonly rows="5">${esc(text)}</textarea>
@@ -2145,7 +2475,7 @@
       <p>${esc(syncText(s))}${s.status === 'error' && s.msg ? ` <span class="muted">(${esc(s.msg)})</span>` : ''}</p>
       ${p.betreuer_id ? `<label class="check"><input type="checkbox" id="bDarf" ${p.betreuer_darf_bearbeiten ? 'checked' : ''}> ${esc(t(`Mein Betreuer ${bn} darf meine Daten ändern`, `Мой Betreuer ${bn} может изменять мои данные`))}</label>
         <p class="muted small">${esc(t('Sehen kann dein Betreuer deine Daten immer; ändern nur, wenn du das hier erlaubst.', 'Видеть твои данные Betreuer может всегда, изменять — только если ты разрешишь здесь.'))}</p>` : ''}
-      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="pw">${L('Passwort ändern', 'Сменить пароль')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div>${lokal}</div>`;
+      <div class="toolbar"><button class="btn primary" data-a2="syncNow">${L('Jetzt synchronisieren', 'Синхронизировать сейчас')}</button><button class="btn" data-a2="pw">${L('Passwort ändern', 'Сменить пароль')}</button><button class="btn" data-a2="mail">${L('E-Mail ändern', 'Изменить e-mail')}</button><button class="btn" data-a2="logout">${L('Abmelden', 'Выйти')}</button></div>${lokal}</div>`;
   }
   function openPasswortAendern() {
     const box = modal(`<header><b>${L('Passwort ändern', 'Сменить пароль')}</b><button class="btn small" data-close>✕</button></header>
@@ -2174,12 +2504,43 @@
       }
     };
   }
+  function openEmailAendern() {
+    const alt = (cloud && (cloud.email || cloud.partner.email)) || '';
+    const box = modal(`<header><b>${L('E-Mail (Login) ändern', 'Изменить e-mail (логин)')}</b><button class="btn small" data-close>✕</button></header>
+      <form class="body form" id="mailForm">
+        <p class="muted small">${esc(t('Bisher: ', 'Сейчас: '))}<b>${esc(alt)}</b></p>
+        <label>${L('Neue E-Mail', 'Новый e-mail')}<input class="inp" name="m1" type="email" autocomplete="username" required></label>
+        <label>${L('Neue E-Mail wiederholen', 'Повтори новый e-mail')}<input class="inp" name="m2" type="email" autocomplete="off" required></label>
+        <label>${L('Dein Passwort', 'Твой пароль')}<input class="inp" name="pw" type="password" autocomplete="current-password" required></label>
+        <p class="muted small">${esc(t('Danach meldest du dich mit der neuen E-Mail an, das Passwort bleibt gleich. Codes zum Zurücksetzen des Passworts kommen dann an die neue Adresse. Dein Betreuer bekommt einen Hinweis.', 'Дальше входишь с новым e-mail, пароль тот же. Коды для сброса пароля будут приходить на новый адрес. Твой Betreuer получит уведомление.'))}</p>
+        <div class="err" hidden></div>
+      </form>
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" form="mailForm" type="submit">${L('E-Mail ändern', 'Изменить e-mail')}</button></footer>`);
+    box.querySelector('#mailForm').onsubmit = async e => {
+      e.preventDefault();
+      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
+      const zeige = m => { err.textContent = m; err.hidden = false; };
+      err.hidden = true;
+      const m1 = f.m1.value.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m1)) return zeige(t(ERR.email_ungueltig[0], ERR.email_ungueltig[1]));
+      if (m1 !== f.m2.value.trim().toLowerCase()) return zeige(t('Die beiden E-Mails sind nicht gleich', 'E-mail в двух полях не совпадают'));
+      if (m1 === alt.toLowerCase()) return zeige(t(ERR.email_gleich[0], ERR.email_gleich[1]));
+      busy(btn, true);
+      try {
+        const r = await api.call('emailAendern', m1, f.pw.value);
+        cloud.email = r.email; cloud.partner = Object.assign({}, cloud.partner, { email: r.email });
+        closeModal(); renderCloudBox(); if (state.view === 'daten') viewDaten();
+        toast(t(`E-Mail geändert. Login ab jetzt: ${r.email}`, `E-mail изменён. Логин теперь: ${r.email}`));
+      } catch (ex) { zeige(errText(ex)); busy(btn, false); }
+    };
+  }
   function bindCloudSection() {
     const cb = $('#bDarf');
     if (cb) cb.onchange = async () => { try { cloud.partner = await call('betreuerDarf', cb.checked); toast(t('Gespeichert', 'Сохранено')); } catch (e) { cb.checked = !cb.checked; } };
     document.querySelectorAll('[data-a2]').forEach(b => b.onclick = async () => {
       if (b.dataset.a2 === 'syncNow') { await call('syncNow'); viewDaten(); return; }
       if (b.dataset.a2 === 'pw') { openPasswortAendern(); return; }
+      if (b.dataset.a2 === 'mail') { openEmailAendern(); return; }
       if (b.dataset.a2 === 'lokal') {
         if (!b.classList.contains('confirm')) { b.classList.add('confirm', 'primary'); b.textContent = t('Sicher? Nochmal tippen zum Übernehmen', 'Точно? Нажми ещё раз, чтобы перенести'); return; }
         busy(b, true); b.textContent = t('Wird übernommen und gesendet …', 'Переношу и отправляю …');
@@ -2201,7 +2562,7 @@
   // ---------- Start ----------
   (async function start() {
     try {
-      try { const l = localStorage.getItem('pp-lang'); if (l === 'de' || l === 'ru') lang = l; const th = localStorage.getItem('pp-theme'); if (th === 'light' || th === 'dark') theme = th; } catch (e) { /* */ }
+      try { const l = localStorage.getItem(LS('lang')); if (l === 'de' || l === 'ru') lang = l; const th = localStorage.getItem(LS('theme')); if (th === 'light' || th === 'dark') theme = th; } catch (e) { /* */ }
       applyTheme();
       api = await makeApi();
       const st = await call('getSettings');
@@ -2214,6 +2575,7 @@
       renderSide();
       await render();
       renderBanner();
+      ungelesenLaden();
       const inv = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash);
       if (inv && window.PPCloud) openInvite(inv[1]);
       else if (window.PPCloud) await recoveryAusLink();

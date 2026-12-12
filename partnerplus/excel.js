@@ -8,8 +8,9 @@
     const selTxt = s => Core.SELEKTION.filter(o => (s || '').includes(o.key)).map(o => o.label).join(', ');
 
     let ws = wb.addWorksheet('Kontakt-Potenzial');
-    ws.columns = ['Name, Vorname', 'Selektion', 'Alter', 'Beruf / Ausbildung', 'Aktuelle Tätigkeit', 'Bezug zur Person', 'Eigenkontakt', 'Empf. von', 'LP', 'Kinder (Alter)', 'Telefon', 'Kund. Seminar', 'Potenzial BIS', 'BIS', 'EFS', 'Kunde', 'VM', 'VIP', 'Bemerkungen'].map(h => ({ header: h, width: Math.max(10, h.length + 4) }));
-    for (const c of core.listContacts()) ws.addRow([c.name, selTxt(c.selektion), c.alter_, c.beruf, c.taetigkeit, c.bezug, x(c.eigenkontakt), c.empf_von, x(c.lp), c.kinder, c.telefon, x(c.kundenseminar), x(c.pot_bis), x(c.bis), x(c.efs), x(c.kunde), x(c.vm), x(c.vip), c.bemerkungen]);
+    ws.columns = ['Name, Vorname', 'Selektion', 'Alter', 'Beruf / Ausbildung', 'Aktuelle Tätigkeit', 'Bezug zur Person', 'Eigenkontakt', 'Empf. von', 'LP', 'Kinder (Alter)', 'Telefon', 'Kund. Seminar', 'Potenzial BIS', 'BIS', 'EFS', 'Kunde', 'VM', 'VIP', 'Bemerkungen', 'BIS Datum', 'BIS Ort'].map(h => ({ header: h, width: Math.max(10, h.length + 4) }));
+    const ortTxt = s => (Core.BIS_ORTE || []).filter(o => String(s || '').split(',').includes(o.key)).map(o => o.label).join(', ');
+    for (const c of core.listContacts()) ws.addRow([c.name, selTxt(c.selektion), c.alter_, c.beruf, c.taetigkeit, c.bezug, x(c.eigenkontakt), c.empf_von, x(c.lp), c.kinder, c.telefon, x(c.kundenseminar), x(c.pot_bis), x(c.bis), x(c.efs), x(c.kunde), x(c.vm), x(c.vip), c.bemerkungen, c.bis_datum || '', ortTxt(c.bis_ort)]);
     head(ws);
 
     ws = wb.addWorksheet('Kundenbestand');

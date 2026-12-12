@@ -491,3 +491,95 @@ body.nurlesen #main .head .btn.primary:not(#pNew) { display: none; }
 .section .lokal { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
 .section .lokal .toolbar { margin: 6px 0 0; }
 @media (max-width: 760px) { .form.grid2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Testsystem: deutliche Kennzeichnung (nur im Bau --ziel test) ---------- */
+.testband { display: none; }
+body.umgebung-test { --testband: calc(24px + env(safe-area-inset-top, 0px)); }
+body.umgebung-test .testband { display: flex; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; right: 0; z-index: 1000; height: var(--testband); padding: env(safe-area-inset-top, 0px) 12px 0; box-sizing: border-box; background: repeating-linear-gradient(-45deg, #e8590c 0 14px, #d9480f 14px 28px); color: #fff; font: 700 12px/1 var(--font); letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+body.umgebung-test #app { margin-top: var(--testband); height: calc(100vh - var(--testband)); height: calc(100dvh - var(--testband)); }
+body.umgebung-test .brand .logo { background: #d9480f; }
+body.umgebung-test #brandSub { color: #d9480f; font-weight: 700; }
+@media (max-width: 760px) { body.umgebung-test #app { height: auto; } }
+
+/* ---------- 0.14: Selektion „Führungsposition“, BIS mit Datum/Ort, Nachrichten zu Kunden ---------- */
+.tip.note { max-width: 320px; }
+.grid td.bis-td { position: relative; }
+.bis-mk { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+.bis-orte { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.bis-orte .cm-opt { justify-content: center; font-size: 13px; padding: 8px 6px; }
+.bismenu { width: 300px; }
+.bismenu input.inp { width: 100%; }
+.bis-frage { margin: 2px 0; font-size: 13px; }
+/* Name mit Nachrichten: rotes Dreieck oben links (wie Kommentar in Excel), Knopf rechts */
+.grid td.name-td input.cell { padding-right: 26px; }
+.chat-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--ink-3); padding: 3px; border-radius: 5px; cursor: pointer; line-height: 0; opacity: .3; }
+.grid tr:hover .chat-btn, .chat-btn:focus-visible, td.hat-chat .chat-btn { opacity: 1; }
+.chat-btn:hover { background: var(--surface-2, rgba(0,0,0,.06)); color: var(--accent); }
+td.hat-chat .chat-btn { color: var(--accent); }
+td.chat-offen .chat-btn { color: var(--accent); }
+td.chat-ok .chat-btn { color: var(--good); }
+td.hat-chat::before { content: ""; position: absolute; left: 0; top: 0; z-index: 2; border-top: 10px solid #e03131; border-right: 10px solid transparent; cursor: pointer; }
+td.chat-neu input.cell { font-weight: 650; }
+.chat-n { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #e03131; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
+@media (pointer: coarse) { .chat-btn { opacity: .7; padding: 6px; } .grid td.name-td input.cell { padding-right: 32px; } }
+tr.blink td { animation: pp-blink 1.6s ease; }
+@keyframes pp-blink { 0%, 60% { background-color: var(--accent-soft); } }
+/* Fenster „Nachrichten“ */
+.modal .box .body.chat { padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.chat-neu-form textarea { width: 100%; resize: vertical; min-height: 64px; font: inherit; }
+.chat-liste { display: flex; flex-direction: column; gap: 8px; }
+.msg { border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; background: var(--surface); max-width: 92%; }
+.msg.eigen { align-self: flex-end; background: var(--accent-soft); border-color: transparent; }
+.msg-kopf { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-2); margin-bottom: 2px; }
+.msg-kopf b { color: var(--ink); }
+.msg-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+/* Ungelesene Nachrichten in der Seitenleiste */
+.msgbox { margin: 10px 2px 0; padding: 8px; border: 1px solid var(--side-line); border-radius: 9px; font-size: 12px; }
+.mb-head { display: flex; align-items: center; gap: 6px; color: var(--side-strong); font-weight: 650; margin-bottom: 4px; }
+.mb-head svg { color: #e03131; flex: none; }
+.mb-n { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #e03131; color: #fff; font-size: 11px; display: inline-grid; place-items: center; }
+.mb-item { display: block; width: 100%; text-align: left; background: transparent; border: none; border-radius: 6px; padding: 5px 6px; color: var(--side-ink); font: inherit; cursor: pointer; }
+.mb-item:hover { background: var(--side-hover); color: var(--side-strong); }
+.mb-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-name i { font-style: normal; color: #e03131; font-weight: 700; }
+.mb-item small { display: block; color: var(--side-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-mehr { color: var(--side-mute); padding: 2px 6px; }
+.msgbox.leer .mb-head { color: var(--side-ink); font-weight: 600; margin-bottom: 2px; }
+.msgbox.leer .mb-head svg { color: var(--side-mute); }
+.mb-leer { color: var(--side-mute); padding: 0 0 0 20px; }
+@media (pointer: coarse) { .mb-item { padding: 8px 6px; } }
+@media (max-width: 760px) { .msgbox { margin: 8px 0 0; } .mb-item { display: inline-block; width: auto; max-width: 48%; vertical-align: top; } }
+
+/* 0.14: Chat-Vorschau beim Überfahren – Karte im App-Stil: Kopf, Nachrichten (eigene blau, neue rot), Fuß */
+.tip.rich { background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); padding: 0; width: 330px; max-width: calc(100vw - 16px); border-radius: 10px; overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.18); white-space: normal; }
+.ct-head { display: flex; align-items: center; gap: 7px; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 650; }
+.ct-head svg { color: var(--accent); flex: none; }
+.ct-titel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-liste { display: flex; flex-direction: column; gap: 5px; padding: 8px; }
+.ct-msg { padding: 6px 9px 7px 10px; border-left: 3px solid var(--line-2); border-radius: 3px 6px 6px 3px; background: var(--surface-2); }
+.ct-msg.eigen { border-left-color: var(--accent); background: var(--accent-soft); }
+.ct-msg.neu { border-left-color: var(--bad); background: rgba(201, 42, 42, .07); }
+.ct-kopf { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; line-height: 1.3; }
+.ct-kopf b { font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ct-msg.eigen .ct-kopf b { color: var(--accent); }
+.ct-neu { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--bad); }
+.ct-kopf time { margin-left: auto; color: var(--ink-3); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ct-text { margin-top: 3px; font-size: 12.5px; line-height: 1.4; color: var(--ink); white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ct-fuss { padding: 6px 12px 8px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 11px; }
+
+/* 0.14: Lesestatus – neu (rot), wartet aufs Lesen (blau), alles gelesen (grün); Sortieren nach Nachrichten */
+.ct-st { margin-left: auto; flex: none; padding: 1px 7px; border-radius: 9px; font-size: 10.5px; font-weight: 650; white-space: nowrap; }
+.ct-st.neu { background: #e03131; color: #fff; }
+.ct-st.offen { background: var(--accent-soft); color: var(--accent); }
+.ct-st.ok { background: rgba(43, 138, 62, .12); color: var(--good); }
+.m-st { font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.m-st.ok { color: var(--good); }
+.m-st.offen { color: var(--ink-3); }
+.chat-sort { margin-left: 6px; vertical-align: -2px; display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-3); border-radius: 6px; padding: 2px 5px; line-height: 0; cursor: pointer; }
+.chat-sort span { line-height: 1; font-size: 10px; }
+.chat-sort:hover { color: var(--accent); border-color: var(--accent); }
+.chat-sort.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chat-legend .chat-n { margin-right: 2px; }
+.lg-ic { line-height: 0; }
+.lg-ic.offen { color: var(--accent); }
+.lg-ic.ok { color: var(--good); }

@@ -5,10 +5,13 @@
  */
 (function (root) {
   'use strict';
-  const URL = 'https://hazlaagqgrqxeoeplzdp.supabase.co';
-  const KEY = 'sb_publishable_KzmMudoOt-vyYZJ16HbilQ_AUtjKxyk';
-  const SKEY = 'pp-cloud';
-  const SITE = 'https://oleksii-onufriienko.github.io/partnerplus/';
+  // Umgebung (Produktiv oder Test) kommt aus umgebung.js, das beim Bauen erzeugt wird
+  // (tools/build-pwa.js --ziel test|prod). Ohne diese Datei: Produktiv wie bisher.
+  const U = root.PP_UMGEBUNG || {};
+  const URL = U.supabaseUrl || 'https://hazlaagqgrqxeoeplzdp.supabase.co';
+  const KEY = U.supabaseKey || 'sb_publishable_KzmMudoOt-vyYZJ16HbilQ_AUtjKxyk';
+  const SKEY = (U.speicher || 'pp-') + 'cloud';
+  const SITE = U.site || 'https://oleksii-onufriienko.github.io/partnerplus/';
 
   let session = null;
   try { session = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) { session = null; }
@@ -168,6 +171,18 @@
       await http('/auth/v1/user', { method: 'PUT', headers: { Authorization: 'Bearer ' + zugang.access_token }, body: { password } });
       try { await http('/auth/v1/logout?scope=local', { method: 'POST', headers: { Authorization: 'Bearer ' + zugang.access_token } }); } catch (e) { /* egal */ }
     },
+    /** Angemeldet: eigene Login-E-Mail ändern (Edge Function prüft das Passwort und stellt den Login um) */
+    async emailAendern(neu, passwort) {
+      const r = await authed('/functions/v1/email-aendern', { method: 'POST', body: { email: norm(neu), password: passwort } });
+      session.email = r.email; if (session.partner) session.partner.email = r.email; save();
+      try { await refresh(); } catch (e) { /* neues Token kommt sonst bei der nächsten Erneuerung */ }
+      return r;
+    },
+    // ----- Nachrichten zu Kunden (Chat) -----
+    nachrichtenUebersicht: owner => rpc('nachrichten_uebersicht', { p_owner: owner }),
+    nachrichtenLesen: (owner, kontakt, gelesen) => rpc('nachrichten_lesen', { p_owner: owner, p_kontakt: kontakt, p_gelesen: gelesen !== false }),
+    nachrichtSchreiben: (owner, kontakt, text) => rpc('nachricht_schreiben', { p_owner: owner, p_kontakt: kontakt, p_text: text }),
+    nachrichtenUngelesen: () => rpc('nachrichten_ungelesen', {}),
     /** Angemeldet: Passwort ändern – das alte wird vorher geprüft (und mitgeschickt: Supabase „Require current password when updating“ ist an) */
     async passwortAendern(alt, neu) {
       const email = (session && (session.email || (session.partner && session.partner.email))) || '';
