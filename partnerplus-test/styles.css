@@ -583,3 +583,8 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .lg-ic { line-height: 0; }
 .lg-ic.offen { color: var(--accent); }
 .lg-ic.ok { color: var(--good); }
+
+/* 0.14.1: Partner — eigener Ast / alle Partner (Hauptadministrator) */
+.ptools .palle { padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); }
+.ptools .palle:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.ptree .pmehr { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 4px 4px; }
