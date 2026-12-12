@@ -437,7 +437,6 @@ select.inp.small { padding: 3px 6px; font-size: 12px; }
 .pn-sub b { color: var(--ink-2); }
 .pn-sub .st-aktiv { color: var(--good); }
 .pn-sub .st-eingeladen { color: var(--warn); }
-.pn-sub .zu { font-style: italic; }
 .grip { flex: none; width: 32px; height: 32px; display: grid; place-items: center; color: var(--ink-3); cursor: grab; touch-action: none; border-radius: 7px; font-size: 17px; line-height: 1; }
 .grip:hover { background: var(--surface-2); color: var(--ink); }
 @media (pointer: coarse) { .grip { width: 40px; height: 40px; background: var(--surface-2); } }
@@ -583,3 +582,15 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .lg-ic { line-height: 0; }
 .lg-ic.offen { color: var(--accent); }
 .lg-ic.ok { color: var(--good); }
+
+/* 0.14.1: Partner — eigener Ast / alle Partner (Hauptadministrator) */
+.ptools .palle { padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); }
+.ptools .palle:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.ptree .pmehr { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 4px 4px; }
+
+/* 0.14.2: Zahl der Partner darunter rechts im Knoten */
+.pn-anz { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 52px; padding: 3px 8px; border-radius: 8px; background: var(--surface-2); line-height: 1.15; }
+.pn-anz b { font-size: 15px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pn-anz small { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+.pn-anz.zu b { color: var(--accent); }
+.pnode.me .pn-anz { background: var(--surface); }

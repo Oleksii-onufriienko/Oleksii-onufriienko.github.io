@@ -176,7 +176,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.2' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -446,7 +446,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.0', 'Прототип 0.14.0');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.2', 'Прототип 0.14.2');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -1911,7 +1911,7 @@
   const STATUS = { angelegt: ['angelegt', 'создан'], eingeladen: ['eingeladen', 'приглашён'], aktiv: ['aktiv', 'активен'], deaktiviert: ['ausgeschieden', 'выбыл'] };
   const STUFE_FARBE = { VM: '#868e96', VBA: '#2f9e44', AL: '#1f5fbf', RGS: '#7048e8', GS: '#e8590c', HGS: '#c92a2a', RD1: '#0c8599', RD2: '#0b7285', DL: '#8f5d00' };
   let stufenCache = null;
-  const pt = { list: [], me: null, byId: {}, kids: {}, wurzeln: [], zu: new Set(), sel: null, off: false, q: '', drag: null, erst: true, nachZiehen: 0 };
+  const pt = { list: [], me: null, byId: {}, kids: {}, wurzeln: [], auf: new Set(), sel: null, off: false, q: '', drag: null, erst: true, nachZiehen: 0, alle: false };
   const MQ_SCHMAL = window.matchMedia ? matchMedia('(max-width: 899px)') : null;
   const schmal = () => !!(MQ_SCHMAL && MQ_SCHMAL.matches);
   const rangOf = c => ((stufenCache || []).find(s => s.code === c) || {}).rang || 0;
@@ -1921,6 +1921,10 @@
   const avatar = (p, big) => `<span class="av${big ? ' big' : ''}" style="--c:${STUFE_FARBE[p.stufe] || '#868e96'}">${esc(initialen(p))}</span>`;
   const inAst = (p, a) => p.path === a.path || String(p.path).startsWith(a.path + '.'); // p liegt im Ast von a
   const unterMir = p => p.id !== pt.me.id && inAst(p, pt.me);
+  // Hauptadministrator: standardmäßig nur der eigene Ast (ich und darunter); „Alle Partner zeigen“ blendet den ganzen Baum ein (0.14.1)
+  const nurAst = () => !!(pt.me && pt.me.is_admin && !pt.alle && pt.byId[pt.me.id]);
+  const imBlick = p => !nurAst() || inAst(p, pt.me);
+  const andereAeste = () => (pt.me && pt.me.is_admin ? pt.list.filter(p => !inAst(p, pt.me)) : []);
   const darfBearbeiten = p => p.id !== pt.me.id && (unterMir(p) || pt.me.is_admin);
   const darfZiehen = p => p.status !== 'deaktiviert' && p.id !== pt.me.id && (pt.me.is_admin || (unterMir(p) && !p.is_owner));
   /** Warum darf p nicht zu z? null = erlaubt (gleiche Regeln wie partner_verschieben auf dem Server) */
@@ -1933,6 +1937,15 @@
     if (!pt.me.is_admin && !(z.id === pt.me.id || unterMir(z))) return 'keine_berechtigung';
     return null;
   }
+  /** Ast bis zu id aufklappen (id selbst und alle Betreuer darüber). true, wenn sich etwas geändert hat */
+  function ptWeg(id) {
+    let x = pt.byId[id], neu = false;
+    if (!x && id) { if (!pt.auf.has(id)) { pt.auf.add(id); neu = true; } return neu; }
+    while (x) { if (!pt.auf.has(x.id)) { pt.auf.add(x.id); neu = true; } x = pt.byId[x.betreuer_id]; }
+    return neu;
+  }
+  const sichtKids = p => (pt.kids[p.id] || []).filter(k => (pt.off || k.status !== 'deaktiviert') && imBlick(k));
+  const klappbar = () => pt.list.filter(p => imBlick(p) && sichtKids(p).length);
   const teamGroesse = p => { let n = 0; const st = [...(pt.kids[p.id] || [])]; while (st.length) { const x = st.pop(); if (x.status !== 'deaktiviert') n++; st.push(...(pt.kids[x.id] || [])); } return n; };
 
   async function ptLaden() {
@@ -1949,13 +1962,7 @@
     Object.values(pt.kids).forEach(k => k.sort(ord));
     pt.wurzeln = pt.list.filter(p => !p.betreuer_id || !pt.byId[p.betreuer_id]).sort(ord);
     if (pt.sel && !pt.byId[pt.sel]) pt.sel = null;
-    if (pt.erst) { // großer Baum: ab der dritten Ebene zugeklappt
-      pt.erst = false;
-      if (pt.list.length > 60) {
-        const tiefe = p => String(p.path).split('.').length, min = Math.min(...pt.list.map(tiefe));
-        pt.list.forEach(p => { if (tiefe(p) - min >= 2 && pt.kids[p.id]) pt.zu.add(p.id); });
-      }
-    }
+    if (pt.erst) { pt.erst = false; ptWeg(me.id); } // Start: alles zugeklappt, nur ich (und darüber) offen → meine direkten Partner sichtbar (0.14.2)
   }
   async function viewPartner() {
     const h = () => head('Partner', 'Партнёры', 'Dein Team als Baum.', 'Твоя команда в виде дерева.');
@@ -1973,14 +1980,17 @@
 
   function ptZeichnen(oeffnen) {
     const me = pt.me;
+    if (pt.sel && pt.byId[pt.sel] && !imBlick(pt.byId[pt.sel])) { pt.sel = null; if ($('#modal .pp')) closeModal(); } // Karte aus einem ausgeblendeten Ast schließen
     const neu = me.is_admin || kann(me.stufe);
-    const offN = pt.list.filter(p => p.status === 'deaktiviert').length;
+    const offN = pt.list.filter(p => p.status === 'deaktiviert' && imBlick(p)).length;
+    const fremd = andereAeste();
     $('#main').innerHTML = `${head('Partner', 'Партнёры',
-        me.is_admin ? 'Als Hauptadministrator siehst und ordnest du den ganzen Baum. Kundendaten siehst du nur von dir und deinem Team.' : 'Du siehst dich, deinen Betreuer und dein Team.',
-        me.is_admin ? 'Как главный администратор ты видишь и упорядочиваешь всё дерево. Данные клиентов видишь только свои и своей команды.' : 'Ты видишь себя, своего Betreuer и свою команду.',
+        me.is_admin ? (fremd.length && !pt.alle ? 'Du siehst deinen Ast: dich und dein Team. Als Hauptadministrator kannst du mit „Alle Partner zeigen“ den ganzen Baum einblenden und ordnen. Kundendaten siehst du nur von dir und deinem Team.' : 'Als Hauptadministrator siehst und ordnest du den ganzen Baum. Kundendaten siehst du nur von dir und deinem Team.') : 'Du siehst dich, deinen Betreuer und dein Team.',
+        me.is_admin ? (fremd.length && !pt.alle ? 'Ты видишь свою ветку: себя и свою команду. Как главный администратор ты можешь включить «Alle Partner zeigen» и видеть и упорядочивать всё дерево. Данные клиентов видишь только свои и своей команды.' : 'Как главный администратор ты видишь и упорядочиваешь всё дерево. Данные клиентов видишь только свои и своей команды.') : 'Ты видишь себя, своего Betreuer и свою команду.',
         neu ? `<button class="btn primary" id="pNew">+ ${L('Neuer Partner', 'Новый партнёр')}</button>` : '')}
       <div class="ptools">
         <input class="inp" id="pSuche" type="search" placeholder="${esc(t('Partner suchen …', 'Найти партнёра …'))}" value="${esc(pt.q)}">
+        ${fremd.length ? `<label class="check palle" data-tip="${esc(t('Nur für den Hauptadministrator: auch alle anderen Äste zeigen', 'Только для главного администратора: показать и все другие ветки'))}"><input type="checkbox" id="pAlle" ${pt.alle ? 'checked' : ''}> <span id="pAlleTxt"></span></label>` : ''}
         ${offN ? `<label class="check"><input type="checkbox" id="pOff" ${pt.off ? 'checked' : ''}> ${esc(t(`Ausgeschiedene zeigen (${offN})`, `Показать выбывших (${offN})`))}</label>` : ''}
         <span class="grow"></span>
         <button class="btn small" id="pAuf"></button>
@@ -1992,26 +2002,50 @@
       <div class="playout"><ul class="ptree" id="pTree"></ul><aside class="ppanel" id="pPanel"></aside></div>`;
     const tree = $('#pTree');
     ptBaum(); ptPanel(!!oeffnen);
-    const pn = $('#pNew'); if (pn) pn.onclick = () => openNewPartner(pt.list, me, rangOf, pt.sel);
-    $('#pSuche').oninput = e => { pt.q = e.target.value; ptBaum(); };
+    const pn = $('#pNew'); if (pn) pn.onclick = () => openNewPartner(pt.list.filter(imBlick), me, rangOf, pt.sel);
+    const pa = $('#pAlle'); if (pa) pa.onchange = () => ptAlle(pa.checked);
+    $('#pSuche').oninput = e => { pt.q = e.target.value; if (!pt.q.trim() && pt.sel) ptWeg(pt.sel); ptBaum(); }; // nach der Suche bleibt der gewählte Partner sichtbar
     const po = $('#pOff'); if (po) po.onchange = () => { pt.off = po.checked; ptBaum(); };
     $('#pAuf').onclick = () => {
-      if (pt.zu.size) pt.zu.clear(); else pt.list.forEach(p => { if (pt.kids[p.id] && !pt.wurzeln.includes(p)) pt.zu.add(p.id); });
+      const k = klappbar();
+      if (k.some(p => !pt.auf.has(p.id))) k.forEach(p => pt.auf.add(p.id)); // alles auf
+      else { pt.auf.clear(); ptWeg(me.id); } // zurück zum Start: nur meine direkten Partner
       ptBaum();
     };
     $('#pLog').onclick = openProtokoll;
     tree.addEventListener('click', e => {
       if (pt.nachZiehen) { pt.nachZiehen = 0; return; } // Klick, der direkt aus dem Loslassen kommt
+      if (e.target.closest('[data-alle]')) { ptAlle(true); return; }
       const tg = e.target.closest('[data-tg]');
-      if (tg) { const id = tg.dataset.tg; if (pt.zu.has(id)) pt.zu.delete(id); else pt.zu.add(id); ptBaum(); return; }
+      if (tg) { const id = tg.dataset.tg; if (pt.auf.has(id)) pt.auf.delete(id); else pt.auf.add(id); ptBaum(); return; }
       const n = e.target.closest('.pnode[data-id]'); if (!n) return;
-      pt.sel = n.dataset.id; ptMarkSel(); ptPanel(true);
+      ptWaehlen(n.dataset.id);
     });
     tree.addEventListener('keydown', e => {
       const n = e.target.closest && e.target.closest('.pnode[data-id]');
-      if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pt.sel = n.dataset.id; ptMarkSel(); ptPanel(true); }
+      if (n && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ptWaehlen(n.dataset.id); }
     });
     ptZiehen(tree);
+  }
+  /** Partner antippen: Karte öffnen und seinen Ast aufklappen (seine direkten Partner zeigen) */
+  function ptWaehlen(id) {
+    pt.sel = id;
+    if (!pt.q.trim() && ptWeg(id)) {
+      ptBaum();
+      const n = document.querySelector(`#pTree .pnode[data-id="${id}"]`); if (n) n.focus({ preventScroll: true });
+    } else ptMarkSel();
+    ptPanel(true);
+  }
+  /** Sichtbare Wurzeln: im eigenen Ast nur ich, sonst alle Wurzeln */
+  const ptWurzeln = () => {
+    if (nurAst()) return [pt.byId[pt.me.id]];
+    const meins = pt.wurzeln.find(w => pt.me && inAst(pt.me, w)); // eigener Ast zuerst
+    return meins ? [meins, ...pt.wurzeln.filter(w => w !== meins)] : pt.wurzeln;
+  };
+  /** Hauptadministrator: ganzen Baum ein- oder ausblenden (gilt bis zum Neuladen der Seite) */
+  function ptAlle(an) {
+    pt.alle = !!an;
+    ptZeichnen(false);
   }
   if (MQ_SCHMAL && MQ_SCHMAL.addEventListener) MQ_SCHMAL.addEventListener('change', () => {
     if (state.view !== 'partner' || !pt.me || !$('#main .ptree')) return;
@@ -2022,32 +2056,41 @@
   function ptBaum() {
     const tree = $('#pTree'); if (!tree) return;
     const me = pt.me, q = pt.q.trim().toLowerCase();
+    const passt = p => (pname(p) + ' ' + p.email + ' ' + p.stufe).toLowerCase().includes(q);
     let sicht = null; // Suche: Treffer und ihre Betreuer darüber
     if (q) {
       sicht = new Set();
-      for (const p of pt.list) if ((pname(p) + ' ' + p.email + ' ' + p.stufe).toLowerCase().includes(q)) { let x = p; while (x && !sicht.has(x.id)) { sicht.add(x.id); x = pt.byId[x.betreuer_id]; } }
+      for (const p of pt.list) if (passt(p)) { let x = p; while (x && !sicht.has(x.id)) { sicht.add(x.id); x = pt.byId[x.betreuer_id]; } }
     }
-    const zeigen = p => (pt.off || p.status !== 'deaktiviert') && (!sicht || sicht.has(p.id));
+    const trifft = p => (pt.off || p.status !== 'deaktiviert') && (!sicht || sicht.has(p.id));
+    const zeigen = p => trifft(p) && imBlick(p);
     const knoten = p => {
       const kids = (pt.kids[p.id] || []).filter(zeigen);
-      const zu = !q && kids.length && pt.zu.has(p.id);
+      const zu = !q && kids.length && !pt.auf.has(p.id);
       const st = STATUS[p.status] || [p.status, p.status];
       const ctx = !me.is_admin && p.id !== me.id && !unterMir(p); // mein Betreuer: nur zur Orientierung
       const n = ctx ? 0 : teamGroesse(p); // vom Betreuer sehe ich nur mich, nicht sein ganzes Team
+      const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length;
       return `<li>
         <div class="pnode${p.id === me.id ? ' me' : ''}${p.status === 'deaktiviert' ? ' off' : ''}${ctx ? ' ctx' : ''}${pt.sel === p.id ? ' sel' : ''}" data-id="${p.id}" tabindex="0">
           ${kids.length ? `<button class="tg" data-tg="${p.id}" aria-label="${esc(zu ? t('aufklappen', 'развернуть') : t('zuklappen', 'свернуть'))}">${zu ? '▸' : '▾'}</button>` : '<span class="tg"></span>'}
           ${avatar(p)}
           <span class="pn-main"><span class="pn-name">${esc(pname(p))}${p.id === me.id ? ` <span class="pill">${esc(t('ich', 'я'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm">${esc(t('Admin', 'Админ'))}</span>` : ''}${ctx ? ` <span class="pill">${esc(t('dein Betreuer', 'твой Betreuer'))}</span>` : ''}</span>
-            <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · <span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${n ? ` · ${esc(t(`${n} im Team`, `в команде ${n}`))}` : ''}${zu ? ` · <span class="zu">${esc(t('zugeklappt', 'свёрнуто'))}</span>` : ''}</span></span>
+            <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · <span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span></span></span>
+          ${n ? `<span class="pn-anz${zu ? ' zu' : ''}" data-tip="${esc(t(`Partner darunter: ${direkt} direkt, ${n} insgesamt`, `Партнёров ниже: ${direkt} напрямую, всего ${n}`))}"><b>${n}</b><small>${esc(t('im Team', 'в команде'))}</small></span>` : ''}
           ${darfZiehen(p) ? '<span class="grip" data-grip title="⠿">⠿</span>' : ''}
         </div>
         ${kids.length && !zu ? `<ul class="tkids">${kids.map(knoten).join('')}</ul>` : ''}
       </li>`;
     };
-    const w = pt.wurzeln.filter(zeigen);
-    tree.innerHTML = w.map(knoten).join('') || `<li class="muted pempty">${esc(q ? t('Keine Treffer.', 'Ничего не найдено.') : t('Noch keine Partner.', 'Партнёров пока нет.'))}</li>`;
-    const auf = $('#pAuf'); if (auf) auf.innerHTML = pt.zu.size ? L('Alle aufklappen', 'Развернуть всё') : L('Alle zuklappen', 'Свернуть всё');
+    const w = ptWurzeln().filter(zeigen);
+    // Suche im eigenen Ast: Treffer in anderen Ästen nennen, mit Knopf zum Einblenden
+    const fremdTreffer = q && nurAst() ? andereAeste().filter(p => (pt.off || p.status !== 'deaktiviert') && passt(p)).length : 0;
+    tree.innerHTML = (w.map(knoten).join('') || `<li class="muted pempty">${esc(q ? t('Keine Treffer in deinem Ast.', 'В твоей ветке ничего не найдено.') : t('Noch keine Partner.', 'Партнёров пока нет.'))}</li>`)
+      + (fremdTreffer ? `<li class="pmehr"><span class="muted">${esc(t(`${fremdTreffer} weitere Treffer in anderen Ästen`, `Ещё найдено в других ветках: ${fremdTreffer}`))}</span> <button class="btn small" data-alle>${L('Alle Partner zeigen', 'Показать всех партнёров')}</button></li>` : '');
+    const at = $('#pAlleTxt');
+    if (at) { const n = andereAeste().filter(p => pt.off || p.status !== 'deaktiviert').length; at.textContent = t(`Alle Partner zeigen (+${n})`, `Показать всех партнёров (+${n})`); }
+    const auf = $('#pAuf'); if (auf) auf.innerHTML = klappbar().some(p => !pt.auf.has(p.id)) ? L('Alle aufklappen', 'Развернуть всё') : L('Alle zuklappen', 'Свернуть всё');
   }
   function ptMarkSel() {
     document.querySelectorAll('#pTree .pnode.sel').forEach(n => n.classList.remove('sel'));
@@ -2146,7 +2189,7 @@
       + (hinweis ? '\n\n' + t('Der Partner, sein bisheriger Betreuer und der Eigentümer bekommen einen Hinweis.', 'Партнёр, его прежний Betreuer и владелец получат уведомление.') : ''),
       t('Verschieben', 'Перенести'));
     if (!ok) { if (ausKarte) ptPanel(true); return; }
-    try { await api.call('partnerVerschieben', p.id, z.id); pt.zu.delete(z.id); toast(t(`Verschoben zu ${pname(z)}`, `Перенесено к ${pname(z)}`)); } catch (e) { toast(errText(e)); }
+    try { await api.call('partnerVerschieben', p.id, z.id); ptWeg(z.id); toast(t(`Verschoben zu ${pname(z)}`, `Перенесено к ${pname(z)}`)); } catch (e) { toast(errText(e)); }
     await ptNeu(ausKarte);
   }
 
@@ -2208,7 +2251,7 @@
       out.push(`<div class="pp-sec"><h4>${L('Stufe', 'Ступень')}</h4><select class="inp" data-pa="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === p.stufe ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></div>`);
     }
     if (darfZiehen(p)) {
-      const ziele = pt.list.filter(z => !warumNicht(p, z)).sort((a, c) => String(a.path).localeCompare(String(c.path)));
+      const ziele = pt.list.filter(z => imBlick(z) && !warumNicht(p, z)).sort((a, c) => String(a.path).localeCompare(String(c.path)));
       const tiefe = z => String(z.path).split('.').length, min = Math.min(...pt.list.map(tiefe));
       if (ziele.length) out.push(`<div class="pp-sec"><h4>${L('Verschieben zu …', 'Перенести к …')}</h4><div class="pp-row"><select class="inp" data-pa="ziel">${ziele.map(z => `<option value="${z.id}">${'  '.repeat(tiefe(z) - min)}${esc(pname(z))} (${esc(z.stufe)})</option>`).join('')}</select><button class="btn small" data-pa="move">${L('Verschieben', 'Перенести')}</button></div></div>`);
     }
@@ -2416,7 +2459,7 @@
       try {
         const root = f.betreuer.value === '__root';
         const id = await api.call('partnerAnlegen', { vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim(), telefon: f.telefon.value.trim(), stufe: f.stufe.value, betreuer: root ? null : f.betreuer.value, wurzel: root });
-        if (!root) pt.zu.delete(f.betreuer.value);
+        if (!root) ptWeg(f.betreuer.value);
         pt.sel = id;
         await makeLink({ id, vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim() }, 'einladung');
         if (state.view === 'partner') ptNeu(false);
