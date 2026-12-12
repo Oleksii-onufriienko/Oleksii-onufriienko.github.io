@@ -176,7 +176,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.3' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.4' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -252,6 +252,9 @@
       partnerBereiche: (id, aus, ast) => Cloud.rpc('partner_bereiche', { p_id: id, p_aus: aus, p_ganzer_ast: !!ast }),
       partnerAdmin: (id, wert) => Cloud.rpc('partner_admin', { p_id: id, p_wert: !!wert }),
       partnerDeaktivieren: id => Cloud.rpc('partner_deaktivieren', { p_id: id }),
+      partnerZugang: (id, gesperrt) => Cloud.rpc('partner_zugang', { p_id: id, p_gesperrt: !!gesperrt }),
+      geloeschteKunden: id => Cloud.rpc('geloeschte_kunden', { p_owner: id }),
+      kundenWiederherstellen: (id, uids) => Cloud.rpc('kunden_wiederherstellen', { p_owner: id, p_uids: uids }),
       partnerWiederAufnehmen: (id, o) => Cloud.rpc('partner_wieder_aufnehmen', { p_id: id, p_vorname: o.vorname, p_nachname: o.nachname, p_telefon: o.telefon || '', p_stufe: o.stufe, p_betreuer: o.betreuer || null, p_neue_wurzel: !!o.wurzel }),
       protokoll: (id, limit) => Cloud.protokoll(id, limit),
       betreuerDarf: async v => { await Cloud.rpc('mein_betreuer_darf_bearbeiten', { p_wert: !!v }); return Cloud.me(); },
@@ -374,6 +377,8 @@
     email_fehlt: ['E-Mail fehlt', 'Не указан e-mail'],
     email_vergeben: ['Diese E-Mail ist schon vergeben (auch ausgeschiedene Partner behalten ihre E-Mail)', 'Этот e-mail уже занят (выбывшие партнёры тоже сохраняют свой e-mail)'],
     nicht_ausgeschieden: ['Dieser Partner ist nicht ausgeschieden', 'Этот партнёр не выбывал'],
+    zugang_gesperrt: ['Dein Zugang ist gesperrt. Bitte wende dich an deinen Betreuer.', 'Твой доступ закрыт. Обратись к своему Betreuer.'],
+    partner_ausgeschieden: ['Dieser Zugang ist als ausgeschieden gesperrt. Bitte wende dich an deinen Betreuer.', 'Этот доступ закрыт (партнёр выбыл). Обратись к своему Betreuer.'],
     email_nach_anmeldung: ['Die E-Mail kann nach der ersten Anmeldung nicht mehr geändert werden', 'E-mail нельзя менять после первого входа'],
     stufe_unbekannt: ['Unbekannte Stufe', 'Неизвестная ступень'],
     stufe_zu_hoch: ['Die Stufe darf nicht höher sein als deine eigene', 'Ступень не может быть выше твоей'],
@@ -448,7 +453,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.3', 'Прототип 0.14.3');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.4', 'Прототип 0.14.4');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -2074,11 +2079,11 @@
       const n = ctx ? 0 : teamGroesse(p); // vom Betreuer sehe ich nur mich, nicht sein ganzes Team
       const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length;
       return `<li>
-        <div class="pnode${p.id === me.id ? ' me' : ''}${p.status === 'deaktiviert' ? ' off' : ''}${ctx ? ' ctx' : ''}${pt.sel === p.id ? ' sel' : ''}" data-id="${p.id}" tabindex="0">
+        <div class="pnode${p.id === me.id ? ' me' : ''}${p.status === 'deaktiviert' ? ' off' : ''}${p.zugang_gesperrt && p.status !== 'deaktiviert' ? ' gesperrt' : ''}${ctx ? ' ctx' : ''}${pt.sel === p.id ? ' sel' : ''}" data-id="${p.id}" tabindex="0">
           ${kids.length ? `<button class="tg" data-tg="${p.id}" aria-label="${esc(zu ? t('aufklappen', 'развернуть') : t('zuklappen', 'свернуть'))}">${zu ? '▸' : '▾'}</button>` : '<span class="tg"></span>'}
           ${avatar(p)}
           <span class="pn-main"><span class="pn-name">${esc(pname(p))}${p.id === me.id ? ` <span class="pill">${esc(t('ich', 'я'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm">${esc(t('Admin', 'Админ'))}</span>` : ''}${ctx ? ` <span class="pill">${esc(t('dein Betreuer', 'твой Betreuer'))}</span>` : ''}</span>
-            <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · <span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span></span></span>
+            <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · ${p.zugang_gesperrt && p.status !== 'deaktiviert' ? `<span class="st-gesperrt">🔒 ${esc(t('Zugang gesperrt', 'доступ отключён'))}</span>` : `<span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>`}</span></span>
           ${n ? `<span class="pn-anz${zu ? ' zu' : ''}" data-tip="${esc(t(`Partner darunter: ${direkt} direkt, ${n} insgesamt`, `Партнёров ниже: ${direkt} напрямую, всего ${n}`))}"><b>${n}</b><small>${esc(t('im Team', 'в команде'))}</small></span>` : ''}
           ${darfZiehen(p) ? '<span class="grip" data-grip title="⠿">⠿</span>' : ''}
         </div>
@@ -2227,7 +2232,7 @@
     out.push(`<dl class="pp-facts">
       <dt>${L('E-Mail', 'E-mail')}</dt><dd>${esc(p.email)}</dd>
       ${p.telefon ? `<dt>${L('Telefon', 'Телефон')}</dt><dd>${esc(p.telefon)}</dd>` : ''}
-      <dt>${L('Status', 'Статус')}</dt><dd><span class="pill st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${p.is_admin ? ` <span class="pill adm">${esc(t('Hauptadministrator', 'Главный администратор'))}</span>` : ''}</dd>
+      <dt>${L('Status', 'Статус')}</dt><dd><span class="pill st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>${p.zugang_gesperrt && !off ? ` <span class="pill st-gesperrt">🔒 ${esc(t('Zugang gesperrt', 'доступ отключён'))}</span>` : ''}${p.is_admin ? ` <span class="pill adm">${esc(t('Hauptadministrator', 'Главный администратор'))}</span>` : ''}</dd>
       <dt>Betreuer</dt><dd>${b ? esc(pname(b)) : p.betreuer_id ? '…' : esc(t('— Wurzel —', '— корень —'))}</dd>
       ${ctx ? '' : `<dt>${L('Team', 'Команда')}</dt><dd>${esc(t(`${direkt} direkt, ${alle} insgesamt`, `${direkt} напрямую, всего ${alle}`))}</dd>
       <dt>${L('Synchronisiert', 'Синхронизация')}</dt><dd>${esc(fmtDT(p.letzte_sync))}</dd>`}
@@ -2243,10 +2248,15 @@
         <div class="toolbar"><button class="btn small primary" data-pa="daten" ${offen ? 'disabled' : ''}>${offen ? L('Ist geöffnet', 'Уже открыто') : L('Daten öffnen', 'Открыть данные')}</button></div></div>`);
     }
     // Zugang
+    // Zugang sperren, ohne auszuscheiden (0.14.4): gehört zum Abschnitt „Zugang“
+    const sperre = edit && !off && !p.is_owner && !self ? `<div class="pp-sperre${p.zugang_gesperrt ? ' pp-gesperrt' : ''}"><label class="check"><input type="checkbox" data-pa="sperre" ${p.zugang_gesperrt ? 'checked' : ''}> <b>${esc(t('Zugang gesperrt', 'Доступ отключён'))}</b></label>
+        <p class="muted small">${esc(p.zugang_gesperrt
+          ? t(`${p.vorname || pname(p)} kann sich nicht anmelden. Er/sie bleibt in deinem Team, die Daten bleiben für dich sichtbar. Häkchen weg = Zugang wieder frei.`, `${p.vorname || pname(p)} не может войти. Остаётся в твоей команде, данные тебе по-прежнему видны. Снять птичку — доступ снова открыт.`)
+          : t('Mit Häkchen kann sich der Partner nicht mehr anmelden, bleibt aber im Team. Seine Daten bleiben für dich und alle darüber sichtbar.', 'С птичкой партнёр не сможет войти, но останется в команде. Его данные остаются видны тебе и всем выше.'))}</p></div>` : '';
     const zug = [];
-    if (edit && !off && p.status !== 'aktiv') zug.push(`<button class="btn small primary" data-pa="inv">${L(p.status === 'eingeladen' ? 'Neuer Einladungslink' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка-приглашение' : 'Пригласить')}</button>`);
-    if (unterMir(p) && !off && p.status === 'aktiv') zug.push(`<button class="btn small" data-pa="reset">${L('Passwort zurücksetzen', 'Сбросить пароль')}</button>`);
-    if (zug.length) out.push(`<div class="pp-sec"><h4>${L('Zugang', 'Доступ')}</h4><div class="toolbar">${zug.join('')}</div></div>`);
+    if (edit && !off && !p.zugang_gesperrt && p.status !== 'aktiv') zug.push(`<button class="btn small primary" data-pa="inv">${L(p.status === 'eingeladen' ? 'Neuer Einladungslink' : 'Einladen', p.status === 'eingeladen' ? 'Новая ссылка-приглашение' : 'Пригласить')}</button>`);
+    if (unterMir(p) && !off && !p.zugang_gesperrt && p.status === 'aktiv') zug.push(`<button class="btn small" data-pa="reset">${L('Passwort zurücksetzen', 'Сбросить пароль')}</button>`);
+    if (zug.length || sperre) out.push(`<div class="pp-sec"><h4>${L('Zugang', 'Доступ')}</h4>${zug.length ? `<div class="toolbar">${zug.join('')}</div>` : ''}${sperre}</div>`);
     // Stufe und Verschieben
     if (edit && !off) {
       const stufen = stufenCache.filter(s => me.is_admin || s.rang <= rangOf(me.stufe)).filter(s => s.kann_partner || !direkt || s.code === p.stufe);
@@ -2290,6 +2300,12 @@
     if (me.is_admin && !self && !off) {
       out.push(`<div class="pp-sec"><label class="check"><input type="checkbox" data-pa="admin" ${p.is_admin ? 'checked' : ''} ${p.is_owner ? 'disabled' : ''}> <b>${esc(t('Hauptadministrator', 'Главный администратор'))}</b></label>
         <p class="muted small">${esc(t('Sieht und ordnet den ganzen Partner-Baum. Kundendaten sieht er nur von sich und seinem Team.', 'Видит и упорядочивает всё дерево партнёров. Данные клиентов видит только свои и своей команды.'))}${p.is_owner ? ' ' + esc(t('Eigentümer: bleibt immer Admin.', 'Владелец: всегда остаётся админом.')) : ''}</p></div>`);
+    }
+    // Gelöschte Kunden (eigene und die des Teams darunter; 0.14.4)
+    if ((self || unterMir(p)) && cloud.partner) {
+      out.push(`<div class="pp-sec"><h4>${L('Gelöschte Kunden', 'Удалённые клиенты')}</h4>
+        <p class="muted small">${esc(t('Gelöschte Kunden bleiben 180 Tage in der Cloud gespeichert und lassen sich mit allen Angaben zurückholen.', 'Удалённые клиенты хранятся в облаке 180 дней, их можно вернуть со всеми данными.'))}</p>
+        <div class="toolbar"><button class="btn small" data-pa="geloescht">${L('Gelöschte Kunden ansehen', 'Посмотреть удалённых клиентов')}</button></div></div>`);
     }
     // Ausgeschieden
     if (edit && !off && !p.is_owner) out.push(`<div class="pp-sec"><div class="toolbar"><button class="btn small danger" data-pa="deakt">${L('Ausgeschieden: Zugang sperren', 'Выбыл(а): закрыть доступ')}</button></div></div>`);
@@ -2348,6 +2364,19 @@
       try { await api.call('partnerAdmin', p.id, v); toast(t('Gespeichert', 'Сохранено')); } catch (e) { toast(errText(e)); }
       ptNeu(true);
     };
+    const sp = q('input[data-pa=sperre]');
+    if (sp) sp.onchange = async () => {
+      const v = sp.checked;
+      if (v) {
+        const ok = await bestaetigen(t('Zugang sperren', 'Отключить доступ'),
+          t(`${pname(p)} kann sich danach nicht mehr anmelden und wird auf allen Geräten abgemeldet. Er/sie bleibt in deinem Team, die Daten bleiben erhalten und für dich sichtbar. Du kannst den Zugang jederzeit wieder freigeben.`, `${pname(p)} больше не сможет войти, вход на всех устройствах завершится. Партнёр останется в твоей команде, данные сохранятся и будут тебе видны. Доступ можно снова открыть в любой момент.`),
+          t('Zugang sperren', 'Отключить доступ'), true);
+        if (!ok) { ptPanel(true); return; }
+      }
+      try { await api.call('partnerZugang', p.id, v); toast(v ? t('Zugang gesperrt', 'Доступ отключён') : t('Zugang wieder frei', 'Доступ снова открыт')); } catch (e) { toast(errText(e)); }
+      ptNeu(true);
+    };
+    const gl = q('[data-pa=geloescht]'); if (gl) gl.onclick = () => openGeloescht(p);
     const de = q('[data-pa=deakt]');
     if (de) de.onclick = async () => {
       const direkt = (pt.kids[p.id] || []).filter(x => x.status !== 'deaktiviert').length;
@@ -2363,6 +2392,40 @@
     const lg = q('.pp-log');
     if (lg) api.call('protokoll', p.id, 30).then(rows => { if (lg.isConnected) { lg.classList.remove('muted'); lg.innerHTML = logListe(rows, false); } })
       .catch(e => { if (lg.isConnected) lg.textContent = errText(e); });
+  }
+
+  // ---------- Gelöschte Kunden ansehen und wiederherstellen (0.14.4) ----------
+  async function openGeloescht(p) {
+    const self = p.id === pt.me.id;
+    const box = modal(`<header><b>${esc(t('Gelöschte Kunden', 'Удалённые клиенты'))} · ${esc(pname(p))}</b><button class="btn small" data-close>✕</button></header>
+      <div class="body"><div class="gk-liste muted">…</div></div>
+      <footer><span class="muted small gk-info"></span><span class="grow"></span><button class="btn" data-close>${L('Schließen', 'Закрыть')}</button><button class="btn primary" data-gk="alle" hidden>${L('Alle wiederherstellen', 'Вернуть всех')}</button></footer>`, 'mid');
+    const liste = box.querySelector('.gk-liste'), alle = box.querySelector('[data-gk=alle]');
+    box.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { if (state.view === 'partner') ptPanel(true); }));
+    let rows = [];
+    const zeichnen = () => {
+      liste.classList.remove('muted');
+      alle.hidden = rows.length < 2;
+      box.querySelector('.gk-info').textContent = rows.length ? t(`${rows.length} gelöscht · 180 Tage aufbewahrt`, `удалено: ${rows.length} · хранится 180 дней`) : '';
+      liste.innerHTML = rows.length ? `<table class="gk-tab"><thead><tr><th>${esc(t('Kunde', 'Клиент'))}</th><th>${esc(t('Gelöscht', 'Удалён'))}</th><th>${esc(t('von', 'кем'))}</th><th></th></tr></thead><tbody>
+        ${rows.map((r, i) => `<tr><td><b>${esc(r.name || '—')}</b>${r.saetze > 1 ? ` <span class="muted small">+${r.saetze - 1} ${esc(t('Angaben', 'данных'))}</span>` : ''}</td><td>${esc(fmtDT(r.geloescht_am))}</td><td>${esc(r.geloescht_von || '—')}</td>
+          <td><button class="btn small" data-gk="${i}">${L('Wiederherstellen', 'Вернуть')}</button></td></tr>`).join('')}</tbody></table>`
+        : `<p class="muted">${esc(t('Keine gelöschten Kunden in den letzten 180 Tagen.', 'За последние 180 дней удалённых клиентов нет.'))}</p>`;
+    };
+    const laden = async () => { try { rows = (await api.call('geloeschteKunden', p.id)) || []; zeichnen(); } catch (e) { liste.textContent = errText(e); } };
+    const zurueck = async (uids, btn) => {
+      busy(btn, true);
+      try {
+        const n = await api.call('kundenWiederherstellen', p.id, uids);
+        toast(t(`${n} Kunden wiederhergestellt`, `Возвращено клиентов: ${n}`));
+        if (self) api.call('syncNow');
+        else if (ansicht && ansicht.id === p.id) { try { await api.call('ansicht', p.id, ansicht.edit); } catch (e) { /* egal */ } if (state.view !== 'partner') render(); }
+        await laden();
+      } catch (e) { toast(errText(e)); busy(btn, false); }
+    };
+    liste.addEventListener('click', e => { const b = e.target.closest('[data-gk]'); if (b) zurueck([rows[+b.dataset.gk].uid], b); });
+    alle.onclick = () => zurueck(rows.map(r => r.uid), alle);
+    await laden();
   }
 
   // ---------- Daten eines Partners ansehen / ändern (0.10) ----------
@@ -2419,6 +2482,10 @@
       case 'admin_an': return t('ist jetzt Hauptadministrator', 'стал(а) главным администратором');
       case 'admin_aus': return t('Status Hauptadministrator entzogen', 'снят статус главного администратора');
       case 'deaktiviert': return t('ausgeschieden, Zugang gesperrt', 'выбыл(а), доступ закрыт');
+      case 'zugang_gesperrt': return t('Zugang gesperrt (bleibt im Team)', 'доступ отключён (остаётся в команде)');
+      case 'zugang_frei': return t('Zugang wieder freigegeben', 'доступ снова открыт');
+      case 'kunden_wiederhergestellt': return t(`${d.anzahl} gelöschte Kunden wiederhergestellt${(d.namen || []).length ? ': ' + d.namen.join(', ') : ''}`, `возвращено удалённых клиентов: ${d.anzahl}${(d.namen || []).length ? ' (' + d.namen.join(', ') + ')' : ''}`);
+      case 'viele_geloescht': return t(`${d.anzahl} Kunden in einer Stunde gelöscht`, `за час удалено клиентов: ${d.anzahl}`);
       case 'wieder_aufgenommen': return t(`wieder aufgenommen (${d.stufe || ''}${d.betreuer ? ', bei ' + nm(d.betreuer) : ''})`, `снова принят(а) (${d.stufe || ''}${d.betreuer ? ', у ' + nm(d.betreuer) : ''})`);
       case 'einladung': return t('Einladungslink erstellt', 'создана ссылка-приглашение');
       case 'passwort_reset': return t('Link für neues Passwort erstellt', 'создана ссылка для нового пароля');

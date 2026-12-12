@@ -89,7 +89,13 @@
       const j = await http('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: String(email || '').trim().toLowerCase(), password } });
       session = null; takeTokens(j);
       const rows = await get('partners?select=*&user_id=eq.' + encodeURIComponent(session.user_id));
-      if (!rows || !rows.length) { await Cloud.signOut(); throw new CloudError('kein_partner', { code: 'kein_partner' }); }
+      if (!rows || !rows.length) {
+        // gesperrt oder ausgeschieden? (Server ab 0005; ältere Server kennen die Funktion nicht → wie bisher)
+        let grund = null; try { grund = await rpc('mein_zugang', {}); } catch (e) { /* egal */ }
+        await Cloud.signOut();
+        const code = grund === 'gesperrt' ? 'zugang_gesperrt' : grund === 'ausgeschieden' ? 'partner_ausgeschieden' : 'kein_partner';
+        throw new CloudError(code, { code });
+      }
       session.partner = rows[0]; save();
       return session.partner;
     },
@@ -142,7 +148,7 @@
 
     // ----- Partner, Hinweise -----
     stufen: () => get('stufen?select=*&order=rang'),
-    partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at,deaktiviert_am&order=path'),
+    partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at,deaktiviert_am,zugang_gesperrt&order=path'),
     hinweise: () => get('hinweise?select=*&gelesen=eq.false&order=zeit'),
     hinweisGelesen: id => authed('/rest/v1/hinweise?id=eq.' + id, { method: 'PATCH', body: { gelesen: true }, headers: { Prefer: 'return=minimal' } }),
     /** Protokoll: für einen Partner oder (ohne id) alles, was ich sehen darf – neueste zuerst */
