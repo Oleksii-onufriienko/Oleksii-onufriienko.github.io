@@ -594,3 +594,25 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .pn-anz small { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
 .pn-anz.zu b { color: var(--accent); }
 .pnode.me .pn-anz { background: var(--surface); }
+
+/* 0.14.3: Neuer Partner mit E-Mail eines Ausgeschiedenen → wieder aufnehmen */
+.form.grid2 .np-alt { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); font-size: 13px; color: var(--ink-2); }
+.form.grid2 .np-alt[hidden] { display: none; }
+.form.grid2 .np-alt b { color: var(--ink); }
+
+/* 0.14.4: Zugang gesperrt (bleibt im Team) und gelöschte Kunden */
+.pnode.gesperrt { border-color: var(--bad); background: var(--danger-soft); }
+.pnode.gesperrt .av { filter: grayscale(.6); opacity: .8; }
+.pn-sub .st-gesperrt { color: var(--bad); font-weight: 600; }
+.pill.st-gesperrt { color: var(--bad); background: var(--danger-soft); border-color: transparent; font-weight: 600; }
+.pp-sperre { margin-top: 10px; }
+.pp-sec h4 + .pp-sperre { margin-top: 0; }
+.pp-sperre .check { margin: 0; }
+.pp-sperre p { margin: 4px 0 0 26px; }
+.pp-sperre.pp-gesperrt { background: var(--danger-soft); border-radius: 8px; padding: 8px 10px; }
+.pp-sperre.pp-gesperrt b { color: var(--bad); }
+.modal .box footer .grow { flex: 1; }
+.gk-tab { width: 100%; border-collapse: collapse; font-size: 13px; }
+.gk-tab th { text-align: left; font-weight: 600; color: var(--ink-3); font-size: 12px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.gk-tab td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.gk-tab td:last-child { text-align: right; white-space: nowrap; }
