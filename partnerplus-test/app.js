@@ -36,6 +36,19 @@
   let tipEl = null, tipTimer = null;
   // Reicher Hinweis (Chat-Vorschau): Funktion liefert fertiges, escaptes HTML oder null → sonst reiner Text
   let tipHtml = null;
+  // passt der Text nicht ins Eingabefeld? (Messung über Canvas, gleiche Schrift wie das Feld)
+  const messCanvas = document.createElement('canvas');
+  const abgeschnitten = el => {
+    const cs = getComputedStyle(el), ctx = messCanvas.getContext('2d'); if (!ctx) return true;
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const platz = el.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    return ctx.measureText(el.value != null ? el.value : el.textContent).width > platz + 0.5;
+  };
+  // getippte Bemerkung gleich als Hinweis übernehmen
+  document.addEventListener('input', e => {
+    const i = e.target; if (!i || !i.matches || !i.matches('input[data-f="bemerkungen"]')) return;
+    if (i.value) { i.dataset.tip = i.value; i.dataset.note = '1'; i.dataset.voll = '1'; } else { delete i.dataset.tip; delete i.dataset.note; delete i.dataset.voll; }
+  });
   const tipFill = el => {
     const h = tipHtml ? tipHtml(el) : null;
     if (h) { tip.innerHTML = h; tip.classList.remove('note'); tip.classList.add('rich'); }
@@ -48,7 +61,7 @@
     tipEl = el; clearTimeout(tipTimer); tip.hidden = true; tip.classList.remove('in');
     if (!el) return;
     tipTimer = setTimeout(() => {
-      if (!el.isConnected) return;
+      if (!el.isConnected || (el.dataset.voll && !abgeschnitten(el))) return;
       tipFill(el); tip.hidden = false;
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
       let x = r.left, y = r.bottom + 6;
@@ -65,6 +78,7 @@
   document.addEventListener('touchstart', e => {
     const el = e.target.closest('[data-tip]'); clearTimeout(pressTimer); if (!el) return;
     pressTimer = setTimeout(() => {
+      if (el.dataset.voll && !abgeschnitten(el)) return;
       const reich = tipFill(el); tip.hidden = false;
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
       let x = Math.max(8, Math.min(r.left, innerWidth - w - 8)), y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
@@ -180,7 +194,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.5' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.6' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -462,7 +476,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.5', 'Прототип 0.14.5');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.6', 'Прототип 0.14.6');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -581,7 +595,7 @@
     { f: 'empf_von', de: 'Empf. von', ru: 'Рекоменд. от', t: 'ref', w: 130, ex: 'Musterfrau', tipDe: 'Wer hat den Kontakt empfohlen?', tipRu: 'Кто порекомендовал этот контакт?' },
     { f: 'lp', de: 'LP', ru: 'LP', t: 'x', ex: '×', tipDe: 'Lebenspartner/in vorhanden', tipRu: 'Есть спутник жизни (Lebenspartner)' },
     { f: 'kinder', de: 'Kinder (Alter)', ru: 'Дети (возраст)', t: 'text', w: 90, ex: '10 / 12 J.' },
-    { f: 'telefon', de: 'Telefon', ru: 'Телефон', t: 'text', w: 120, ex: '0176 …' },
+    { f: 'telefon', de: 'Telefon', ru: 'Телефон', t: 'text', w: 165, ex: '0176 …' }, // 0.14.6: breiter, Nummern wurden abgeschnitten
     { f: 'kundenseminar', de: 'Kund. Seminar', ru: 'Семинар клиентов', t: 'x', ex: '×', tipDe: 'War auf einem Kundenseminar', tipRu: 'Был на семинаре для клиентов' },
     { f: 'pot_bis', de: 'Potenzial BIS', ru: 'Потенциал BIS', t: 'x', ex: '×', tipDe: 'Kandidat für das Berufsinformationsseminar (BIS)', tipRu: 'Кандидат на BIS (информационный семинар о профессии)' },
     { f: 'bis', de: 'BIS', ru: 'BIS', t: 'x', ex: '×', tipDe: 'Berufsinformationsseminar besucht – antippen: Datum und Ort (Online, Marburg, BBZ)', tipRu: 'Был на BIS (информационный семинар о профессии) — нажми: дата и место (Online, Marburg, BBZ)' },
@@ -658,7 +672,9 @@
       if (col.t === 'sel') return `<td>${dots(c.selektion || '', true)}</td>`;
       const cls = col.t === 'num' ? 'cell num' : 'cell';
       const list = col.t === 'ref' ? ' list="refs"' : '';
-      return `<td class="${col.f === 'name' ? 'sl' : ''}" style="min-width:${col.w}px"><input class="${cls}" data-f="${col.f}" value="${esc(v)}"${list}${col.t === 'num' ? ' inputmode="numeric"' : ''}></td>`;
+      // Bemerkungen (0.14.6): Überfahren zeigt den ganzen Text, wenn er nicht ins Feld passt
+      const voll = col.f === 'bemerkungen' && v ? ` data-tip="${esc(v)}" data-note="1" data-voll="1"` : '';
+      return `<td class="${col.f === 'name' ? 'sl' : ''}" style="min-width:${col.w}px"><input class="${cls}" data-f="${col.f}" value="${esc(v)}"${list}${col.t === 'num' ? ' inputmode="numeric"' : ''}${voll}></td>`;
     }).join('')}<td>${delBtn('data-delc')}</td></tr>`;
   }
   async function viewKontakte() {
@@ -1772,7 +1788,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.14.5', 'Прототип 0.14.5'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.14.6', 'Прототип 0.14.6'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
