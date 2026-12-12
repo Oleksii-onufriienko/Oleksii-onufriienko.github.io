@@ -176,7 +176,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.2' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.3' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
       resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -252,6 +252,7 @@
       partnerBereiche: (id, aus, ast) => Cloud.rpc('partner_bereiche', { p_id: id, p_aus: aus, p_ganzer_ast: !!ast }),
       partnerAdmin: (id, wert) => Cloud.rpc('partner_admin', { p_id: id, p_wert: !!wert }),
       partnerDeaktivieren: id => Cloud.rpc('partner_deaktivieren', { p_id: id }),
+      partnerWiederAufnehmen: (id, o) => Cloud.rpc('partner_wieder_aufnehmen', { p_id: id, p_vorname: o.vorname, p_nachname: o.nachname, p_telefon: o.telefon || '', p_stufe: o.stufe, p_betreuer: o.betreuer || null, p_neue_wurzel: !!o.wurzel }),
       protokoll: (id, limit) => Cloud.protokoll(id, limit),
       betreuerDarf: async v => { await Cloud.rpc('mein_betreuer_darf_bearbeiten', { p_wert: !!v }); return Cloud.me(); },
       betreuerName: async id => { const r = await Cloud.get('partners?select=vorname,nachname&id=eq.' + encodeURIComponent(id)); return r && r[0] ? `${r[0].vorname} ${r[0].nachname}`.trim() : ''; },
@@ -371,7 +372,8 @@
     nicht_angemeldet: ['Bitte anmelden', 'Пожалуйста, войдите'],
     keine_berechtigung: ['Keine Berechtigung', 'Нет прав'],
     email_fehlt: ['E-Mail fehlt', 'Не указан e-mail'],
-    email_vergeben: ['Diese E-Mail ist schon vergeben', 'Этот e-mail уже занят'],
+    email_vergeben: ['Diese E-Mail ist schon vergeben (auch ausgeschiedene Partner behalten ihre E-Mail)', 'Этот e-mail уже занят (выбывшие партнёры тоже сохраняют свой e-mail)'],
+    nicht_ausgeschieden: ['Dieser Partner ist nicht ausgeschieden', 'Этот партнёр не выбывал'],
     email_nach_anmeldung: ['Die E-Mail kann nach der ersten Anmeldung nicht mehr geändert werden', 'E-mail нельзя менять после первого входа'],
     stufe_unbekannt: ['Unbekannte Stufe', 'Неизвестная ступень'],
     stufe_zu_hoch: ['Die Stufe darf nicht höher sein als deine eigene', 'Ступень не может быть выше твоей'],
@@ -446,7 +448,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.2', 'Прототип 0.14.2');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.3', 'Прототип 0.14.3');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -2417,6 +2419,7 @@
       case 'admin_an': return t('ist jetzt Hauptadministrator', 'стал(а) главным администратором');
       case 'admin_aus': return t('Status Hauptadministrator entzogen', 'снят статус главного администратора');
       case 'deaktiviert': return t('ausgeschieden, Zugang gesperrt', 'выбыл(а), доступ закрыт');
+      case 'wieder_aufgenommen': return t(`wieder aufgenommen (${d.stufe || ''}${d.betreuer ? ', bei ' + nm(d.betreuer) : ''})`, `снова принят(а) (${d.stufe || ''}${d.betreuer ? ', у ' + nm(d.betreuer) : ''})`);
       case 'einladung': return t('Einladungslink erstellt', 'создана ссылка-приглашение');
       case 'passwort_reset': return t('Link für neues Passwort erstellt', 'создана ссылка для нового пароля');
       case 'erste_anmeldung': return t('erste Anmeldung', 'первый вход');
@@ -2449,21 +2452,56 @@
         <label>${L('Telefon', 'Телефон')}<input class="inp" name="telefon" type="tel"></label>
         <label class="voll">${L('Stufe', 'Ступень')}<select class="inp" name="stufe">${stufen.map(s => `<option value="${s.code}" ${s.code === 'VM' ? 'selected' : ''}>${esc(s.code + ' · ' + t(s.name_de, s.name_ru))}</option>`).join('')}</select></label>
         <label class="voll">Betreuer<select class="inp" name="betreuer">${betreuer.map(p => `<option value="${p.id}" ${p.id === vor ? 'selected' : ''}>${esc(pname(p))} (${esc(p.stufe)})</option>`).join('')}${me.is_admin ? `<option value="__root">${esc(t('— neue Wurzel (eigener Ast) —', '— новый корень (своя ветка) —'))}</option>` : ''}</select></label>
+        <div class="np-alt voll" hidden></div>
         <div class="err" hidden style="grid-column:1/-1"></div>
       </form>
       <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="npForm">${L('Anlegen und Einladungslink erstellen', 'Создать и сделать ссылку-приглашение')}</button></footer>`, 'mid');
-    box.querySelector('#npForm').onsubmit = async e => {
+    // Gleiche E-Mail wie ein ausgeschiedener Partner → denselben Eintrag wieder aufnehmen (0.14.3)
+    const form = box.querySelector('#npForm'), btn = box.querySelector('button[type=submit]'), altBox = box.querySelector('.np-alt');
+    const btnText = btn.innerHTML;
+    let wieder = null;
+    const ausgeschieden = mail => pt.list.find(p => p.status === 'deaktiviert' && String(p.email).toLowerCase() === mail);
+    const zeigeAlt = alt => {
+      wieder = alt;
+      if (!alt) { altBox.hidden = true; altBox.innerHTML = ''; btn.innerHTML = btnText; return; }
+      const am = alt.deaktiviert_am ? ` ${t('am ', '')}${fmtDT(alt.deaktiviert_am).split(',')[0]}` : '';
+      altBox.innerHTML = `<b>${esc(t(`${pname(alt)} ist mit dieser E-Mail ausgeschieden${am}.`, `${pname(alt)} с этим e-mail выбыл(а)${am}.`))}</b>
+        <span>${esc(t('Du kannst den Partner wieder aufnehmen: mit dem Betreuer und der Stufe aus diesem Formular. Seine bisherigen Daten und das Protokoll bleiben erhalten.', 'Можно снова принять этого партнёра — с Betreuer и ступенью из этой формы. Его прежние данные и журнал сохраняются.'))}</span>`;
+      altBox.hidden = false;
+      btn.innerHTML = L('Wieder aufnehmen', 'Снова принять');
+    };
+    form.email.addEventListener('input', () => { if (wieder) zeigeAlt(null); });
+    form.onsubmit = async e => {
       e.preventDefault();
-      const f = e.target, btn = box.querySelector('button[type=submit]'), err = box.querySelector('.err');
-      err.hidden = true; busy(btn, true);
+      const f = e.target, err = box.querySelector('.err');
+      const mail = f.email.value.trim().toLowerCase();
+      err.hidden = true;
+      if (!wieder) { const alt = ausgeschieden(mail); if (alt) { zeigeAlt(alt); return; } } // erst zeigen, dann bestätigen lassen
+      busy(btn, true);
+      const root = f.betreuer.value === '__root';
+      const o = { vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim(), telefon: f.telefon.value.trim(), stufe: f.stufe.value, betreuer: root ? null : f.betreuer.value, wurzel: root };
       try {
-        const root = f.betreuer.value === '__root';
-        const id = await api.call('partnerAnlegen', { vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim(), telefon: f.telefon.value.trim(), stufe: f.stufe.value, betreuer: root ? null : f.betreuer.value, wurzel: root });
-        if (!root) ptWeg(f.betreuer.value);
+        let id, art = 'einladung';
+        if (wieder) {
+          const r = await api.call('partnerWiederAufnehmen', wieder.id, o);
+          id = wieder.id; o.email = wieder.email; if (r && r.angemeldet) art = 'reset';
+        } else id = await api.call('partnerAnlegen', o);
+        if (!root) ptWeg(o.betreuer);
         pt.sel = id;
-        await makeLink({ id, vorname: f.vorname.value.trim(), nachname: f.nachname.value.trim(), email: f.email.value.trim() }, 'einladung');
+        if (wieder && art === 'reset') {
+          // war schon angemeldet: Zugang ist wieder offen; Link für ein neues Passwort, falls vergessen
+          try { const tok = await api.call('einladung', id, 'reset'); linkZeigen({ id, vorname: o.vorname, nachname: o.nachname, email: o.email }, 'reset', tok); }
+          catch (ex2) { closeModal(); toast(t(`${o.vorname} ist wieder aufgenommen und kann sich mit dem bisherigen Passwort anmelden.`, `${o.vorname} снова в команде и может войти со старым паролем.`)); }
+        } else await makeLink({ id, vorname: o.vorname, nachname: o.nachname, email: o.email }, 'einladung');
         if (state.view === 'partner') ptNeu(false);
-      } catch (ex) { err.textContent = errText(ex); err.hidden = false; busy(btn, false); }
+      } catch (ex) {
+        busy(btn, false);
+        if (!wieder && (ex.code === 'email_vergeben' || ex.message === 'email_vergeben')) { // Liste veraltet? neu laden und nochmal prüfen
+          try { await ptLaden(); } catch (_) { /* egal */ }
+          const alt = ausgeschieden(mail); if (alt) { zeigeAlt(alt); return; }
+        }
+        err.textContent = errText(ex); err.hidden = false;
+      }
     };
   }
 

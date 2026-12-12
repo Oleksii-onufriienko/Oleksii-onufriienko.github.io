@@ -594,3 +594,8 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .pn-anz small { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
 .pn-anz.zu b { color: var(--accent); }
 .pnode.me .pn-anz { background: var(--surface); }
+
+/* 0.14.3: Neuer Partner mit E-Mail eines Ausgeschiedenen → wieder aufnehmen */
+.form.grid2 .np-alt { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); font-size: 13px; color: var(--ink-2); }
+.form.grid2 .np-alt[hidden] { display: none; }
+.form.grid2 .np-alt b { color: var(--ink); }

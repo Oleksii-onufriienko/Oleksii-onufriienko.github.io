@@ -142,7 +142,7 @@
 
     // ----- Partner, Hinweise -----
     stufen: () => get('stufen?select=*&order=rang'),
-    partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at&order=path'),
+    partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at,deaktiviert_am&order=path'),
     hinweise: () => get('hinweise?select=*&gelesen=eq.false&order=zeit'),
     hinweisGelesen: id => authed('/rest/v1/hinweise?id=eq.' + id, { method: 'PATCH', body: { gelesen: true }, headers: { Prefer: 'return=minimal' } }),
     /** Protokoll: für einen Partner oder (ohne id) alles, was ich sehen darf – neueste zuerst */
