@@ -87,10 +87,13 @@
     // Cloud: angemeldet → eigene Datenbank je Partner ('db:<id>'); sonst die lokale ('db', mit Beispieldaten)
     const Cloud = window.PPCloud, Sync = window.PPSync;
     const cloudOn = !!(Cloud && Sync && Cloud.loggedIn());
+    // 0.14.5 (Wunsch Oleksii): mit Cloud, aber nicht angemeldet → nur die Anmeldeseite, keine Beispieldaten.
+    // Die lokale Datenbank 'db' (falls vorhanden) wird dabei weder gelesen noch überschrieben; übernehmen geht nach der Anmeldung.
+    const nurAnmeldung = !!(Cloud && Sync) && !cloudOn;
     const pid = cloudOn ? Cloud.partnerId() : null;
     const DBKEY = cloudOn ? 'db:' + pid : 'db', SNAPKEY = cloudOn ? 'snapshots:' + pid : 'snapshots';
-    let bytes = await store.get(DBKEY);
-    if (!bytes && !cloudOn) { // ältere Vorschau-Daten aus localStorage übernehmen
+    let bytes = nurAnmeldung ? null : await store.get(DBKEY);
+    if (!bytes && !cloudOn && !nurAnmeldung) { // ältere Vorschau-Daten aus localStorage übernehmen
       try { const s = localStorage.getItem(LS('db')); if (s) bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) { /* */ }
     }
     let db;
@@ -98,9 +101,9 @@
     let core = new window.Core(db);
     if (bytes && core.schemaVersion() < window.Core.MIGRATIONS.length) await snapshot('vor-update');
     core.migrate();
-    if (!bytes && !cloudOn) core.seed(now.getFullYear());
+    if (!bytes && !cloudOn && !nurAnmeldung) core.seed(now.getFullYear());
     let timer = null;
-    const persistNow = async () => { clearTimeout(timer); timer = null; await store.set(DBKEY, db.export()); };
+    const persistNow = async () => { clearTimeout(timer); timer = null; if (nurAnmeldung) return; await store.set(DBKEY, db.export()); };
     const persist = () => { clearTimeout(timer); timer = setTimeout(persistNow, 250); scheduleSync(2500); };
     // ---- Synchronisation (nur angemeldet) ----
     const sync = { on: cloudOn, status: cloudOn ? 'wait' : 'local', at: null, pending: 0, msg: '' };
@@ -159,6 +162,7 @@
     try { if (navigator.storage && navigator.storage.persist) persisted = await navigator.storage.persist(); } catch (e) { /* */ }
     // Automatischer Schnappschuss pro Tag (die letzten 10 im Gerät)
     async function snapshot(reason) {
+      if (nurAnmeldung) return; // nichts im Gerät ändern, solange niemand angemeldet ist
       const list = (await store.get(SNAPKEY)) || [];
       list.unshift({ ts: new Date().toISOString(), reason, data: (db || null) ? db.export() : bytes });
       while (list.length > 10) list.pop();
@@ -176,8 +180,8 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.4' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn }),
-      resetDemo: async () => { if (cloudOn) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.14.5' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
       syncNow: () => syncNow(),
@@ -206,8 +210,13 @@
       lokalInfo: async () => {
         if (!cloudOn) return null;
         const b = await store.get('db'); if (!b) return null;
-        let n = 0; try { const d = new SQL.Database(b); n = new window.Core(d).one('SELECT COUNT(*) AS n FROM contacts').n; d.close(); } catch (e) { return null; }
-        return { contacts: n, konto: core.one('SELECT COUNT(*) AS n FROM contacts').n };
+        let n = 0, beispiel = false;
+        try {
+          const d = new SQL.Database(b); const namen = new window.Core(d).all('SELECT name FROM contacts').map(r => r.name); d.close(); n = namen.length;
+          // nur die frei erfundenen Beispieldaten früherer Versionen (alle Namen aus seed) → nichts anbieten
+          if (n) { const d2 = new SQL.Database(); const c2 = new window.Core(d2); c2.migrate(); c2.seed(now.getFullYear()); const muster = new Set(c2.all('SELECT name FROM contacts').map(r => r.name)); d2.close(); beispiel = namen.every(x => muster.has(x)); }
+        } catch (e) { return null; }
+        return { contacts: n, konto: core.one('SELECT COUNT(*) AS n FROM contacts').n, beispiel };
       },
       /** Daten ohne Anmeldung ins Konto übernehmen: ersetzt die Daten im Konto (vorher Schnappschuss), dann senden und prüfen */
       lokalUebernehmen: async () => {
@@ -453,7 +462,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.4', 'Прототип 0.14.4');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.14.5', 'Прототип 0.14.5');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -494,6 +503,7 @@
     renderNav({ kontakte: c.length, kunden: c.filter(x => x.kunde).length });
   }
   async function render() {
+    if (info.anmeldung) { renderAnmeldung(); return; }
     state.contacts = await call('listContacts');
     refreshNav();
     if ((state.view === 'partner' && !canPartners()) || !viewAn(state.view) || (ansicht && state.view === 'daten')) state.view = (VIEWS.find(v => v.id && !v.cloud && viewAn(v.id)) || { id: 'daten' }).id;
@@ -952,7 +962,7 @@
     const el = $('#msgbox'); if (!el) return;
     const u = chatAn() ? chat.ungelesen || [] : [];
     // Immer sichtbar (Wunsch Oleksii 11.12.): ohne neue Nachrichten ruhig und grau, ohne Anmeldung mit Hinweis
-    if (!api || api.mode !== 'web') { el.hidden = true; el.innerHTML = ''; return; }
+    if (!api || api.mode !== 'web' || info.anmeldung) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     el.classList.toggle('leer', !u.length);
     if (!u.length) {
@@ -1682,7 +1692,7 @@
   }
   function renderCloudBox() {
     const el = $('#cloud'), bar = $('#topbar'); if (!el || !bar) return;
-    if (!api || api.mode !== 'web' || !window.PPCloud) { bar.hidden = true; return; }
+    if (!api || api.mode !== 'web' || !window.PPCloud || info.anmeldung) { bar.hidden = true; return; }
     bar.hidden = false;
     if (!cloud) {
       el.innerHTML = `<span class="tb-note">${esc(lokalNotiz())}</span><button class="btn small primary" data-cloud="login"${tipA('Mit Einladung deines Betreuers anmelden', 'Войти по приглашению твоего Betreuer')}>☁ ${esc(t('Anmelden', 'Войти'))}</button>`;
@@ -1732,6 +1742,7 @@
 
   // ---------- Anmelden ----------
   function openLogin(email) {
+    if (info.anmeldung) { closeModal(); renderAnmeldung(email); return; } // die Anmeldeseite ist schon da
     const box = modal(`<header><b>${L('Anmelden', 'Вход')}</b><button class="btn small" data-close>✕</button></header>
       <form class="body form" id="loginForm" autocomplete="on">
         <p class="muted">${esc(t('Mit der E-Mail und dem Passwort, das du über den Einladungslink deines Betreuers festgelegt hast.', 'С e-mail и паролем, который ты задал(а) по ссылке-приглашению от своего Betreuer.'))}</p>
@@ -1753,6 +1764,57 @@
       busy(btn, false);
     };
     box.querySelector('[data-a=vergessen]').onclick = () => openVergessen(box.querySelector('#loginForm').email.value);
+  }
+
+  // ---------- Anmeldeseite (0.14.5): ohne Anmeldung keine Daten, nur Anmelden ----------
+  function renderAnmeldung(email) {
+    document.body.classList.add('anmeldeseite');
+    // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
+    const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
+    $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.14.5', 'Прототип 0.14.5'))}</small></div></div>
+      <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
+      <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
+      <form class="anm-form" id="loginForm" autocomplete="on">
+        <label>${L('E-Mail', 'E-mail')}<input class="inp" name="email" type="email" autocomplete="username" required value="${esc(mail)}"></label>
+        <label>${L('Passwort', 'Пароль')}<input class="inp" name="password" type="password" autocomplete="current-password" required></label>
+        <div class="err" hidden></div>
+        <button class="btn primary anm-los" type="submit">${L('Anmelden', 'Войти')}</button>
+        <button type="button" class="btn textlink anm-vergessen" data-a="vergessen">${L('Passwort vergessen?', 'Забыл(а) пароль?')}</button>
+      </form>
+      <p class="anm-hinweis">${esc(t('Noch kein Zugang? Dein Betreuer schickt dir einen Einladungslink.', 'Ещё нет доступа? Betreuer пришлёт тебе ссылку-приглашение.'))}</p>
+      <div class="anm-fuss">
+        <div class="seg">${['de', 'ru'].map(l => `<button type="button" data-anm-lang="${l}" class="${lang === l ? 'on' : ''}">${l.toUpperCase()}</button>`).join('')}</div>
+        <div class="seg"><button type="button" data-anm-theme="light" class="${theme === 'light' ? 'on' : ''}">☀ ${esc(t('Hell', 'Светлая'))}</button><button type="button" data-anm-theme="dark" class="${theme === 'dark' ? 'on' : ''}">☾ ${esc(t('Dunkel', 'Тёмная'))}</button></div>
+      </div>
+    </section></div>`;
+    const box = $('#anmeldung'), form = box.querySelector('#loginForm');
+    form.password.value = pw;
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type=submit]'), err = form.querySelector('.err');
+      err.hidden = true; busy(btn, true);
+      try { const r = await api.call('cloudLogin', form.email.value, form.password.value); await afterLogin(r); }
+      catch (ex) { err.textContent = errText(ex); err.hidden = false; }
+      busy(btn, false);
+    };
+    box.querySelector('[data-a=vergessen]').onclick = () => openVergessen(form.email.value);
+    box.querySelector('.anm-fuss').onclick = e => {
+      const l = e.target.closest('[data-anm-lang]'), th = e.target.closest('[data-anm-theme]');
+      if (l && l.dataset.anmLang !== lang) {
+        lang = l.dataset.anmLang; document.documentElement.lang = lang;
+        try { localStorage.setItem(LS('lang'), lang); } catch (err) { /* */ }
+        call('saveSetting', 'lang', lang).catch(() => {}); // nur im Arbeitsspeicher; ein neues Konto übernimmt die Sprache
+        renderAnmeldung();
+      } else if (th && th.dataset.anmTheme !== theme) {
+        theme = th.dataset.anmTheme; applyTheme();
+        try { localStorage.setItem(LS('theme'), theme); } catch (err) { /* */ }
+        call('saveSetting', 'theme', theme).catch(() => {});
+        renderAnmeldung();
+      }
+    };
+    const leer = !form.email.value ? form.email : form.password;
+    if (!TOUCH && !alt && $('#modal').classList.contains('hidden')) setTimeout(() => { if (leer.isConnected && !form.contains(document.activeElement)) leer.focus(); }, 30);
   }
 
   // ---------- Passwort vergessen: E-Mail mit Code → neues Passwort ----------
@@ -2613,7 +2675,7 @@
     const p = cloud.partner, s = cloud.sync || {};
     const bn = p.betreuer_id ? await api.call('betreuerName', p.betreuer_id).catch(() => '') : '';
     const li = ansicht ? null : await api.call('lokalInfo').catch(() => null);
-    const lokal = li && li.contacts ? `<div class="lokal">
+    const lokal = li && li.contacts && !li.beispiel ? `<div class="lokal">
         <p><b>${esc(t(`Auf diesem Gerät gibt es noch Daten ohne Anmeldung (${li.contacts} Kontakte).`, `На этом устройстве остались данные без входа (контактов: ${li.contacts}).`))}</b>
         ${esc(li.konto ? t(`Du kannst sie in dein Konto übernehmen. Achtung: Sie ersetzen die Daten im Konto (jetzt ${li.konto} Kontakte). Vorher wird ein Schnappschuss gespeichert.`, `Их можно перенести в аккаунт. Внимание: они заменят данные в аккаунте (сейчас контактов: ${li.konto}). Перед этим сохраняется снимок.`)
           : t('Du kannst sie in dein Konto übernehmen, dann sind sie auf allen Geräten da.', 'Их можно перенести в аккаунт, тогда они будут на всех устройствах.'))}</p>
@@ -2722,8 +2784,7 @@
       if (api.mode === 'web' && info.cloud) cloud = await api.call('cloudState');
       renderSide();
       await render();
-      renderBanner();
-      ungelesenLaden();
+      if (!info.anmeldung) { renderBanner(); ungelesenLaden(); }
       const inv = /[#&]einladung=([0-9a-f]{48})/.exec(location.hash);
       if (inv && window.PPCloud) openInvite(inv[1]);
       else if (window.PPCloud) await recoveryAusLink();
