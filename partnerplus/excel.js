@@ -68,7 +68,7 @@
         if (idx < 1) continue;
         let v = val(row.getCell(idx).value);
         if (flags.includes(k)) v = v && String(v).trim() ? 1 : 0;
-        else if (k === 'selektion') { const parts = String(v || '').split(/[,;]/).map(t => t.trim().toLowerCase()); v = Core.SELEKTION.filter(s => parts.includes(s.label.toLowerCase())).map(s => s.key).join(''); }
+        else if (k === 'selektion') { const parts = String(v || '').split(/[,;]/).map(t => t.trim().toLowerCase()); v = Core.SELEKTION.filter(s => [s.label, ...(s.alt || [])].some(l => parts.includes(l.toLowerCase()))).map(s => s.key).join(''); }
         else if (k === 'alter_') v = parseInt(v, 10) || null;
         else v = v == null ? '' : String(v);
         c[k] = v;

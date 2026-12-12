@@ -20,7 +20,7 @@
     { key: 'B', color: '#1c6dd0', label: 'Autorität', ru: 'Авторитет' },
     { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' },
     { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' },
-    { key: 'F', color: '#9c36b5', label: 'Führungsposition', ru: 'Руководящая должность' },
+    { key: 'F', color: '#9c36b5', label: 'Fürsprecher', ru: 'Сторонник', alt: ['Führungsposition'] }, // bis 0.14.6 „Führungsposition“ (Tippfehler) – alte Excel-Dateien werden weiter erkannt
   ];
   // BIS: wo das Seminar war (mehrere möglich), gespeichert als „online,marburg“
   const BIS_ORTE = [
