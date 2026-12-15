@@ -35,10 +35,9 @@
     const wp = core.all('SELECT * FROM wochenplan WHERE year=? ORDER BY week, day, slot', [year]);
     if (wp.length) {
       const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
-      const SLOTS = ['Vor 09:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', 'Nach 20:00'];
       ws = wb.addWorksheet('Wochenplan');
       ws.columns = ['KW', 'Tag', 'Zeit', 'Block', 'Text', 'Kommentar'].map(h => ({ header: h, width: h === 'Kommentar' ? 40 : 16 }));
-      for (const r of wp) ws.addRow([r.week, DAYS[r.day], SLOTS[r.slot], r.kind, r.text, r.comment]);
+      for (const r of wp) ws.addRow([r.week, DAYS[r.day], Core.wpSlotZeit(r.slot), r.kind, r.text, r.comment]); // 0.15: auch Viertelstunden
       head(ws);
     }
     return wb;

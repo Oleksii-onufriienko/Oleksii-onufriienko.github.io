@@ -407,11 +407,98 @@
     }
     return true;
   };
-  /** Alle Wochenplan-Felder, die einem Kontakt zugeordnet sind (für „Termin planen“ im Kontakt-Potenzial) */
-  Core.prototype.kontaktTermine = function () {
-    return this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE contact_uid <> '' ORDER BY year, week, day, slot");
-  };
   Core.prototype.clearWeek = function (year, week) { this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]); return true; };
+
+  // ---------- Wochenplan in Viertelstunden (0.15) ----------
+  // Ein Tag hat 46 Einheiten: 0 = „vor 09:00“, 1–44 = 09:00–19:45 je 15 Minuten, 45 = „nach 20:00“.
+  // Gespeichert wird wie bisher je Feld (year, week, day, slot): eine ganze Stunde als slot 0–12 (wie bis 0.14),
+  // eine einzelne Viertelstunde als slot 1000 + Minute des Tages (10:15 → 1615). Sind alle vier Viertel einer Stunde
+  // gleich, wird wieder die ganze Stunde gespeichert. So bleiben alle alten Wochen unverändert gültig.
+  const WP_U = 46, WP_Q = 1000;
+  const wpStunde = u => (u <= 0 ? 0 : u >= 45 ? 12 : 1 + Math.floor((u - 1) / 4));
+  const wpViertelSlot = u => WP_Q + 540 + (u - 1) * 15;
+  /** Einheiten, die ein gespeichertes Feld abdeckt */
+  function wpSlotEinheiten(slot) {
+    slot = +slot;
+    if (slot === 0) return [0];
+    if (slot === 12) return [45];
+    if (slot >= 1 && slot <= 11) return [0, 1, 2, 3].map(q => 1 + (slot - 1) * 4 + q);
+    const m = slot - WP_Q - 540;
+    if (m >= 0 && m < 660 && m % 15 === 0) return [1 + m / 15];
+    return [];
+  }
+  const wpZelle = r => ({ kind: r.kind || '', text: r.text || '', comment: r.comment || '', contact_uid: r.kind === 'termine' ? (r.contact_uid || '') : '' });
+  const wpGleich = (a, b) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.text === b.text && a.comment === b.comment && a.contact_uid === b.contact_uid);
+  /** Zeit eines gespeicherten Feldes als Text (für Excel): „10:00“, „10:15–10:30“, „Vor 09:00“ … */
+  Core.wpSlotZeit = function (slot) {
+    const SL = ['Vor 09:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', 'Nach 20:00'];
+    if (+slot < WP_Q) return SL[+slot] || String(slot);
+    const m = +slot - WP_Q, hm = x => `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+    return `${hm(m)}–${hm(m + 15)}`;
+  };
+  Core.WP_EINHEITEN = WP_U;
+  /** Woche als 7 Tage × 46 Einheiten (null = leer). Viertel gehen vor ganzen Stunden (falls beides da ist). */
+  Core.prototype.getWeekUnits = function (year, week) {
+    const tage = Array.from({ length: 7 }, () => Array(WP_U).fill(null));
+    const rows = this.all('SELECT day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE year=? AND week=? ORDER BY slot', [year, week]);
+    for (const r of rows) {
+      if (!(r.day >= 0 && r.day <= 6)) continue;
+      const z = wpZelle(r);
+      for (const u of wpSlotEinheiten(r.slot)) tage[r.day][u] = z;
+    }
+    return tage;
+  };
+  /** Eine Stunde (r = 0–12) eines Tages aus den Einheiten speichern: ganz oder in Vierteln; Unverändertes bleibt unberührt. */
+  Core.prototype._wpStunde = function (year, week, d, r, einheiten) {
+    const vorh = {};
+    for (const x of this.all('SELECT slot, kind, text, comment, contact_uid FROM wochenplan WHERE year=? AND week=? AND day=?', [year, week, d])) vorh[x.slot] = wpZelle(x);
+    const soll = {}; // slot → Zelle
+    if (r === 0 || r === 12) { const z = einheiten[r === 0 ? 0 : 45]; if (z) soll[r] = z; }
+    else {
+      const us = [0, 1, 2, 3].map(q => 1 + (r - 1) * 4 + q), q = us.map(u => einheiten[u] || null);
+      if (q.every(z => wpGleich(z, q[0]))) { if (q[0]) soll[r] = q[0]; }
+      else us.forEach((u, i) => { if (q[i]) soll[wpViertelSlot(u)] = q[i]; });
+    }
+    const slots = r === 0 || r === 12 ? [r] : [r, ...[0, 1, 2, 3].map(q => wpViertelSlot(1 + (r - 1) * 4 + q))];
+    for (const s of slots) {
+      const z = soll[s], v = vorh[s];
+      if (!z) { if (v) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, d, s]); continue; }
+      if (v && wpGleich(v, z)) continue;
+      this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid',
+        [year, week, d, s, z.kind, z.text, z.comment, z.contact_uid]);
+    }
+  };
+  /** Einheiten setzen: cells [{day, u, kind, text, comment, contact_uid}] – ganz leer = löschen */
+  Core.prototype.setUnits = function (year, week, cells) {
+    const tage = this.getWeekUnits(year, week), betroffen = new Set();
+    for (const c of cells || []) {
+      if (!(c.day >= 0 && c.day <= 6 && c.u >= 0 && c.u < WP_U)) continue;
+      tage[c.day][c.u] = (!c.kind && !c.text && !c.comment) ? null : wpZelle(c);
+      betroffen.add(c.day * 100 + wpStunde(c.u));
+    }
+    for (const k of betroffen) this._wpStunde(year, week, Math.floor(k / 100), k % 100, tage[Math.floor(k / 100)]);
+    return true;
+  };
+  /** Ganze Woche ersetzen (Vorwoche kopieren, Beispielwoche): tage = 7 × 46 Einheiten */
+  Core.prototype.setWeekReplace = function (year, week, tage) {
+    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    for (let d = 0; d < 7; d++) {
+      const e = Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; });
+      for (let r = 0; r <= 12; r++) this._wpStunde(year, week, d, r, e);
+    }
+    return true;
+  };
+  /** Alle Termine mit Kontakt (für „Termin planen“) als Einheiten: [{year, week, day, u, text, comment, contact_uid}] */
+  Core.prototype.kontaktTermine = function () {
+    const out = [], gesehen = new Set();
+    const rows = this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE contact_uid <> '' AND kind = 'termine' ORDER BY year, week, day, slot DESC");
+    for (const r of rows) for (const u of wpSlotEinheiten(r.slot)) {
+      const k = `${r.year}-${r.week}-${r.day}-${u}`; if (gesehen.has(k)) continue; gesehen.add(k);
+      out.push({ year: r.year, week: r.week, day: r.day, u, kind: r.kind, text: r.text, comment: r.comment, contact_uid: r.contact_uid });
+    }
+    out.sort((a, b) => a.year - b.year || a.week - b.week || a.day - b.day || a.u - b.u);
+    return out;
+  };
 
   // ---------- Einstellungen ----------
   Core.prototype.getSettings = function () {

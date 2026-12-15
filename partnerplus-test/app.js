@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.15.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.15.1' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -504,7 +504,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.15.0', 'Прототип 0.15.0');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.15.1', 'Прототип 0.15.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -743,7 +743,7 @@
       <div class="toolbar">
         <input class="search" id="q" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(f.q)}">
         ${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.de, ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.concat(vmZeilen()).filter(ch.test).length}</span></button>`).join('')}
-        ${vmAn() && vm.kontakte.length ? `<button class="chip vm-chip ${vm.zeigen ? 'on' : ''}" data-vmzeigen data-tip="${esc(t('Kunden deiner VM: leicht eingefärbt, nur ansehen. Nachrichten schreiben geht.', 'Клиенты твоих VM: слегка подсвечены, только просмотр. Писать сообщения можно.'))}">${esc(t('Kunden meiner VM', 'Клиенты моих VM'))}<span class="n">${vm.kontakte.length}</span></button>` : ''}
+        ${vmAn() && vm.bezug === vmBezug() && vm.kontakte.length ? `<button class="chip vm-chip ${vm.zeigen ? 'on' : ''}" data-vmzeigen data-tip="${esc(vmWessen() + ': ' + t('leicht eingefärbt, nur ansehen. Nachrichten schreiben geht.', 'слегка подсвечены, только просмотр. Писать сообщения можно.'))}">${esc(vmWessen())}<span class="n">${vm.kontakte.length}</span></button>` : ''}
       </div>
       <div class="toolbar">
         <span class="muted">${L('Selektion:', 'Селекция:')}</span>
@@ -836,86 +836,177 @@
   // Kalender neben dem Namen: Fenster mit Datum, Uhrzeit, Dauer, Notiz. Eingetragen wird ein „Termin“ im Wochenplan,
   // Kommentar immer „Name, Telefon“ (+ Notiz). Überfahren des Kalenders zeigt die kommenden Termine.
   const WT_DE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], WT_RU = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-  const slotEnde = b => (b === 12 ? '' : `${String(9 + b).padStart(2, '0')}:00`);
-  /** Wochenplan-Felder mit Kontakt → {uid: [{datum, von, bis, notiz}]}, zusammenhängende Stunden als ein Termin */
+  /** Termine mit Kontakt (Einheiten aus kontaktTermine) → {uid: [{key, datum, von, bis, notiz, …}]}, zusammenhängende Viertel als ein Termin */
   function termineNachKontakt(rows) {
     const out = {};
     for (const r of rows || []) {
       if (r.kind !== 'termine' || !r.contact_uid) continue;
       const d = weekMonday(r.year, r.week); d.setUTCDate(d.getUTCDate() + r.day);
-      const key = `${d.toISOString().slice(0, 10)}`;
+      const key = d.toISOString().slice(0, 10);
       const l = out[r.contact_uid] = out[r.contact_uid] || [];
       const last = l[l.length - 1];
       const notiz = String(r.comment || '').split('\n').slice(1).join(' ').trim();
-      if (last && last.key === key && last.bis === r.slot - 1 && last.notiz === notiz) last.bis = r.slot;
-      else l.push({ key, datum: d, von: r.slot, bis: r.slot, notiz, year: r.year, week: r.week });
+      if (last && last.key === key && last.bis === r.u - 1 && last.notiz === notiz) last.bis = r.u;
+      else l.push({ key, datum: d, von: r.u, bis: r.u, notiz, year: r.year, week: r.week, day: r.day });
     }
     return out;
   }
-  const zeitSpanne = (a, b) => {
-    if (a === 12 || (a === 0 && b === 0)) return wpRow(a);
-    const start = a === 0 ? t('vor 09:00', 'до 09:00') : WP_ROWS[a];
-    return `${start}–${b === 12 ? t('nach 20:00', 'после 20:00') : slotEnde(b)}`;
-  };
-  const terminZeit = e => `${(lang === 'ru' ? WT_RU : WT_DE)[(e.datum.getUTCDay() + 6) % 7]} ${String(e.datum.getUTCDate()).padStart(2, '0')}.${String(e.datum.getUTCMonth() + 1).padStart(2, '0')}.${e.datum.getUTCFullYear()} · ${zeitSpanne(e.von, e.bis)}`;
+  const terminZeit = e => `${(lang === 'ru' ? WT_RU : WT_DE)[(e.datum.getUTCDay() + 6) % 7]} ${String(e.datum.getUTCDate()).padStart(2, '0')}.${String(e.datum.getUTCMonth() + 1).padStart(2, '0')}.${e.datum.getUTCFullYear()} · ${uSpanne(e.von, e.bis)}`;
   const heuteKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const lokalKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const kuenftig = l => (l || []).filter(e => e.key >= heuteKey());
+  const terminListeTip = l => `${t('Geplante Termine', 'Запланированные встречи')}:\n${l.slice(0, 6).map(e => terminZeit(e) + (e.notiz ? ` – ${e.notiz}` : '')).join('\n')}${l.length > 6 ? `\n… +${l.length - 6}` : ''}`;
   let terminMap = {};
+  async function terminMapLaden() { try { terminMap = termineNachKontakt(await api.call('kontaktTermine')); } catch (e) { terminMap = {}; } return terminMap; }
+  /** Kalender-Knöpfe in Kontakt-Potenzial und Kundenbestand: Punkt und Vorschau der kommenden Termine */
   async function terminDeko() {
-    if (state.view !== 'kontakte' || ansicht) return;
-    try { terminMap = termineNachKontakt(await api.call('kontaktTermine')); } catch (e) { terminMap = {}; }
-    document.querySelectorAll('#ct tbody tr[data-id]').forEach(tr => {
+    if (!['kontakte', 'kunden'].includes(state.view) || ansicht) return;
+    await terminMapLaden();
+    document.querySelectorAll('#ct tbody tr[data-id], table.kb tbody tr[data-id]').forEach(tr => {
       const c = state.contacts.find(x => x.id === +tr.dataset.id), b = tr.querySelector('.termin-btn'); if (!c || !b) return;
       const l = kuenftig(terminMap[c.uid]);
       b.classList.toggle('hat-termin', !!l.length);
-      b.dataset.tip = l.length ? `${t('Geplante Termine', 'Запланированные встречи')}:\n${l.slice(0, 6).map(e => terminZeit(e) + (e.notiz ? ` – ${e.notiz}` : '')).join('\n')}${l.length > 6 ? `\n… +${l.length - 6}` : ''}\n${t('Klicken: neuen Termin planen', 'Нажми: назначить новую встречу')}` : t('Termin planen', 'Назначить встречу');
+      b.dataset.tip = l.length ? `${terminListeTip(l)}\n${t('Klicken: neuen Termin planen', 'Нажми: назначить новую встречу')}` : t('Termin planen', 'Назначить встречу');
       if (l.length) b.dataset.note = '1'; else delete b.dataset.note;
     });
   }
-  async function openTermin(c) {
-    if (!c || !c.uid) { toast(t('Bitte zuerst einen Namen eintragen.', 'Сначала впиши имя.')); return; }
-    if (!String(c.name || '').trim()) { toast(t('Bitte zuerst einen Namen eintragen.', 'Сначала впиши имя.')); return; }
-    try { terminMap = termineNachKontakt(await api.call('kontaktTermine')); } catch (e) { /* ohne Liste */ }
+  /** „Nächster“ im Kundenbestand = nächster Termin mit dem Kunden im Wochenplan (Wunsch Oleksii 15.12.: jeder Service ist ein Termin).
+   *  weg: {uid: Set(Datum)} – Termine, die gerade entfernt wurden; stand „Nächster“ auf so einem Tag und es gibt keinen weiteren, wird er leer. */
+  async function naechsterAbgleichen(uids, weg) {
+    uids = [...new Set((uids || []).filter(Boolean))];
+    if (ansicht || !uids.length) return;
+    try {
+      await terminMapLaden();
+      const kunden = await api.call('listKunden');
+      for (const uid of uids) {
+        const c = state.contacts.find(x => x.uid === uid); if (!c || !c.kunde) continue;
+        const k = kunden.find(x => x.id === c.id), alt = (k && k.naechster) || '';
+        const l = kuenftig(terminMap[uid]);
+        let neu = l.length ? l[0].key : alt;
+        if (!l.length && alt && weg && weg[uid] && weg[uid].has(alt)) neu = '';
+        if (neu !== alt) await api.call('saveKundenInfo', { contact_id: c.id, naechster: neu });
+      }
+    } catch (e) { /* nicht schlimm: angezeigt wird ohnehin der Wochenplan */ }
+  }
+  const DAUER = [15, 30, 45, 60, 90, 120, 180, 240];
+  const dauerText = m => (m < 60 ? `${m} ${t('Min.', 'мин')}` : m === 90 ? t('1½ Std.', '1,5 ч') : `${m / 60} ${t('Std.', 'ч')}`);
+  /** Termin planen (Kontakt-Potenzial, Kundenbestand). opt.service: Service-Termin aus „Nächster“ (Grund wird mitgespeichert).
+   *  Im Fenster sieht man die ganze Woche: belegte Zeiten, der neue Termin gestrichelt; Klick in die Woche wählt Tag und Uhrzeit. */
+  async function openTermin(c, opt) {
+    opt = opt || {};
+    if (!c || !c.uid || !String(c.name || '').trim()) { toast(t('Bitte zuerst einen Namen eintragen.', 'Сначала впиши имя.')); return; }
+    await terminMapLaden();
+    const service = !!opt.service, k = opt.kunde || null;
     const l = kuenftig(terminMap[c.uid]);
-    const d0 = new Date(), h = d0.getHours();
-    const slot0 = Math.max(1, Math.min(12, h + 1 - 8));
+    const name = String(c.name).trim(), tel = String(c.telefon || '').trim();
+    const kommentar = () => `${name}${tel ? ', ' + tel : ''}`;
     const heute = heuteKey();
-    const kommentar = () => `${String(c.name).trim()}${String(c.telefon || '').trim() ? ', ' + String(c.telefon).trim() : ''}`;
-    const box = modal(`<header><b>${esc(t(`Termin mit ${c.name}`, `Встреча: ${c.name}`))}</b><button class="btn small" data-close>✕</button></header>
-      <form class="body form grid2" id="tmForm">
-        <label>${L('Datum', 'Дата')}<input class="inp" type="date" name="datum" value="${heute}" min="${heute}" required></label>
-        <label>${L('Uhrzeit', 'Время')}<select class="inp" name="slot">${WP_ROWS.map((_, i) => `<option value="${i}" ${i === slot0 ? 'selected' : ''}>${esc(wpRow(i))}</option>`).join('')}</select></label>
-        <label>${L('Dauer', 'Длительность')}<select class="inp" name="dauer">${[1, 2, 3, 4].map(n => `<option value="${n}">${n} ${esc(t(n === 1 ? 'Stunde' : 'Stunden', n === 1 ? 'час' : 'часа'))}</option>`).join('')}</select></label>
-        <label>${L('Notiz (optional)', 'Заметка (необязательно)')}<input class="inp" name="notiz" maxlength="200" placeholder="${esc(t('z. B. Baufi-Angebot', 'например: Baufi'))}"></label>
-        <div class="voll tm-info">${esc(t('Wird im Wochenplan als „Termin“ eingetragen. Kommentar:', 'Запишется в Wochenplan как «Встреча». Комментарий:'))} <b>${esc(kommentar())}</b></div>
-        <div class="voll tm-liste"><div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}</div>${l.length ? `<ul>${l.map(e => `<li>${esc(terminZeit(e))}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}</li>`).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}</div>
-        <div class="err voll" hidden></div>
+    // Vorschlag: nächste volle Stunde heute, abends morgen 09:00
+    const jetzt = new Date(), h1 = jetzt.getHours() + 1;
+    let datum0 = heute, von0 = 1;
+    if (h1 > 19) { const m = new Date(jetzt); m.setDate(m.getDate() + 1); datum0 = lokalKey(m); } else if (h1 > 9) von0 = 1 + (h1 - 9) * 4;
+    if (opt.datum && opt.datum >= heute) datum0 = opt.datum;
+    const vonOpts = `<option value="0">${esc(t('vor 09:00', 'до 09:00'))}</option>${Array.from({ length: 44 }, (_, i) => i + 1).map(u => `<option value="${u}" ${u === von0 ? 'selected' : ''}>${uVon(u)}</option>`).join('')}<option value="45">${esc(t('nach 20:00', 'после 20:00'))}</option>`;
+    const box = modal(`<header><div><b>${esc(service ? t(`Service-Termin: ${name}`, `Сервисная встреча: ${name}`) : t(`Termin mit ${name}`, `Встреча: ${name}`))}</b>${tel ? `<div class="muted small">${esc(tel)}</div>` : ''}</div><button class="btn small" data-close>✕</button></header>
+      <form class="body form tm-form" id="tmForm">
+        <div class="tm-felder">
+          <label>${L('Datum', 'Дата')}<input class="inp" type="date" name="datum" value="${datum0}" min="${heute}" required></label>
+          <label>${L('Beginn', 'Начало')}<select class="inp" name="von">${vonOpts}</select></label>
+          <label>${L('Dauer', 'Длительность')}<select class="inp" name="dauer">${DAUER.map(m => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${esc(dauerText(m))}</option>`).join('')}</select></label>
+          <label class="tm-notiz">${service ? L('Grund (Service)', 'Причина (сервис)') : L('Notiz (optional)', 'Заметка (необязательно)')}<input class="inp" name="notiz" maxlength="200" value="${esc(service && k ? k.grund || '' : '')}" placeholder="${esc(service ? t('z. B. Jahresgespräch', 'например: ежегодная встреча') : t('z. B. Baufi-Angebot', 'например: Baufi'))}"></label>
+        </div>
+        <div class="tm-info"></div>
+        <div class="tm-woche"><div class="tm-woche-kopf"><button type="button" class="btn small" data-kw="-1" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b class="tm-kw"></b><button type="button" class="btn small" data-kw="1" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button><span class="muted small">${esc(TOUCH ? t('Tippe in die Woche, um Tag und Uhrzeit zu wählen.', 'Нажми в неделе, чтобы выбрать день и время.') : t('Klick in die Woche wählt Tag und Uhrzeit.', 'Клик в неделе выбирает день и время.'))}</span></div><div class="tm-woche-grid"></div></div>
+        <div class="tm-liste"><div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}</div>${l.length ? `<ul>${l.map((e, i) => `<li>${esc(terminZeit(e))}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''} <button type="button" class="del tm-weg" data-weg="${i}" aria-label="${esc(t('Termin löschen', 'Удалить встречу'))}" data-tip="${esc(t('Termin löschen', 'Удалить встречу'))}">✕</button></li>`).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}</div>
+        <div class="err" hidden></div>
       </form>
-      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="tmForm">${L('In den Wochenplan eintragen', 'Записать в Wochenplan')}</button></footer>`, 'mid');
+      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="tmForm">${L('In den Wochenplan eintragen', 'Записать в Wochenplan')}</button></footer>`, 'wide');
+    box.classList.add('tm-box');
     const form = box.querySelector('#tmForm'), err = box.querySelector('.err'), btn = box.querySelector('button[type=submit]');
-    let bestaetigt = '';
-    form.addEventListener('input', () => { if (bestaetigt) { bestaetigt = ''; err.hidden = true; btn.innerHTML = L('In den Wochenplan eintragen', 'Записать в Wochenplan'); } });
+    let bestaetigt = '', woche = { key: '', tage: null }, stand = null;
+    const zuruecksetzen = () => { if (bestaetigt) { bestaetigt = ''; err.hidden = true; btn.innerHTML = L('In den Wochenplan eintragen', 'Записать в Wochenplan'); } };
+    const einheiten = () => {
+      const v = +form.von.value; if (v === 0 || v === 45) return [v];
+      const n = +form.dauer.value / 15, out = [];
+      for (let i = 0; i < n; i++) out.push(Math.min(45, v + i));
+      return [...new Set(out)];
+    };
+    const notizText = () => form.notiz.value.trim();
+    const kommentarVoll = () => kommentar() + (service ? `\nService${notizText() ? ': ' + notizText() : ''}` : notizText() ? '\n' + notizText() : '');
+    async function vorschau() {
+      const [y, mo, d] = String(form.datum.value || '').split('-').map(Number);
+      if (!y || !mo || !d) return null;
+      const tag = new Date(y, mo - 1, d), { year, week } = isoWeek(tag), day = (tag.getDay() + 6) % 7;
+      const key = `${year}-${week}`;
+      if (woche.key !== key) { woche = { key, tage: await call('getWeekUnits', year, week) }; }
+      const us = einheiten(), tage = woche.tage.map(x => x.slice()), konfl = [];
+      for (const u of us) {
+        const z = tage[day][u], eigen = z && z.kind === 'termine' && z.contact_uid === c.uid, frei = wpLeer(z) || eigen;
+        if (!frei) konfl.push(u);
+        tage[day][u] = { kind: 'termine', text: name, comment: '', mark: frei ? 'neu' : 'konflikt' };
+      }
+      form.dauer.disabled = us.length === 1 && (us[0] === 0 || us[0] === 45);
+      const mon = weekMonday(year, week), dd2 = i => { const x = new Date(mon); x.setUTCDate(mon.getUTCDate() + i); return `${String(x.getUTCDate()).padStart(2, '0')}.${String(x.getUTCMonth() + 1).padStart(2, '0')}.`; };
+      box.querySelector('.tm-kw').textContent = `${t('KW', 'Неделя')} ${week} · ${dd2(0)}–${dd2(6)}${new Date(mon.getTime() + 6 * 864e5).getUTCFullYear()}`;
+      box.querySelector('.tm-woche-grid').innerHTML = wpTable(tage, true, '', { mini: true, datum: dd2, vorbei: i => tagKey(year, week, i) < heute, kopf: i => (i === day ? 'tm-tag' : '') });
+      const zeit = terminZeit({ datum: new Date(Date.UTC(y, mo - 1, d)), von: us[0], bis: us[us.length - 1] });
+      box.querySelector('.tm-info').innerHTML = `${esc(t('Wird im Wochenplan als „Termin“ eingetragen:', 'Запишется в Wochenplan как «Встреча»:'))} <b>${esc(zeit)}</b><br>${esc(t('Kommentar:', 'Комментарий:'))} <b>${esc(kommentarVoll()).replace(/\n/g, ' · ')}</b>`;
+      return (stand = { year, week, day, us, konfl, zeit, y, mo, d });
+    }
+    const neuZeichnen = () => { zuruecksetzen(); vorschau(); };
+    form.addEventListener('input', neuZeichnen);
+    form.addEventListener('change', neuZeichnen);
+    box.querySelectorAll('[data-kw]').forEach(b => b.onclick = () => {
+      const [y, mo, d] = form.datum.value.split('-').map(Number); if (!y) return;
+      const x = new Date(y, mo - 1, d + 7 * +b.dataset.kw); let k2 = lokalKey(x); if (k2 < heute) k2 = heute;
+      form.datum.value = k2; neuZeichnen();
+    });
+    // Klick in die Wochen-Vorschau: Tag und Viertelstunde übernehmen
+    box.querySelector('.tm-woche-grid').addEventListener('click', e => {
+      const td = e.target.closest('td.cell'); if (!td || !stand) return;
+      const d = +td.dataset.d, r = +td.dataset.r, k2 = tagKey(stand.year, stand.week, d);
+      if (k2 < heute) { toast(t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.')); return; }
+      let u = rowUnits(r)[0];
+      if (r > 0 && r < 12) { const rc = td.getBoundingClientRect(); u += Math.max(0, Math.min(3, Math.floor((e.clientY - rc.top) / rc.height * 4))); }
+      form.datum.value = k2; form.von.value = String(u); neuZeichnen();
+    });
+    // Geplanten Termin löschen (immer nachfragen)
+    box.querySelectorAll('[data-weg]').forEach(b => b.onclick = async () => {
+      const e = l[+b.dataset.weg]; if (!e) return;
+      const ok = await bestaetigen(t('Termin löschen?', 'Удалить встречу?'), t(`${name}: ${terminZeit(e)}${e.notiz ? ` – ${e.notiz}` : ''}\nDer Termin wird aus dem Wochenplan gelöscht.`, `${name}: ${terminZeit(e)}${e.notiz ? ` – ${e.notiz}` : ''}\nВстреча будет удалена из Wochenplan.`), t('Löschen', 'Удалить'), true);
+      if (ok) {
+        const us = []; for (let u = e.von; u <= e.bis; u++) us.push(u);
+        await call('setUnits', e.year, e.week, us.map(u => ({ day: e.day, u, kind: '', text: '', comment: '' })));
+        await naechsterAbgleichen([c.uid], { [c.uid]: new Set([e.key]) });
+        toast(t('Termin gelöscht', 'Встреча удалена'));
+        nachTermin();
+      }
+      openTermin(c, opt);
+    });
     form.onsubmit = async ev => {
       ev.preventDefault();
-      const [y, mo, d] = form.datum.value.split('-').map(Number);
-      if (!y || !mo || !d) return;
-      const tag = new Date(y, mo - 1, d), { year, week } = isoWeek(tag), day = (tag.getDay() + 6) % 7;
-      const von = +form.slot.value, bis = Math.min(12, von + (+form.dauer.value) - 1);
-      const notiz = form.notiz.value.trim();
-      const belegt = (await call('getWeek', year, week)).filter(r => r.day === day && r.slot >= von && r.slot <= bis && (r.kind || r.text || r.comment) && !(r.kind === 'termine' && r.contact_uid === c.uid));
-      const sig = `${form.datum.value}|${von}|${bis}`;
-      if (belegt.length && bestaetigt !== sig) {
-        err.innerHTML = `${esc(t('Dort steht schon etwas im Wochenplan:', 'В Wochenplan там уже есть запись:'))} ${belegt.map(r => `<b>${esc(wpRow(r.slot))}</b> ${esc(cellLabel(r) || r.comment)}`).join(', ')}. ${esc(t('Nochmal klicken = überschreiben.', 'Нажми ещё раз, чтобы перезаписать.'))}`;
-        err.hidden = false; bestaetigt = sig; btn.innerHTML = L('Überschreiben', 'Перезаписать'); return;
+      const v = await vorschau(); if (!v) return;
+      if (v.konfl.length && bestaetigt !== `${form.datum.value}|${v.us.join(',')}`) {
+        const teile = [];
+        v.konfl.forEach(u => { const z = woche.tage[v.day][u], l2 = teile[teile.length - 1]; if (l2 && l2.b === u - 1 && wpGleich(l2.z, z)) l2.b = u; else teile.push({ a: u, b: u, z }); });
+        err.innerHTML = `${esc(t('Dort steht schon etwas im Wochenplan:', 'В Wochenplan там уже есть запись:'))} ${teile.map(x => `<b>${esc(uSpanne(x.a, x.b))}</b> ${esc(cellLabel(x.z) || x.z.comment)}`).join(', ')}. ${esc(t('Nochmal klicken = überschreiben.', 'Нажми ещё раз, чтобы перезаписать.'))}`;
+        err.hidden = false; bestaetigt = `${form.datum.value}|${v.us.join(',')}`; btn.innerHTML = L('Überschreiben', 'Перезаписать'); return;
       }
-      const cells = [];
-      for (let r = von; r <= bis; r++) cells.push({ day, slot: r, kind: 'termine', text: String(c.name).trim(), comment: kommentar() + (notiz ? '\n' + notiz : ''), contact_uid: c.uid });
-      await call('setSlots', year, week, cells);
+      // überschriebene Termine anderer Kunden merken (für deren „Nächster“)
+      const weg = {};
+      v.konfl.forEach(u => { const z = woche.tage[v.day][u]; if (z && z.kind === 'termine' && z.contact_uid) (weg[z.contact_uid] = weg[z.contact_uid] || new Set()).add(tagKey(v.year, v.week, v.day)); });
+      const komm = kommentarVoll();
+      await call('setUnits', v.year, v.week, v.us.map(u => ({ day: v.day, u, kind: 'termine', text: name, comment: komm, contact_uid: c.uid })));
+      if (service && c.id) await call('saveKundenInfo', { contact_id: c.id, grund: notizText() });
       closeModal();
-      toast(t(`Termin eingetragen: ${terminZeit({ datum: new Date(Date.UTC(y, mo - 1, d)), von, bis })} (KW ${week})`, `Встреча записана: ${terminZeit({ datum: new Date(Date.UTC(y, mo - 1, d)), von, bis })} (неделя ${week})`));
-      terminDeko();
+      toast(t(`Termin eingetragen: ${v.zeit} (KW ${v.week})`, `Встреча записана: ${v.zeit} (неделя ${v.week})`));
+      await naechsterAbgleichen([c.uid].concat(Object.keys(weg)), weg);
+      nachTermin();
     };
+    vorschau();
   }
+  /** Nach einer Termin-Änderung die offene Ansicht auffrischen */
+  function nachTermin() { if (state.view === 'kunden') viewKunden(); else if (state.view === 'woche') viewWoche(); else terminDeko(); }
 
   // ---------- BIS: Datum und Ort (0.14) ----------
   // Leeres Feld antippen → Fenster mit Datum und Online / Marburg / BBZ (mehrere möglich).
@@ -988,22 +1079,28 @@
   // ---------- Kunden meiner VM (0.15) ----------
   // Ein Partner mit Stufe VM kreuzt „Kunde“ an → sein direkter Betreuer sieht diesen Kunden im eigenen Kontakt-Potenzial
   // und Kundenbestand (leicht eingefärbt, nur ansehen; Nachrichten schreiben geht) und in seiner Auswertung.
-  const vm = { ids: [], namen: {}, kontakte: [], kunden: [], zeit: 0, laedt: null, sig: '', zeigen: true, chat: {} };
-  const vmAn = () => chatAn() && !ansicht && !!(cloud && cloud.partner);
-  const vmZeilen = () => (vmAn() && vm.zeigen ? vm.kontakte : []);
-  const vmKundenZeilen = () => (vmAn() && vm.zeigen ? vm.kunden : []);
+  // Wer darüber steht und die Daten dieses Betreuers öffnet, sieht sie dort genauso (Wunsch Oleksii 15.12.);
+  // in den eigenen Daten nur die Kunden der eigenen direkten VM.
+  const vm = { ids: [], namen: {}, kontakte: [], kunden: [], zeit: 0, laedt: null, sig: '', zeigen: true, chat: {}, bezug: null };
+  const vmBezug = () => (ansicht ? ansicht.id : cloud && cloud.partner ? cloud.partner.id : null);
+  const vmAn = () => chatAn() && !!vmBezug();
+  const vmZeilen = () => (vmAn() && vm.zeigen && vm.bezug === vmBezug() ? vm.kontakte : []);
+  const vmKundenZeilen = () => (vmAn() && vm.zeigen && vm.bezug === vmBezug() ? vm.kunden : []);
+  const vmWessen = () => (ansicht ? t(`Kunden der VM von ${ansicht.name}`, `Клиенты VM партнёра ${ansicht.name}`) : t('Kunden meiner VM', 'Клиенты моих VM'));
   const kuerzel = n => String(n || '').split(/\s+/).filter(Boolean).map(x => x[0]).join('').slice(0, 2).toUpperCase() || 'VM';
   /** Nachrichten-Eintrag (Übersicht) zu einer Zeile: eigene Kunden oder Kunde eines VM */
   const chatEintrag = c => (c && c.fremd ? ((vm.chat[c.fremd.id] || {}).map || {})[c.uid] : chat.owner === chatOwner() ? chat.map[c.uid] : null);
   async function vmLaden(force) {
     if (!vmAn()) return;
+    const bezug = vmBezug();
+    if (vm.bezug !== bezug) { Object.assign(vm, { bezug, ids: [], namen: {}, kontakte: [], kunden: [], zeit: 0, sig: '', chat: {} }); force = true; }
     if (!force && Date.now() - vm.zeit < 20000) return;
     if (vm.laedt) return vm.laedt;
     vm.laedt = (async () => {
       try {
-        const me = cloud.partner;
         const list = await api.call('partners');
-        const meine = (list || []).filter(p => p.betreuer_id === me.id && p.stufe === 'VM' && p.status !== 'deaktiviert');
+        if (vmBezug() !== bezug) return;
+        const meine = (list || []).filter(p => p.betreuer_id === bezug && p.stufe === 'VM' && p.status !== 'deaktiviert');
         vm.namen = Object.fromEntries(meine.map(p => [p.id, pname(p)]));
         const res = meine.length ? await api.call('vmKunden', meine.map(p => p.id)) : [];
         const kontakte = [], kunden = [];
@@ -1016,6 +1113,7 @@
         }
         // Nachrichten-Übersicht je VM (für Dreieck, Zahl und Vorschau am Namen)
         await Promise.all(meine.map(async p => { try { vm.chat[p.id] = { map: Object.fromEntries(((await api.call('nachrichtenUebersicht', p.id)) || []).map(x => [x.kontakt_uid, x])) }; } catch (e) { /* offline */ } }));
+        if (vmBezug() !== bezug) return;
         const sig = JSON.stringify([kontakte, kunden, vm.chat]);
         vm.ids = meine.map(p => p.id); vm.kontakte = kontakte; vm.kunden = kunden; vm.zeit = Date.now();
         if (sig !== vm.sig) {
@@ -1069,9 +1167,9 @@
   };
   /** Rotes Dreieck, Zähler und Vorschau an den Namen setzen (ohne die Tabelle neu zu zeichnen) */
   function chatDeko() {
-    if (!chatAn() || state.view !== 'kontakte') return;
-    document.querySelectorAll('#ct tbody tr[data-id], #ct tbody tr[data-fid]').forEach(tr => {
-      const c = tr.dataset.fid ? vm.kontakte.find(x => x.fid === tr.dataset.fid) : state.contacts.find(x => x.id === +tr.dataset.id), td = tr.querySelector('td.name-td'); if (!c || !td) return;
+    if (!chatAn() || !['kontakte', 'kunden'].includes(state.view)) return;
+    document.querySelectorAll('#ct tbody tr[data-id], #ct tbody tr[data-fid], table.kb tbody tr[data-id], table.kb tbody tr[data-fid]').forEach(tr => {
+      const c = tr.dataset.fid ? (vm.kontakte.find(x => x.fid === tr.dataset.fid) || vm.kunden.find(x => x.fid === tr.dataset.fid)) : state.contacts.find(x => x.id === +tr.dataset.id), td = tr.querySelector('td.name-td'); if (!c || !td) return;
       if (!c.fremd && chat.owner !== chatOwner()) return;
       const f = chatEintrag(c), st = chatStatus(f);
       td.classList.toggle('hat-chat', !!f);
@@ -1206,6 +1304,10 @@
     const groups = window.Core.PRODUCT_GROUPS;
     const products = groups.flatMap(g => g.items);
     const all = (await call('listKunden')).concat(vmKundenZeilen()); // 0.15: Kunden meiner VM (nur ansehen) dazu
+    await terminMapLaden(); // „Nächster“ = nächster Termin im Wochenplan
+    const kontaktVon = k => state.contacts.find(x => x.id === k.id);
+    const nxTermine = k => { if (k.fremd) return []; const c = kontaktVon(k); return c ? kuenftig(terminMap[c.uid]) : []; };
+    const nxDatum = k => { const l = nxTermine(k); return l.length ? l[0].key : (k.naechster || ''); };
     const today = new Date().toISOString().slice(0, 10);
     const ago = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
     const kb = state.kb;
@@ -1216,7 +1318,7 @@
       { id: 'none', de: 'Ohne Datum', ru: 'Без даты', test: k => !k.letzter },
     ];
     const lf = LAST.find(x => x.id === kb.last) || LAST[0];
-    const getK = (k, key) => key.startsWith('p:') ? (k.products.includes(key.slice(2)) ? 1 : 0) : key === 'vip' ? (k.vip ? 1 : 0) : /^empf/.test(key) ? (k[key] || 0) : k[key];
+    const getK = (k, key) => key.startsWith('p:') ? (k.products.includes(key.slice(2)) ? 1 : 0) : key === 'vip' ? (k.vip ? 1 : 0) : /^empf/.test(key) ? (k[key] || 0) : key === 'naechster' ? nxDatum(k) : k[key];
     const kunden = sortRows(all.filter(lf.test), kb, getK);
     const n = kunden.length;
     const cov = products.map(p => kunden.filter(k => k.products.includes(p)).length);
@@ -1239,6 +1341,16 @@
       }
       if (c.kind === 'p') return `<button class="pc ${k.products.includes(c.p) ? 'on' : ''}" data-p="${esc(c.p)}" aria-label="${esc(c.p)}"></button>`;
       if (c.kind === 'vip') return `<button class="pc vipc ${k.vip ? 'on' : ''}" data-vip aria-label="VIP"></button>`;
+      if (c.key === 'naechster') {
+        // 0.15: nächster Service = Termin im Wochenplan (Klick plant ihn, Überfahren zeigt die geplanten Termine)
+        const l = nxTermine(k), d = l.length ? l[0].key : (k.naechster || ''), od = !!d && d < today;
+        const txt = l.length ? `${fmtDatum(l[0].key)} ${l[0].von === 0 || l[0].von === 45 ? '' : uVon(l[0].von)}`.trim() : fmtDatum(d);
+        const tip = l.length ? `${terminListeTip(l)}\n${t('Klicken: Service-Termin planen', 'Нажми: запланировать сервисную встречу')}`
+          : d ? (od ? t('Termin überfällig – klicken, um einen neuen Service-Termin zu planen', 'Встреча просрочена – нажми, чтобы запланировать новую сервисную встречу') : t('Noch nicht im Wochenplan – klicken, um den Termin einzutragen', 'Ещё нет в Wochenplan – нажми, чтобы записать встречу'))
+            : t('Service-Termin planen (wird im Wochenplan eingetragen)', 'Запланировать сервисную встречу (запишется в Wochenplan)');
+        if (!terminAn(kontaktVon(k))) return `<span class="nx-ro${od ? ' overdue' : ''}"${d ? ` data-tip="${esc(l.length ? terminListeTip(l) : fmtDatum(d))}"` : ''}>${esc(txt)}</span>`;
+        return `<button class="nx-btn${od ? ' overdue' : ''}${l.length ? ' hat-termin' : ''}" data-nx data-tip="${esc(tip)}"${l.length ? ' data-note="1"' : ''}>${CAL_SVG}<span>${esc(txt || t('planen', 'запланировать'))}</span></button>`;
+      }
       if (c.kind === 'date') { const od = c.key === 'naechster' && k.naechster && k.naechster < today; return `<input class="cell ${od ? 'overdue' : ''}" type="date" data-k="${c.key}" value="${esc(k[c.key])}"${od ? ` data-tip="${esc(t('Termin überfällig', 'Встреча просрочена'))}"` : ''}>`; }
       if (c.kind === 'num') return `<input class="cell num" data-k="${c.key}" value="${k[c.key] || 0}" inputmode="numeric" style="width:38px">`;
       return `<input class="cell" data-k="${c.key}" value="${esc(k[c.key])}" style="width:120px">`;
@@ -1246,11 +1358,17 @@
     const covTip = (p, v) => (lang === 'ru' ? `${p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`);
     const covDiv = (p, v) => `<div class="cov" data-cov="${esc(p)}" style="${shade(v)}" data-tip="${esc(covTip(p, v))}">${v}</div>`;
     const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
+    // 0.15: wie im Kontakt-Potenzial – Kalender (Termin planen) und Nachrichten am Namen
+    const kbKnoepfe = k => {
+      const tb = !k.fremd && terminAn(kontaktVon(k)) ? `<button class="termin-btn" data-termin aria-label="${esc(t('Termin planen', 'Назначить встречу'))}" data-tip="${esc(t('Termin planen', 'Назначить встречу'))}">${CAL_SVG}</button>` : '';
+      const cb = chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '';
+      return tb + cb;
+    };
     $('#main').innerHTML = `
       ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.')}
       <div class="toolbar"><span class="muted">${L('Letzter Termin:', 'Последняя встреча:')}</span>
         ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
-        ${vmAn() && vm.kunden.length ? `<button class="chip vm-chip ${vm.zeigen ? 'on' : ''}" data-vmzeigen data-tip="${esc(t('Kunden deiner VM: leicht eingefärbt, nur ansehen.', 'Клиенты твоих VM: слегка подсвечены, только просмотр.'))}">${esc(t('Kunden meiner VM', 'Клиенты моих VM'))}<span class="n">${vm.kunden.length}</span></button>` : ''}
+        ${vmAn() && vm.bezug === vmBezug() && vm.kunden.length ? `<button class="chip vm-chip ${vm.zeigen ? 'on' : ''}" data-vmzeigen data-tip="${esc(vmWessen() + ': ' + t('leicht eingefärbt, nur ansehen.', 'слегка подсвечены, только просмотр.'))}">${esc(vmWessen())}<span class="n">${vm.kunden.length}</span></button>` : ''}
         <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
       <div class="tablewrap"><table class="grid kb"><thead>
         <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
@@ -1260,8 +1378,8 @@
         ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
         </tr>
       </thead><tbody>
-        ${kunden.map((k, i) => `${k.fremd ? `<tr class="fremd" data-fid="${esc(k.fid)}"><td class="nr vm-nr" data-tip="${esc(t(`Kunde von ${k.fremd.name} (VM) – nur ansehen`, `Клиент ${k.fremd.name} (VM) – только просмотр`))}">${esc(kuerzel(k.fremd.name))}</td><td class="sl"><b data-tip="${esc(t(`Kunde von ${k.fremd.name} (VM) – nur ansehen`, `Клиент ${k.fremd.name} (VM) – только просмотр`))}">${esc(k.name)}</b></td>
-          <td><input class="cell" value="${esc(k.vm_name)}" readonly tabindex="-1" style="width:100px"></td>` : `<tr data-id="${k.id}"><td class="nr">${i + 1}</td><td class="sl"><b>${esc(k.name)}</b></td>
+        ${kunden.map((k, i) => `${k.fremd ? `<tr class="fremd" data-fid="${esc(k.fid)}"><td class="nr vm-nr" data-tip="${esc(t(`Kunde von ${k.fremd.name} (VM) – nur ansehen`, `Клиент ${k.fremd.name} (VM) – только просмотр`))}">${esc(kuerzel(k.fremd.name))}</td><td class="sl name-td kb-name"><b data-tip="${esc(t(`Kunde von ${k.fremd.name} (VM) – nur ansehen`, `Клиент ${k.fremd.name} (VM) – только просмотр`))}">${esc(k.name)}</b>${kbKnoepfe(k)}</td>
+          <td><input class="cell" value="${esc(k.vm_name)}" readonly tabindex="-1" style="width:100px"></td>` : `<tr data-id="${k.id}"><td class="nr">${i + 1}</td><td class="sl name-td kb-name${terminAn(kontaktVon(k)) && chatAn() ? ' zwei' : ''}"><b>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
           <td><input class="cell" data-k="vm_name" value="${esc(k.vm_name)}" style="width:100px"></td>`}
           ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
         </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
@@ -1273,6 +1391,13 @@
     m.querySelectorAll('[data-vmzeigen]').forEach(b => b.onclick = () => { vm.zeigen = !vm.zeigen; render(); });
     const tb = m.querySelector('tbody');
     tb.addEventListener('click', async e => {
+      const fr = e.target.closest('tr[data-fid]');
+      if (fr) { if (e.target.closest('[data-chat]') || e.target.matches('td.hat-chat')) openChat(vm.kunden.find(x => x.fid === fr.dataset.fid)); return; }
+      const tr0 = e.target.closest('tr[data-id]');
+      const c0 = tr0 && state.contacts.find(x => x.id === +tr0.dataset.id);
+      if (c0 && e.target.closest('[data-termin]')) { openTermin(c0); return; }
+      if (c0 && e.target.closest('[data-nx]')) { openTermin(c0, { service: true, kunde: kunden.find(x => x.id === c0.id) }); return; }
+      if (c0 && (e.target.closest('[data-chat]') || e.target.matches('td.hat-chat'))) { openChat(c0); return; }
       const v = e.target.closest('[data-vip]');
       if (v) { const id = +v.closest('tr').dataset.id; const on = !v.classList.contains('on'); await call('saveContact', { id, vip: on ? 1 : 0 }); v.classList.toggle('on', on); refreshCounts(); return; }
       const b = e.target.closest('[data-p]'); if (!b) return;
@@ -1288,6 +1413,7 @@
       const id = +i.closest('tr').dataset.id; let v = i.value; if (/^empf/.test(i.dataset.k)) v = parseInt(v, 10) || 0;
       await call('saveKundenInfo', { contact_id: id, [i.dataset.k]: v });
     });
+    chatDeko(); chatLaden(); terminDeko();
   }
 
   // =====================================================================
@@ -1574,10 +1700,26 @@
   const wpRow = i => (i === 0 ? t('Vor 09:00', 'До 09:00') : i === 12 ? t('Nach 20:00', 'После 20:00') : WP_ROWS[i]);
   const DAYS_DE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
   const DAYS_RU = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+  // ---- Viertelstunden (0.15, Wunsch Oleksii 15.12.): ein Tag = 46 Einheiten ----
+  // 0 = „vor 09:00“, 1–44 = 09:00–19:45 je 15 Minuten, 45 = „nach 20:00“. Die Tabelle bleibt in Stunden;
+  // eine Stunde mit verschiedenen Vierteln wird im Feld in Streifen geteilt. Gespeichert wird im Kern (setUnits).
+  const WP_U = 46;
+  const rowUnits = r => (r === 0 ? [0] : r === 12 ? [45] : [0, 1, 2, 3].map(q => 1 + (r - 1) * 4 + q));
+  const uStunde = u => (u <= 0 ? 0 : u >= 45 ? 12 : 1 + Math.floor((u - 1) / 4));
+  const hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const uVon = u => (u === 0 ? t('vor 09:00', 'до 09:00') : u === 45 ? t('nach 20:00', 'после 20:00') : hm(540 + (u - 1) * 15));
+  const uBis = u => (u === 0 ? '09:00' : u === 45 ? t('nach 20:00', 'после 20:00') : hm(555 + (u - 1) * 15));
+  const uSpanne = (a, b) => ((a === b && (a === 0 || a === 45)) ? uVon(a) : `${uVon(a)}–${uBis(b)}`);
+  const uStd = u => (u === 0 || u === 45 ? 1 : 0.25); // „vor 09:00“ / „nach 20:00“ zählen wie bisher als eine Stunde
+  const stdText = v => `${(Math.round(v * 100) / 100).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE')} ${t('Std.', 'ч')}`;
+  const wpLeer = z => !z || (!z.kind && !z.text && !z.comment);
+  const wpGleich = (a, b) => (wpLeer(a) && wpLeer(b)) || (!wpLeer(a) && !wpLeer(b) && a.kind === b.kind && (a.text || '') === (b.text || '') && (a.comment || '') === (b.comment || '') && (a.contact_uid || '') === (b.contact_uid || '') && (a.mark || '') === (b.mark || ''));
+  /** Stunden-Woche (7 × 13, z. B. Beispielwoche) → 7 × 46 Einheiten */
+  const stundenZuEinheiten = tage => tage.map(day => { const e = Array(WP_U).fill(null); day.forEach((z, r) => { if (z) rowUnits(r).forEach(u => { e[u] = z; }); }); return e; });
   // Beispielwoche mit den 8 Blöcken (bis 0.14 genau wie im Heft „Karriere Start“)
   const WP_EXAMPLE = (() => {
     const F = 'frei', S = 'sport', T = 'termine', B = 'buero', P = 'pause', O = 'orga', U = 'unternehmer', A = 'ausbildung';
-    return [
+    return stundenZuEinheiten([
       [S, O, O, B, P, B, T, T, A, A, T, T, F],
       [F, B, B, U, P, A, U, U, T, T, A, A, F],
       [S, F, A, A, P, B, B, T, T, T, T, T, F],
@@ -1585,7 +1727,7 @@
       [S, F, A, A, P, B, A, A, T, T, U, F, F],
       [F, F, A, A, O, A, A, B, B, B, T, T, F],
       [F, S, S, F, F, F, F, F, F, F, O, F, F],
-    ].map(day => day.map(v => ({ kind: v, text: '' })));
+    ].map(day => day.map(v => ({ kind: v, text: '', comment: '' }))));
   })();
   function isoWeek(d) {
     const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -1598,47 +1740,80 @@
     const mon0 = new Date(jan4); mon0.setUTCDate(jan4.getUTCDate() - d + 1 + (week - 1) * 7);
     return mon0;
   }
+  const tagKey = (year, week, d) => { const x = weekMonday(year, week); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
   const wpState = { ...isoWeek(now), showExample: true };
   const cellLabel = c => { if (!c) return ''; if (c.text) return c.text; const p = wpBy(c.kind); return p ? t(p.de, p.ru) : ''; };
   // Überfahren: Kommentar (wie in Excel), sonst Übersetzung des Blocks
-  const cellTip = c => {
-    if (!c) return '';
-    if (c.comment) return c.comment;
-    const p = wpBy(c.kind); if (!p) return c.text || '';
-    const o = other(p.de, p.ru).replace(/\u00ad/g, '') + (p.alt ? ` (${t('alter Block – bitte neu wählen', 'старый блок – выберите заново')})` : '');
-    return c.text ? `${c.text} · ${o}` : o;
+  const cellTip = (c, zeit) => {
+    if (!c || wpLeer(c)) return zeit && c && c.mark ? zeit : '';
+    let s;
+    if (c.comment) s = c.comment;
+    else {
+      const p = wpBy(c.kind);
+      if (!p) s = c.text || '';
+      else { const o = other(p.de, p.ru).replace(/­/g, '') + (p.alt ? ` (${t('alter Block – bitte neu wählen', 'старый блок – выберите заново')})` : ''); s = c.text ? `${c.text} · ${o}` : o; }
+    }
+    return zeit ? `${zeit}\n${s}` : s;
   };
-  function cellHtml(c, d, r) {
-    const p = c && wpBy(c.kind); const tipTxt = cellTip(c);
-    return `<td class="cell ${c && c.comment ? 'has-note' : ''}${p && p.alt ? ' wp-alt' : ''}" data-d="${d}" data-r="${r}" style="${p ? `background:${WP_COLORS[p.c]}` : ''}"${tipTxt ? ` data-tip="${esc(tipTxt)}"` : ''}${c && c.comment ? ' data-note="1"' : ''}>${esc(cellLabel(c))}</td>`;
+  /** Ein Stundenfeld (Tag d, Zeile r) aus den Einheiten des Tages: ganz oder in Viertel-Streifen geteilt */
+  function cellHtml(tag, d, r, opt) {
+    opt = opt || {};
+    const us = rowUnits(r), z = us.map(u => tag[u]);
+    const farbe = c => { const p = c && !wpLeer(c) && wpBy(c.kind); return p ? `background:${WP_COLORS[p.c]}` : ''; };
+    const markCls = c => (c && c.mark ? ` wp-${c.mark}` : '');
+    if (z.every(x => wpGleich(x, z[0]))) {
+      const c = z[0], p = c && !wpLeer(c) && wpBy(c.kind), tip = cellTip(c, c && c.mark ? uSpanne(us[0], us[us.length - 1]) : '');
+      return `<td class="cell${c && c.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${markCls(c)}${opt.vorbei ? ' vorbei' : ''}" data-d="${d}" data-r="${r}" data-u="${us[0]}" data-n="${us.length}" style="${farbe(c)}"${tip ? ` data-tip="${esc(tip)}"` : ''}${c && c.comment ? ' data-note="1"' : ''}>${esc(cellLabel(c))}</td>`;
+    }
+    // geteilt: gleiche Viertel hintereinander werden ein Streifen
+    const teile = [];
+    us.forEach((u, i) => { const l = teile[teile.length - 1]; if (l && wpGleich(l.c, z[i])) l.n++; else teile.push({ u, n: 1, c: z[i] }); });
+    return `<td class="cell split${opt.vorbei ? ' vorbei' : ''}" data-d="${d}" data-r="${r}"><div class="wpq-box">${teile.map(x => {
+      const c = x.c, leer = wpLeer(c), p = !leer && wpBy(c.kind), zeit = uSpanne(x.u, x.u + x.n - 1);
+      const tip = leer ? (c && c.mark ? zeit : '') : cellTip(c, zeit);
+      return `<div class="wpq${leer ? ' leer' : ''}${c && c.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${markCls(c)}" data-u="${x.u}" data-n="${x.n}" style="flex-grow:${x.n};${farbe(c)}"${tip ? ` data-tip="${esc(tip)}"` : ''}${c && c.comment ? ' data-note="1"' : ''}><span>${leer ? '' : `<small>${esc(uVon(x.u))}</small> ${esc(cellLabel(c))}`}</span></div>`;
+    }).join('')}</div></td>`;
   }
-  function wpTable(cells, edit, band) {
+  function wpTable(tage, edit, band, opt) {
+    opt = opt || {};
     const dayNames = lang === 'ru' ? DAYS_RU : DAYS_DE;
-    return `<div class="wp-wrap"><table class="wp-grid ${edit ? 'edit' : ''}">
+    return `<div class="wp-wrap"><table class="wp-grid ${edit ? 'edit' : ''}${opt.mini ? ' mini' : ''}">
       ${band ? `<tr class="band"><td colspan="8">${band}</td></tr>` : ''}
-      <tr><th class="blank"></th>${dayNames.map((d, i) => `<th${tipA(DAYS_DE[i], DAYS_RU[i])}>${esc(d)}</th>`).join('')}</tr>
-      ${WP_ROWS.map((_, r) => `<tr><td class="time">${esc(wpRow(r))}</td>${dayNames.map((_, d) => cellHtml(cells[d] && cells[d][r], d, r)).join('')}</tr>`).join('')}
+      <tr><th class="blank"></th>${dayNames.map((d, i) => `<th${tipA(DAYS_DE[i], DAYS_RU[i])}${opt.kopf ? ` class="${opt.kopf(i)}"` : ''}>${esc(opt.mini ? `${d.slice(0, 2)} ${opt.datum ? opt.datum(i) : ''}` : d)}</th>`).join('')}</tr>
+      ${WP_ROWS.map((_, r) => `<tr><td class="time">${esc(wpRow(r))}</td>${dayNames.map((_, d) => cellHtml(tage[d] || [], d, r, { zeiten: true, vorbei: opt.vorbei && opt.vorbei(d) })).join('')}</tr>`).join('')}
     </table></div>`;
   }
+  const wochenStunden = tage => tage.reduce((a, tag) => a + tag.reduce((b, z, u) => b + (wpLeer(z) ? 0 : uStd(u)), 0), 0);
+  /** Kontakte mit Terminen in einer Woche: uid → Set der Tage (für „Nächster Termin“ im Kundenbestand) */
+  const wocheKontakte = (year, week, tage, nurTag, nurU) => {
+    const m = {};
+    tage.forEach((tag, d) => { if (nurTag != null && d !== nurTag) return; tag.forEach((z, u) => { if (nurU && !nurU.includes(u)) return; if (z && z.kind === 'termine' && z.contact_uid) (m[z.contact_uid] = m[z.contact_uid] || new Set()).add(tagKey(year, week, d)); }); });
+    return m;
+  };
   async function viewWoche() {
     const { year, week } = wpState;
-    const rows = await call('getWeek', year, week);
-    const cells = Array.from({ length: 7 }, () => Array(13).fill(null));
-    rows.forEach(r => { cells[r.day][r.slot] = { kind: r.kind, text: r.text, comment: r.comment || '', contact_uid: r.contact_uid || '' }; });
+    const tage = await call('getWeekUnits', year, week);
+    // 0.15: Wochenplan eines Partners aus meinem Team nur ansehen – ändern kann ihn nur er selbst
+    const nurSehen = !!ansicht;
     const mon0 = weekMonday(year, week); const sun = new Date(mon0); sun.setUTCDate(mon0.getUTCDate() + 6);
     const dd = d => `${String(d.getUTCDate()).padStart(2, '0')}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.`;
+    const kwText = (y, w) => { const m = weekMonday(y, w), s = new Date(m); s.setUTCDate(m.getUTCDate() + 6); return `${t('KW', 'неделя')} ${w} (${dd(m)}–${dd(s)}${s.getUTCFullYear()})`; };
     const cur = isoWeek(now); const isCur = cur.year === year && cur.week === week;
-    const groups = WP.map(p => ({ c: p.c, de: p.de.replace(/\u00ad/g, ''), ru: p.ru }));
-    if (cells.flat().some(c => c && wpBy(c.kind) && wpBy(c.kind).alt)) groups.push({ c: 'alt', de: 'Alte Blöcke', ru: 'Старые блоки' });
-    const sum = g => cells.flat().filter(c => c && wpBy(c.kind) && wpBy(c.kind).c === g).length;
+    const groups = WP.map(p => ({ c: p.c, de: p.de.replace(/­/g, ''), ru: p.ru }));
+    if (tage.flat().some(c => c && wpBy(c.kind) && wpBy(c.kind).alt)) groups.push({ c: 'alt', de: 'Alte Blöcke', ru: 'Старые блоки' });
+    const sum = g => tage.reduce((a, tag) => a + tag.reduce((b, c, u) => b + (c && wpBy(c.kind) && wpBy(c.kind).c === g ? uStd(u) : 0), 0), 0);
+    const hinweis = nurSehen
+      ? t(`Wochenplan von ${ansicht.name} – nur ansehen. Ändern kann ihn nur ${ansicht.name} selbst.`, `Wochenplan: ${ansicht.name} – только просмотр. Изменять его может только сам(а) ${ansicht.name}.`)
+      : TOUCH ? t('Feld antippen → Block auswählen, bei Bedarf Uhrzeit in 15-Minuten-Schritten anpassen und einen Kommentar schreiben. Felder mit Kommentar haben ein rotes Dreieck; Finger kurz darauf halten zeigt den Kommentar.', 'Нажмите на ячейку → выберите блок, при необходимости поправьте время с шагом 15 минут и напишите комментарий. У ячеек с комментарием красный уголок; задержите на ней палец, чтобы прочитать комментарий.')
+        : t('Feld anklicken → Block auswählen, bei Bedarf Uhrzeit in 15-Minuten-Schritten anpassen und einen Kommentar schreiben. Felder mit Kommentar haben ein rotes Dreieck; Maus darüber zeigt den Kommentar.', 'Нажмите на ячейку → выберите блок, при необходимости поправьте время с шагом 15 минут и напишите комментарий. У ячеек с комментарием красный уголок, при наведении он показывается.');
     $('#main').innerHTML = `<div class="wp">
       <div class="head"><div><h1 class="wp-title">${L('Wochenplan', 'План недели')}</h1><p class="sub" style="margin:0;font-size:16px;color:var(--ink)">${esc(t('Plane deine Woche in festen Blöcken', 'Планируй неделю фиксированными блоками'))}</p></div>
         <div class="wp-week"><button class="btn" id="wPrev" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b>${esc(t('KW', 'Неделя'))} ${week} · ${dd(mon0)}–${dd(sun)}${sun.getUTCFullYear()}</b><button class="btn" id="wNext" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button>${isCur ? '' : `<button class="btn small" id="wToday">${L('Diese Woche', 'Текущая неделя')}</button>`}</div></div>
-      <p class="muted" style="margin:0 0 8px;font-size:12px">${esc(TOUCH ? t('Feld antippen → Block auswählen und bei Bedarf einen Kommentar schreiben. Felder mit Kommentar haben ein rotes Dreieck; Finger kurz darauf halten zeigt den Kommentar.', 'Нажмите на ячейку → выберите блок и при необходимости напишите комментарий. У ячеек с комментарием красный уголок; задержите на ней палец, чтобы прочитать комментарий.') : t('Feld anklicken → Block auswählen und bei Bedarf einen Kommentar schreiben. Felder mit Kommentar haben ein rotes Dreieck; Maus darüber zeigt den Kommentar.', 'Нажмите на ячейку → выберите блок и при необходимости напишите комментарий. У ячеек с комментарием красный уголок, при наведении он показывается.'))}</p>
-      <div class="toolbar"><button class="btn" id="wEx">${L('Beispielwoche übernehmen', 'Взять пример недели')}</button><button class="btn" id="wCopy">${L('Vorwoche kopieren', 'Скопировать прошлую неделю')}</button><button class="btn danger" id="wClear">${L('Woche leeren', 'Очистить неделю')}</button>
+      <p class="muted${nurSehen ? ' wp-nursehen' : ''}" style="margin:0 0 8px;font-size:12px">${esc(hinweis)}</p>
+      <div class="toolbar">${nurSehen ? '' : `<button class="btn" id="wEx">${L('Beispielwoche übernehmen', 'Взять пример недели')}</button><button class="btn" id="wCopy">${L('Vorwoche kopieren', 'Скопировать прошлую неделю')}</button><button class="btn danger" id="wClear">${L('Woche leeren', 'Очистить неделю')}</button>`}
         <button class="btn" id="wTgl" style="margin-left:auto">${wpState.showExample ? L('Beispielwoche ausblenden', 'Скрыть пример') : L('Beispielwoche zeigen', 'Показать пример')}</button></div>
-      <div id="wMine">${wpTable(cells, true, `${esc(t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`)}</div>
-      <div class="wp-sum">${groups.map(g => `<span style="background:${WP_COLORS[g.c]}"${tipA(g.de, g.ru)}>${esc(t(g.de, g.ru))}<b>${sum(g.c)} ${esc(t('Std.', 'ч'))}</b></span>`).join('')}</div>
+      <div id="wMine">${wpTable(tage, !nurSehen, `${esc(nurSehen ? t(`Woche von ${ansicht.name}`, `Неделя: ${ansicht.name}`) : t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`)}</div>
+      <div class="wp-sum">${groups.map(g => `<span style="background:${WP_COLORS[g.c]}"${tipA(g.de, g.ru)}>${esc(t(g.de, g.ru))}<b>${stdText(sum(g.c))}</b></span>`).join('')}</div>
       ${wpState.showExample ? wpTable(WP_EXAMPLE, false, esc(t('Beispielwoche', 'Пример недели'))) : ''}
     </div>`;
 
@@ -1646,71 +1821,157 @@
     $('#wPrev').onclick = () => go2(-1); $('#wNext').onclick = () => go2(1);
     if ($('#wToday')) $('#wToday').onclick = () => { Object.assign(wpState, isoWeek(now)); viewWoche(); };
     $('#wTgl').onclick = () => { wpState.showExample = !wpState.showExample; viewWoche(); };
-    const fillAll = src => { const all = []; for (let d = 0; d < 7; d++) for (let r = 0; r < 13; r++) { const c = src[d] && src[d][r]; all.push({ day: d, slot: r, kind: c ? c.kind : '', text: c ? c.text : '', comment: '' }); } return all; };
-    $('#wEx').onclick = async () => { await call('setSlots', year, week, fillAll(WP_EXAMPLE)); toast(t('Beispielwoche übernommen', 'Пример недели перенесён')); viewWoche(); };
+    if (nurSehen) return;
+
+    const stunden = wochenStunden(tage);
+    /** Woche überschreiben: wenn schon etwas eingetragen ist, zweimal nachfragen (Wunsch Oleksii 15.12.) */
+    const ueberschreibenFragen = async quelle => {
+      if (!stunden) return true;
+      const ok1 = await bestaetigen(t('Woche überschreiben?', 'Перезаписать неделю?'),
+        t(`In der ${kwText(year, week)} ist schon ${stdText(stunden)} geplant.\nDiese Einträge werden durch ${quelle} ersetzt.`, `В ${kwText(year, week)} уже запланировано ${stdText(stunden)}.\nЭти записи будут заменены: ${quelle}.`),
+        t('Weiter', 'Дальше'), true);
+      if (!ok1) return false;
+      return bestaetigen(t('Wirklich überschreiben?', 'Точно перезаписать?'),
+        t('Alle jetzigen Einträge dieser Woche gehen verloren – auch Kommentare und Termine mit Kunden. Das lässt sich nicht rückgängig machen.', 'Все текущие записи этой недели будут утрачены, в том числе комментарии и встречи с клиентами. Отменить это нельзя.'),
+        t('Ja, überschreiben', 'Да, перезаписать'), true, 900);
+    };
+    const kontakteVorher = wocheKontakte(year, week, tage);
+    const nachWochenAenderung = async () => { await naechsterAbgleichen(Object.keys(kontakteVorher), kontakteVorher); viewWoche(); };
+    $('#wEx').onclick = async () => {
+      if (!(await ueberschreibenFragen(t('die Beispielwoche', 'пример недели')))) return;
+      await call('setWeekReplace', year, week, WP_EXAMPLE); toast(t('Beispielwoche übernommen', 'Пример недели перенесён')); nachWochenAenderung();
+    };
     $('#wCopy').onclick = async () => {
       const m = weekMonday(year, week); m.setUTCDate(m.getUTCDate() - 7); const pw = isoWeek(new Date(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate()));
-      const prev = await call('getWeek', pw.year, pw.week);
-      if (!prev.length) { toast(t('Die Vorwoche ist leer.', 'Прошлая неделя пустая.')); return; }
-      const src = Array.from({ length: 7 }, () => Array(13).fill(null)); prev.forEach(r => { src[r.day][r.slot] = r; });
-      await call('setSlots', year, week, fillAll(src)); toast(t('Vorwoche kopiert (ohne Kommentare)', 'Прошлая неделя скопирована (без комментариев)')); viewWoche();
+      const prev = await call('getWeekUnits', pw.year, pw.week);
+      if (!wochenStunden(prev)) { toast(t('Die Vorwoche ist leer.', 'Прошлая неделя пустая.')); return; }
+      if (!(await ueberschreibenFragen(t(`die Vorwoche (${kwText(pw.year, pw.week)})`, `прошлая неделя (${kwText(pw.year, pw.week)})`)))) return;
+      const ohne = prev.map(tag => tag.map(z => (wpLeer(z) ? null : { kind: z.kind, text: z.text, comment: '' }))); // ohne Kommentare und ohne Kunden-Zuordnung
+      await call('setWeekReplace', year, week, ohne); toast(t('Vorwoche kopiert (ohne Kommentare)', 'Прошлая неделя скопирована (без комментариев)')); nachWochenAenderung();
     };
-    $('#wClear').onclick = e => armDelete(e.currentTarget, async () => { await call('clearWeek', year, week); viewWoche(); });
+    $('#wClear').onclick = async () => {
+      if (!stunden) { toast(t('Die Woche ist schon leer.', 'Неделя уже пустая.')); return; }
+      const mitKomm = tage.reduce((a, tag) => a + tag.filter((z, u) => z && z.comment && (u === 0 || u === 45 || (u - 1) % 4 === 0 || !wpGleich(z, tag[u - 1]))).length, 0);
+      const ok1 = await bestaetigen(t('Woche leeren?', 'Очистить неделю?'),
+        t(`Alle Einträge der ${kwText(year, week)} werden gelöscht: ${stdText(stunden)} geplant${mitKomm ? `, ${mitKomm} mit Kommentar` : ''}.`, `Все записи ${kwText(year, week)} будут удалены: запланировано ${stdText(stunden)}${mitKomm ? `, с комментарием: ${mitKomm}` : ''}.`),
+        t('Weiter', 'Дальше'), true);
+      if (!ok1) return;
+      const ok2 = await bestaetigen(t('Wirklich alles löschen?', 'Точно удалить всё?'),
+        t('Die Daten dieser Woche gehen verloren – Blöcke, Kommentare und Termine mit Kunden. Das lässt sich nicht rückgängig machen.', 'Данные этой недели будут утрачены: блоки, комментарии и встречи с клиентами. Отменить это нельзя.'),
+        t('Ja, Woche leeren', 'Да, очистить неделю'), true, 900);
+      if (!ok2) return;
+      await call('clearWeek', year, week); toast(t('Woche geleert', 'Неделя очищена')); nachWochenAenderung();
+    };
 
-    // Klick auf ein Feld → Menü mit Blöcken + Kommentar
+    // Klick auf ein Feld (oder einen Viertel-Streifen) → Menü mit Uhrzeit, Blöcken und Kommentar
     const grid = $('#wMine table');
-    const refreshCell = (d, r) => {
-      const old = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`);
-      const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${cellHtml(cells[d][r], d, r)}</tr>`;
-      const td = tmp.querySelector('td'); td.classList.add('sel'); old.replaceWith(td);
-      const box = document.querySelector('.wp-sum'); if (box) box.querySelectorAll('b').forEach((b, i) => { b.textContent = `${sum(groups[i].c)} ${t('Std.', 'ч')}`; });
-      return td;
+    const zeichneStunden = (d, rs) => {
+      for (const r of rs) {
+        const old = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`); if (!old) continue;
+        const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${cellHtml(tage[d], d, r, { zeiten: true })}</tr>`;
+        old.replaceWith(tmp.querySelector('td'));
+      }
+      const box = document.querySelector('.wp-sum'); if (box) box.querySelectorAll('b').forEach((b, i) => { b.textContent = stdText(sum(groups[i].c)); });
     };
-    const save = (d, r) => { const c = cells[d][r]; return call('setSlots', year, week, [{ day: d, slot: r, kind: c ? c.kind : '', text: c ? c.text : '', comment: c ? c.comment : '', contact_uid: c ? c.contact_uid || '' : '' }]); };
+    const markiere = (d, a, b) => {
+      grid.querySelectorAll('.sel').forEach(x => x.classList.remove('sel'));
+      grid.querySelectorAll(`td.cell[data-d="${d}"]`).forEach(td => {
+        const us = rowUnits(+td.dataset.r);
+        if (!td.classList.contains('split')) { if (us[0] <= b && us[us.length - 1] >= a) td.classList.add('sel'); return; }
+        td.querySelectorAll('.wpq').forEach(q => { const u = +q.dataset.u, n = +q.dataset.n; if (u <= b && u + n - 1 >= a) q.classList.add('sel'); });
+      });
+    };
     grid.addEventListener('click', async e => {
-      const td0 = e.target.closest('td.cell'); if (!td0) return;
+      const q = e.target.closest('.wpq'), td0 = e.target.closest('td.cell'); if (!td0) return;
       const d = +td0.dataset.d, r = +td0.dataset.r;
+      const a = q ? +q.dataset.u : rowUnits(r)[0], n = q ? +q.dataset.n : rowUnits(r).length;
       if (cellMenuCommit) await cellMenuCommit(); // offenes Menü zuerst speichern
-      openCellMenu(grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`), d, r);
+      openCellMenu(d, r, a, a + n - 1);
     });
-    function openCellMenu(td, d, r) {
+    function openCellMenu(d, r, a0, b0) {
       closeCellMenu();
-      grid.querySelectorAll('td.sel').forEach(x => x.classList.remove('sel')); td.classList.add('sel');
-      const c = cells[d][r] || { kind: '', text: '', comment: '' };
+      const tag = tage[d];
       const dayN = (lang === 'ru' ? DAYS_RU : DAYS_DE)[d];
+      const c0 = tag[a0] && !wpLeer(tag[a0]) ? tag[a0] : null;
+      let cur = c0 ? { ...c0 } : { kind: '', text: '', comment: '', contact_uid: '' };
+      let a = a0, b = b0;
+      // Ursprungszustand der berührten Einheiten: der angeklickte Eintrag selbst wird beim Verkleinern frei,
+      // andere Einträge, über die man die Zeit zieht, kommen beim Zurückziehen wieder.
+      const orig = new Map();
+      for (let u = a0; u <= b0; u++) orig.set(u, null);
+      const zeitbar = a0 >= 1 && b0 <= 44;
+      const vonOpts = () => Array.from({ length: 44 }, (_, i) => i + 1).map(u => `<option value="${u}" ${u === a ? 'selected' : ''}>${uVon(u)}</option>`).join('');
+      const bisOpts = () => Array.from({ length: 44 }, (_, i) => i + 1).filter(u => u >= a).map(u => `<option value="${u}" ${u === b ? 'selected' : ''}>${uBis(u)}</option>`).join('');
       const menu = document.createElement('div'); menu.className = 'cellmenu'; menu.id = 'cellmenu';
-      const opts = WP;
-      menu.innerHTML = `<div class="cm-head">${esc(dayN)} · ${esc(wpRow(r))}</div>
-        <div class="cm-list">${opts.map(p => `<button class="cm-opt ${c.kind === p.k ? 'on' : ''}" data-k="${p.k}"${tipA(p.de.replace(/\u00ad/g, ''), p.ru)}><i style="background:${WP_COLORS[p.c]}"></i>${esc(wpName(p))}</button>`).join('')}</div>
-        ${wpBy(c.kind) && wpBy(c.kind).alt ? `<div class="cm-alt">${esc(t('Alter Block', 'Старый блок'))}: <b>${esc(wpName(wpBy(c.kind)))}</b> – ${esc(t('bitte einen der neuen Blöcke wählen', 'выберите один из новых блоков'))}</div>` : ''}
+      menu.innerHTML = `<div class="cm-head">${esc(dayN)}${zeitbar ? '' : ` · ${esc(wpRow(r))}`}</div>
+        ${zeitbar ? `<div class="cm-zeit"><label>${L('von', 'с')} <select class="inp" id="cmVon">${vonOpts()}</select></label><label>${L('bis', 'до')} <select class="inp" id="cmBis">${bisOpts()}</select></label><span class="muted small">${esc(t('15-Minuten-Schritte', 'шаг 15 минут'))}</span></div>` : ''}
+        <div class="cm-list">${WP.map(p => `<button class="cm-opt ${cur.kind === p.k ? 'on' : ''}" data-k="${p.k}"${tipA(p.de.replace(/­/g, ''), p.ru)}><i style="background:${WP_COLORS[p.c]}"></i>${esc(wpName(p))}</button>`).join('')}</div>
+        ${wpBy(cur.kind) && wpBy(cur.kind).alt ? `<div class="cm-alt">${esc(t('Alter Block', 'Старый блок'))}: <b>${esc(wpName(wpBy(cur.kind)))}</b> – ${esc(t('bitte einen der neuen Blöcke wählen', 'выберите один из новых блоков'))}</div>` : ''}
         <label class="cm-lbl" for="cmNote">${L('Kommentar', 'Комментарий')}</label>
-        <textarea id="cmNote" rows="3" placeholder="${esc(t('z. B. Termin mit Familie Weber, Thema Baufi', 'например: встреча с семьёй Weber, тема Baufi'))}">${esc(c.comment || '')}</textarea>
-        <div class="cm-foot"><button class="btn small danger" data-clear>${L('Feld leeren', 'Очистить ячейку')}</button><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
+        <textarea id="cmNote" rows="3" placeholder="${esc(t('z. B. Termin mit Familie Weber, Thema Baufi', 'например: встреча с семьёй Weber, тема Baufi'))}">${esc(cur.comment || '')}</textarea>
+        <div class="cm-foot"><button class="btn small danger" data-clear>${L('Eintrag löschen', 'Удалить запись')}</button><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
       document.body.appendChild(menu);
       // Position neben dem Feld, immer im Fenster
+      const td = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`);
       const rc = td.getBoundingClientRect(); const mw = menu.offsetWidth, mh = menu.offsetHeight;
       let x = rc.right + 6, y = rc.top;
       if (x + mw > innerWidth - 8) x = rc.left - mw - 6;
       if (x < 8) x = Math.max(8, Math.min(rc.left, innerWidth - mw - 8));
       if (y + mh > innerHeight - 8) y = Math.max(8, innerHeight - mh - 8);
       menu.style.left = x + 'px'; menu.style.top = y + 'px';
+      markiere(d, a, b);
       const note = menu.querySelector('#cmNote');
-      let cur = Object.assign({}, c);
       const commit = async () => {
         cur.comment = note.value.trim();
-        const empty = !cur.kind && !cur.text && !cur.comment;
-        cells[d][r] = empty ? null : { ...cur };
-        refreshCell(d, r); await save(d, r);
+        const fuellen = !wpLeer(cur);
+        const geaendert = new Set(), kontakte = {};
+        const merke = u => { const z = tag[u]; if (z && z.kind === 'termine' && z.contact_uid) (kontakte[z.contact_uid] = kontakte[z.contact_uid] || new Set()).add(tagKey(year, week, d)); };
+        // ausserhalb der Zeit: Ursprung wiederherstellen
+        for (const [u, v] of orig) if (u < a || u > b) { if (!wpGleich(tag[u], v)) { merke(u); tag[u] = v; geaendert.add(u); } }
+        // innerhalb: den gewählten Eintrag setzen (ohne Block und Kommentar bleibt, was da ist)
+        if (fuellen) for (let u = a; u <= b; u++) {
+          if (!orig.has(u)) orig.set(u, tag[u]);
+          const z = { kind: cur.kind, text: cur.text || '', comment: cur.comment, contact_uid: cur.kind === 'termine' ? (cur.contact_uid || '') : '' };
+          if (!wpGleich(tag[u], z)) { merke(u); tag[u] = z; geaendert.add(u); }
+        }
+        if (!geaendert.size) return;
+        const us = [...geaendert];
+        await call('setUnits', year, week, us.map(u => Object.assign({ day: d, u }, tag[u] || { kind: '', text: '', comment: '', contact_uid: '' })));
+        zeichneStunden(d, [...new Set(us.map(uStunde))]); markiere(d, a, b);
+        if (Object.keys(kontakte).length || cur.contact_uid) naechsterAbgleichen(Object.keys(kontakte).concat(cur.contact_uid ? [cur.contact_uid] : []), kontakte);
       };
+      const zeitNeu = async () => {
+        a = +menu.querySelector('#cmVon').value; b = Math.max(a, +menu.querySelector('#cmBis').value);
+        menu.querySelector('#cmBis').innerHTML = bisOpts();
+        await commit(); markiere(d, a, b);
+      };
+      if (zeitbar) { menu.querySelector('#cmVon').onchange = zeitNeu; menu.querySelector('#cmBis').onchange = zeitNeu; }
       menu.addEventListener('click', async ev => {
         const o = ev.target.closest('[data-k]');
         if (o) {
-          cur.kind = o.dataset.k; if (cur.text && wpBy(c.kind) !== wpBy(cur.kind)) cur.text = '';
+          const vorher = cur.kind;
+          cur.kind = o.dataset.k; if (cur.text && wpBy(vorher) !== wpBy(cur.kind)) cur.text = '';
           if (cur.kind !== 'termine') cur.contact_uid = ''; // Zuordnung zum Kontakt nur für Termine
-          menu.querySelectorAll('.cm-opt').forEach(b => b.classList.toggle('on', b === o));
+          menu.querySelectorAll('.cm-opt').forEach(x2 => x2.classList.toggle('on', x2 === o));
           await commit(); note.focus(); return;
         }
-        if (ev.target.closest('[data-clear]')) { cur = { kind: '', text: '', comment: '' }; note.value = ''; await commit(); closeCellMenu(); return; }
+        if (ev.target.closest('[data-clear]')) {
+          // Löschen immer erst nachfragen (Wunsch Oleksii 15.12.)
+          await commit(); closeCellMenu();
+          const inhalt = [];
+          for (let u = a; u <= b; u++) if (!wpLeer(tag[u])) inhalt.push(u);
+          if (!inhalt.length) return;
+          const z = tag[inhalt[0]], was = [cellLabel(z), z.comment].filter(Boolean).join(' – ');
+          const ok = await bestaetigen(t('Eintrag löschen?', 'Удалить запись?'), t(`${dayN}, ${uSpanne(a, b)}: ${was}\nDer Eintrag wird aus dem Wochenplan gelöscht.`, `${dayN}, ${uSpanne(a, b)}: ${was}\nЗапись будет удалена из Wochenplan.`), t('Löschen', 'Удалить'), true);
+          if (!ok) return;
+          const kontakte = {};
+          for (const u of inhalt) { const zz = tag[u]; if (zz.kind === 'termine' && zz.contact_uid) (kontakte[zz.contact_uid] = kontakte[zz.contact_uid] || new Set()).add(tagKey(year, week, d)); tag[u] = null; }
+          await call('setUnits', year, week, inhalt.map(u => ({ day: d, u, kind: '', text: '', comment: '' })));
+          zeichneStunden(d, [...new Set(inhalt.map(uStunde))]);
+          if (Object.keys(kontakte).length) naechsterAbgleichen(Object.keys(kontakte), kontakte);
+          toast(t('Eintrag gelöscht', 'Запись удалена'));
+          return;
+        }
         if (ev.target.closest('[data-done]')) { await commit(); closeCellMenu(); }
       });
       note.addEventListener('keydown', async ev => {
@@ -1724,7 +1985,7 @@
   function closeCellMenu() {
     const m = $('#cellmenu'); if (!m) return;
     m.remove(); cellMenuCommit = null;
-    document.querySelectorAll('td.sel').forEach(x => x.classList.remove('sel'));
+    document.querySelectorAll('td.sel, .wpq.sel').forEach(x => x.classList.remove('sel'));
   }
   // Klick außerhalb: Kommentar speichern und Menü schließen
   document.addEventListener('mousedown', async e => {
@@ -1752,7 +2013,7 @@
     $('#main').innerHTML = `
       ${head('Auswertung', 'Анализ', 'Überblick für das Planungsgespräch mit dem Bitroer.', 'Обзор для встречи с битроером по планированию.',
         `${yearSel()}${api.mode === 'web' ? '' : `<button class="btn" id="print">${L('Drucken / PDF', 'Печать / PDF')}</button>`}`)}
-      ${vmK.length ? `<p class="muted small vm-hinweis">${esc(t(`Enthält ${vmK.length} Kunden deiner VM (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`, `Включает клиентов твоих VM: ${vmK.length} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`))}</p>` : ''}
+      ${vmK.length ? `<p class="muted small vm-hinweis">${esc(t(`Enthält ${vmK.length} Kunden ${ansicht ? 'der VM von ' + ansicht.name : 'deiner VM'} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`, `Включает клиентов ${ansicht ? 'VM партнёра ' + ansicht.name : 'твоих VM'}: ${vmK.length} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`))}</p>` : ''}
       <div class="cards">
         ${card('Kontakte', 'Контакты', s.total, ru ? `${s.ohneSel} без селекции` : `${s.ohneSel} ohne Selektion`)}
         ${card('Eigenkontakte', 'Свои контакты', s.quelle.eigen, ru ? `${pct(s.quelle.eigen, s.total)} % всех контактов` : `${pct(s.quelle.eigen, s.total)} % aller Kontakte`)}
@@ -1989,7 +2250,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.15.0', 'Прототип 0.15.0'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.15.1', 'Прототип 0.15.1'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">

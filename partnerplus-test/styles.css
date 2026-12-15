@@ -154,7 +154,7 @@ span.dot { cursor: default; display: inline-block; }
 .kv .res { font-weight: 650; font-size: 15px; }
 
 /* Wochenplan – Farben wie in „Karriere Start 2026“, S. 18 */
-.wp { --wp-gold: #be9e1b; --wp-head: #7b7979; --wp-time: #d3d2d2; --wp-empty: #e9e9e9; --wp-ink: #2b2b2b; }
+.wp, .tm-woche { --wp-gold: #be9e1b; --wp-head: #7b7979; --wp-time: #d3d2d2; --wp-empty: #e9e9e9; --wp-ink: #2b2b2b; }
 .wp-title { color: var(--wp-gold); font-size: 28px; font-weight: 400; margin: 0 0 4px; letter-spacing: -.2px; }
 .wp-wrap { overflow-x: auto; margin-bottom: 14px; border-radius: 4px; }
 table.wp-grid { border-collapse: separate; border-spacing: 2px; width: 100%; min-width: 860px; table-layout: fixed; user-select: none; }
@@ -672,3 +672,56 @@ body.umgebung-test .anm-kopf small { color: #d9480f; font-weight: 700; }
 .pc.ro { display: inline-block; text-align: center; line-height: 20px; }
 .chip.vm-chip.on { background: var(--fremd-bg); border-color: var(--fremd-nr); color: var(--ink); }
 .vm-hinweis { margin: -6px 0 10px; }
+/* ---------- 0.15 (Nachtrag 15.12.): Wochenplan in Viertelstunden, Termin-Fenster mit Woche, Kundenbestand ---------- */
+.wp-grid td.cell.split { padding: 0; vertical-align: top; }
+.wpq-box { display: flex; flex-direction: column; height: 46px; }
+.wpq { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; align-items: center; padding: 0 5px; font-size: 10px; line-height: 1.05; background: var(--wp-empty); position: relative; }
+.wpq + .wpq { border-top: 1px solid rgba(255,255,255,.85); }
+.wpq span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wpq small { font-size: 9px; opacity: .7; margin-right: 1px; font-variant-numeric: tabular-nums; }
+.wpq.wp-alt { font-style: italic; color: #6b6b6b; }
+.wp-grid.edit .wpq { cursor: pointer; }
+.wp-grid.edit td.cell.split:hover { outline: none; }
+.wp-grid.edit .wpq:hover, .wpq.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wpq.has-note::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 6px 6px 0; border-color: transparent #d93025 transparent transparent; }
+.cm-zeit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.cm-zeit label { display: flex; align-items: center; gap: 4px; }
+.cm-zeit select.inp { padding: 3px 6px; min-width: 84px; }
+.wp-nursehen { background: var(--surface-2); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 6px 10px; color: var(--ink) !important; }
+/* Termin-Fenster: Woche als kleine Tabelle */
+.modal .box.tm-box { width: min(900px, 96vw); }
+.tm-form { display: flex; flex-direction: column; gap: 10px; padding-top: 10px !important; padding-bottom: 10px !important; }
+.tm-felder { display: grid; grid-template-columns: 150px 120px 110px minmax(0, 1fr); gap: 10px; align-items: end; }
+.tm-felder label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.tm-felder .inp { width: 100%; }
+.tm-woche-kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tm-woche-kopf b { min-width: 190px; text-align: center; font-size: 13px; }
+.tm-woche .wp-wrap { margin-bottom: 0; }
+table.wp-grid.mini { min-width: 600px; border-spacing: 1px; }
+.wp-grid.mini th { padding: 4px 5px; font-size: 11px; }
+.wp-grid.mini th.tm-tag { background: #1a73e8; }
+.wp-grid.mini td.time { width: 62px; font-size: 10px; }
+.wp-grid.mini td.cell { height: 20px; font-size: 10px; padding: 1px 4px; }
+.wp-grid.mini td.cell.split { padding: 0; }
+.wp-grid.mini .wpq-box { height: 28px; }
+.wp-grid.mini .wpq { font-size: 9px; padding: 0 3px; }
+.wp-grid.mini .wpq small { display: none; }
+.wp-grid td.cell.vorbei { opacity: .4; }
+.wp-grid td.cell.wp-neu, .wpq.wp-neu { box-shadow: inset 0 0 0 2px #1a73e8; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.45) 0 4px, transparent 4px 8px); font-weight: 650; }
+.wp-grid td.cell.wp-konflikt, .wpq.wp-konflikt { box-shadow: inset 0 0 0 2px #e03131; background-image: repeating-linear-gradient(45deg, rgba(224,49,49,.25) 0 4px, transparent 4px 8px); font-weight: 650; }
+.tm-liste li { display: flex; align-items: center; gap: 6px; }
+.tm-liste .tm-weg { margin-left: auto; }
+@media (max-width: 760px) { .tm-felder { grid-template-columns: 1fr 1fr; } }
+@media (pointer: coarse) { .wpq-box { height: 54px; } .wp-grid.mini .wpq-box { height: 34px; } .wp-grid.mini td.cell { height: 26px; } }
+/* Kundenbestand: Name mit Kalender und Nachrichten, „Nächster“ = Termin im Wochenplan */
+.grid.kb td.kb-name { padding-right: 30px; white-space: nowrap; }
+.grid.kb td.kb-name.zwei { padding-right: 54px; }
+@media (pointer: coarse) { .grid.kb td.kb-name { padding-right: 36px; } .grid.kb td.kb-name.zwei { padding-right: 66px; } }
+.nx-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--field); color: var(--ink); border-radius: 6px; padding: 3px 7px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; min-width: 112px; font-variant-numeric: tabular-nums; }
+.nx-btn svg { color: var(--ink-3); flex: none; }
+.nx-btn span:empty::before { content: "–"; color: var(--ink-3); }
+.nx-btn:hover { border-color: var(--accent); }
+.nx-btn.hat-termin svg { color: #c99a00; }
+.nx-btn.overdue { color: var(--bad); border-color: var(--bad); }
+.nx-btn.overdue svg { color: var(--bad); }
+.nx-ro { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
