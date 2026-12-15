@@ -762,7 +762,7 @@ td.name-td.zwei .vm-ic { right: 49px; }
 .wp-grid.edit td.cell.voll, .wp-grid.edit .wpq:not(.leer) { cursor: grab; }
 .wp-griff { position: absolute; left: 50%; bottom: 1px; width: 22px; height: 5px; margin-left: -11px; border-radius: 3px; background: rgba(0,0,0,.38); cursor: ns-resize; opacity: 0; touch-action: none; z-index: 2; }
 .wp-griff::before { content: ""; position: absolute; inset: -4px -10px; }
-.wp-grid.edit td.cell:not(.split):hover .wp-griff, .wp-grid.edit .wpq:hover .wp-griff { opacity: .75; }
+.wp-grid.edit .wpq:hover .wp-griff { opacity: .75; }
 @media (pointer: coarse) { .wp-griff { opacity: .45; width: 30px; height: 6px; margin-left: -15px; } .wp-griff::before { inset: -7px -12px; } }
 body.wp-zieht, body.wp-zieht * { cursor: grabbing !important; }
 body.wp-zieht .wp-griff { cursor: ns-resize !important; }
@@ -774,3 +774,36 @@ body.wp-zieht .wp-griff { cursor: ns-resize !important; }
 .wp-vorschau.konflikt span { background: #e03131; }
 .wp-grid td.cell.wp-blink { animation: pp-wp-blink 1.6s ease; }
 @keyframes pp-wp-blink { 0%, 55% { box-shadow: inset 0 0 0 3px #1c7ed6; } }
+
+/* 0.15.3: Einträge im Wochenplan als EIN Block mit EINER Beschriftung, auch über die volle Stunde hinweg.
+   Alle Stundenfelder sind gleich hoch (--wp-h); ein Block beginnt im Feld seiner ersten Stunde und reicht darüber hinaus. */
+table.wp-grid { --wp-h: 46px; --wp-gap: 2px; position: relative; z-index: 0; }
+table.wp-grid.mini { --wp-h: 28px; --wp-gap: 1px; }
+@media (pointer: coarse) { table.wp-grid { --wp-h: 54px; } table.wp-grid.mini { --wp-h: 34px; } }
+.wp-grid td.cell, .wp-grid.mini td.cell { height: var(--wp-h); padding: 0; position: relative; overflow: visible; vertical-align: top; }
+.wp-grid td.cell.vorbei { opacity: 1; background: #f4f4f4; }
+.wp-grid td.cell.vorbei .wpb { opacity: .4; }
+.wp-grid.edit td.cell:has(.wpb:hover) { outline: none; }
+.wpb { position: absolute; left: 0; right: 0; z-index: 1; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  padding: 2px 6px; font-size: 11px; line-height: 1.15; color: var(--wp-ink); background: var(--wp-empty); box-shadow: inset 0 1px 0 rgba(255,255,255,.85); }
+.wpb-l { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; word-break: break-word; }
+.wpb-z { font-size: 9.5px; opacity: .75; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wpb.kurz { flex-direction: row; align-items: center; justify-content: flex-start; padding: 0 5px; font-size: 10px; line-height: 1.05; }
+.wpb.kurz .wpb-l { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.wpb.kurz small { font-size: 9px; opacity: .7; margin-right: 1px; font-variant-numeric: tabular-nums; }
+.wpb.wp-alt { font-style: italic; color: #6b6b6b; }
+.wpb.has-note::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent #d93025 transparent transparent; }
+.wp-grid.edit .wpb { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.wp-grid.edit .wpb:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wp-wahl { position: absolute; left: 0; right: 0; z-index: 3; pointer-events: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+.wp-grid.edit .wpb:hover .wp-griff { opacity: .75; }
+.wpb.wp-quelle { opacity: .4; }
+.wpb.wp-greif { box-shadow: inset 0 0 0 2px #1c7ed6; }
+.wpb.wp-blink { animation: pp-wp-blink 1.6s ease; }
+.wpb.wp-neu { box-shadow: inset 0 0 0 2px #1a73e8; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.45) 0 4px, transparent 4px 8px); font-weight: 650; }
+.wpb.wp-konflikt { box-shadow: inset 0 0 0 2px #e03131; background-image: repeating-linear-gradient(45deg, rgba(224,49,49,.25) 0 4px, transparent 4px 8px); font-weight: 650; }
+.wp-grid.mini .wpb { padding: 0 3px; font-size: 9px; line-height: 1.05; justify-content: center; }
+.wp-grid.mini .wpb.kurz { justify-content: flex-start; }
+.wp-grid.mini .wpb .wpb-l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp-grid.mini .wpb small { display: none; }
+.wp-grid th .wp-dat { font-weight: 400; opacity: .85; margin-left: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }

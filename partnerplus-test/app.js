@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.15.2' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.15.3' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -504,7 +504,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.15.2', 'Прототип 0.15.2');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.15.3', 'Прототип 0.15.3');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -1042,10 +1042,9 @@
     // Klick in die Wochen-Vorschau: Tag und Viertelstunde übernehmen
     box.querySelector('.tm-woche-grid').addEventListener('click', e => {
       const td = e.target.closest('td.cell'); if (!td || !stand) return;
-      const d = +td.dataset.d, r = +td.dataset.r, k2 = tagKey(stand.year, stand.week, d);
+      const d = +td.dataset.d, k2 = tagKey(stand.year, stand.week, d);
       if (!erlaubt(k2)) { toast(opt.letzter ? t('Der letzte Service liegt nicht in der Zukunft.', 'Последний сервис не может быть в будущем.') : t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.')); return; }
-      let u = rowUnits(r)[0];
-      if (r > 0 && r < 12) { const rc = td.getBoundingClientRect(); u += Math.max(0, Math.min(3, Math.floor((e.clientY - rc.top) / rc.height * 4))); }
+      const u = wpEinheitY(td.closest('table'), d, e.clientY).u; // Blöcke reichen über mehrere Stunden: die Höhe zählt
       form.datum.value = k2; form.von.value = String(u); neuZeichnen();
     });
     const eintrag = s => (s[0] === 'v' ? vg : l)[+s.slice(1)];
@@ -1883,34 +1882,59 @@
     }
     return zeit ? `${zeit}\n${s}` : s;
   };
-  /** Ein Stundenfeld (Tag d, Zeile r) aus den Einheiten des Tages: ganz oder in Viertel-Streifen geteilt */
-  function cellHtml(tag, d, r, opt) {
-    opt = opt || {};
-    const us = rowUnits(r), z = us.map(u => tag[u]);
-    const farbe = c => { const p = c && !wpLeer(c) && wpBy(c.kind); return p ? `background:${WP_COLORS[p.c]}` : ''; };
-    const markCls = c => (c && c.mark ? ` wp-${c.mark}` : '');
-    // Griff am Ende eines Eintrags (0.15.2): nach unten/oben ziehen ändert die Dauer in 15-Minuten-Schritten
-    const griff = u => (opt.griffe && u >= 1 && u <= 44 && !wpLeer(tag[u]) && (u === 44 || !wpGleich(tag[u + 1], tag[u])) ? `<i class="wp-griff" data-ende="${u}" aria-hidden="true"></i>` : '');
-    if (z.every(x => wpGleich(x, z[0]))) {
-      const c = z[0], p = c && !wpLeer(c) && wpBy(c.kind), tip = cellTip(c, c && c.mark ? uSpanne(us[0], us[us.length - 1]) : '');
-      return `<td class="cell${c && !wpLeer(c) ? ' voll' : ''}${c && c.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${markCls(c)}${opt.vorbei ? ' vorbei' : ''}" data-d="${d}" data-r="${r}" data-u="${us[0]}" data-n="${us.length}" style="${farbe(c)}"${tip ? ` data-tip="${esc(tip)}"` : ''}${c && c.comment ? ' data-note="1"' : ''}>${esc(cellLabel(c))}${griff(us[us.length - 1])}</td>`;
+  /** Einträge eines Tages: gleiche Einheiten hintereinander sind ein Block (0.15.3, auch über die volle Stunde hinweg).
+   *  „vor 09:00“ und „nach 20:00“ stehen für sich. */
+  const wpLaeufe = tag => {
+    const out = [];
+    for (let u = 0; u < WP_U; u++) {
+      const z = tag[u]; if (wpLeer(z)) continue;
+      const l = out[out.length - 1];
+      if (l && l.b === u - 1 && wpSeg(u) === wpSeg(l.a) && wpGleich(l.z, z)) l.b = u; else out.push({ a: u, b: u, z });
     }
-    // geteilt: gleiche Viertel hintereinander werden ein Streifen
-    const teile = [];
-    us.forEach((u, i) => { const l = teile[teile.length - 1]; if (l && wpGleich(l.c, z[i])) l.n++; else teile.push({ u, n: 1, c: z[i] }); });
-    return `<td class="cell split${opt.vorbei ? ' vorbei' : ''}" data-d="${d}" data-r="${r}"><div class="wpq-box">${teile.map(x => {
-      const c = x.c, leer = wpLeer(c), p = !leer && wpBy(c.kind), zeit = uSpanne(x.u, x.u + x.n - 1);
-      const tip = leer ? (c && c.mark ? zeit : '') : cellTip(c, zeit);
-      return `<div class="wpq${leer ? ' leer' : ''}${c && c.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${markCls(c)}" data-u="${x.u}" data-n="${x.n}" style="flex-grow:${x.n};${farbe(c)}"${tip ? ` data-tip="${esc(tip)}"` : ''}${c && c.comment ? ' data-note="1"' : ''}><span>${leer ? '' : `<small>${esc(uVon(x.u))}</small> ${esc(cellLabel(c))}`}</span>${griff(x.u + x.n - 1)}</div>`;
-    }).join('')}</div></td>`;
+    return out;
+  };
+  /** Lage eines Bereichs (Einheiten a–b) im Feld seiner ersten Stunde: Höhe einer Stunde = --wp-h, Abstand = --wp-gap */
+  const wpLage = (a, b) => {
+    if (wpSeg(a) !== 1) return 'top:0;height:var(--wp-h)';
+    const q = (a - 1) % 4, n = b - a + 1, k = uStunde(b) - uStunde(a);
+    return `top:calc(var(--wp-h) * ${q / 4});height:calc(var(--wp-h) * ${n / 4}${k ? ` + var(--wp-gap) * ${k}` : ''})`;
+  };
+  /** Ein Tag als Spalte: 13 Stundenfelder; jeder Eintrag ist EIN Block mit EINER Beschriftung,
+   *  der im Feld seiner ersten Stunde beginnt und über die nächsten Felder reicht. */
+  function wpSpalte(tag, d, opt) {
+    opt = opt || {};
+    const bloecke = Array.from({ length: 13 }, () => []);
+    wpLaeufe(tag).forEach(({ a, b, z }) => {
+      const p = wpBy(z.kind), n = b - a + 1, seg = wpSeg(a);
+      const ganz = seg !== 1 || ((a - 1) % 4 === 0 && b % 4 === 0); // volle Stunden: die Zeit zeigt schon das Raster
+      const zeit = seg === 1 ? uSpanne(a, b) : '';
+      const tip = cellTip(z, ganz && !z.mark ? '' : zeit);
+      const kurz = seg === 1 && n <= 2, zeilen = seg !== 1 ? 2 : n <= 3 ? 1 : n === 4 ? 2 : 3;
+      const griff = opt.griffe && seg === 1 ? `<i class="wp-griff" data-ende="${b}" aria-hidden="true"></i>` : '';
+      const text = kurz ? `<span class="wpb-l">${ganz ? '' : `<small>${esc(uVon(a))}</small> `}${esc(cellLabel(z))}</span>`
+        : `<span class="wpb-l" style="-webkit-line-clamp:${zeilen}">${esc(cellLabel(z))}</span>${ganz ? '' : `<small class="wpb-z">${esc(zeit)}</small>`}`;
+      bloecke[uStunde(a)].push(`<div class="wpb${kurz ? ' kurz' : ''}${z.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${z.mark ? ` wp-${z.mark}` : ''}" data-d="${d}" data-u="${a}" data-n="${n}" style="${wpLage(a, b)};${p ? `background:${WP_COLORS[p.c]}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}${z.comment ? ' data-note="1"' : ''}>${text}${griff}</div>`);
+    });
+    return bloecke.map((bl, r) => `<td class="cell${opt.vorbei ? ' vorbei' : ''}" data-d="${d}" data-r="${r}">${bl.join('')}</td>`);
+  }
+  /** Tag d, Höhe y (Bildschirm) → Einheit im Wochenraster */
+  function wpEinheitY(grid, d, y) {
+    const tds = [...grid.querySelectorAll(`td.cell[data-d="${d}"]`)]; if (!tds.length) return null;
+    const td = tds.find(c => y < c.getBoundingClientRect().bottom) || tds[tds.length - 1];
+    const r = +td.dataset.r, rc = td.getBoundingClientRect();
+    if (r === 0) return { d, u: 0 };
+    if (r === 12) return { d, u: 45 };
+    return { d, u: 1 + (r - 1) * 4 + Math.max(0, Math.min(3, Math.floor((y - rc.top) / rc.height * 4))) };
   }
   function wpTable(tage, edit, band, opt) {
     opt = opt || {};
     const dayNames = lang === 'ru' ? DAYS_RU : DAYS_DE;
+    const spalten = dayNames.map((_, d) => wpSpalte(tage[d] || [], d, { vorbei: opt.vorbei && opt.vorbei(d), griffe: edit && !opt.mini }));
+    const kopf = (d, i) => (opt.mini ? esc(`${d.slice(0, 2)} ${opt.datum ? opt.datum(i) : ''}`) : `${esc(d)}${opt.datum ? ` <span class="wp-dat">${esc(opt.datum(i))}</span>` : ''}`);
     return `<div class="wp-wrap"><table class="wp-grid ${edit ? 'edit' : ''}${opt.mini ? ' mini' : ''}">
       ${band ? `<tr class="band"><td colspan="8">${band}</td></tr>` : ''}
-      <tr><th class="blank"></th>${dayNames.map((d, i) => `<th${tipA(DAYS_DE[i], DAYS_RU[i])}${opt.kopf ? ` class="${opt.kopf(i)}"` : ''}>${esc(opt.mini ? `${d.slice(0, 2)} ${opt.datum ? opt.datum(i) : ''}` : d)}</th>`).join('')}</tr>
-      ${WP_ROWS.map((_, r) => `<tr><td class="time">${esc(wpRow(r))}</td>${dayNames.map((_, d) => cellHtml(tage[d] || [], d, r, { zeiten: true, vorbei: opt.vorbei && opt.vorbei(d), griffe: edit && !opt.mini })).join('')}</tr>`).join('')}
+      <tr><th class="blank"></th>${dayNames.map((d, i) => `<th${tipA(DAYS_DE[i], DAYS_RU[i])}${opt.kopf ? ` class="${opt.kopf(i)}"` : ''}>${kopf(d, i)}</th>`).join('')}</tr>
+      ${WP_ROWS.map((_, r) => `<tr><td class="time">${esc(wpRow(r))}</td>${spalten.map(s => s[r]).join('')}</tr>`).join('')}
     </table></div>`;
   }
   const wochenStunden = tage => tage.reduce((a, tag) => a + tag.reduce((b, z, u) => b + (wpLeer(z) ? 0 : uStd(u)), 0), 0);
@@ -1942,7 +1966,7 @@
       <p class="muted${nurSehen ? ' wp-nursehen' : ''}" style="margin:0 0 8px;font-size:12px">${esc(hinweis)}</p>
       <div class="toolbar">${nurSehen ? '' : `<button class="btn" id="wEx">${L('Beispielwoche übernehmen', 'Взять пример недели')}</button><button class="btn" id="wCopy">${L('Vorwoche kopieren', 'Скопировать прошлую неделю')}</button><button class="btn danger" id="wClear">${L('Woche leeren', 'Очистить неделю')}</button>`}
         <button class="btn" id="wTgl" style="margin-left:auto">${wpState.showExample ? L('Beispielwoche ausblenden', 'Скрыть пример') : L('Beispielwoche zeigen', 'Показать пример')}</button></div>
-      <div id="wMine">${wpTable(tage, !nurSehen, `${esc(nurSehen ? t(`Woche von ${ansicht.name}`, `Неделя: ${ansicht.name}`) : t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`)}</div>
+      <div id="wMine">${wpTable(tage, !nurSehen, `${esc(nurSehen ? t(`Woche von ${ansicht.name}`, `Неделя: ${ansicht.name}`) : t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`, { datum: i => { const x = new Date(mon0); x.setUTCDate(mon0.getUTCDate() + i); return dd(x); } })}</div>
       <div class="wp-sum">${groups.map(g => `<span style="background:${WP_COLORS[g.c]}"${tipA(g.de, g.ru)}>${esc(t(g.de, g.ru))}<b>${stdText(sum(g.c))}</b></span>`).join('')}</div>
       ${wpState.showExample ? wpTable(WP_EXAMPLE, false, esc(t('Beispielwoche', 'Пример недели'))) : ''}
     </div>`;
@@ -1997,25 +2021,26 @@
     // 0.15.2: ein Klick auf einen Eintrag wählt den ganzen Eintrag (z. B. Termin 10:00–11:30) – Datum, Zeit und Kommentar
     // gelten für ihn als Ganzes; „Nur … ändern“ wählt nur das angeklickte Feld.
     const grid = $('#wMine table');
-    const zeichneStunden = (d, rs) => {
-      const alle = new Set(); // Nachbarn mit: der Griff am Ende eines Eintrags kann dorthin wandern
-      rs.forEach(r => { alle.add(r); if (r > 0) alle.add(r - 1); if (r < 12) alle.add(r + 1); });
-      for (const r of alle) {
-        const old = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`); if (!old) continue;
-        const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${cellHtml(tage[d], d, r, { zeiten: true, griffe: true })}</tr>`;
+    /** einen Tag neu zeichnen (0.15.3: Einträge sind Blöcke über mehrere Stunden) */
+    const zeichneTag = d => {
+      wpSpalte(tage[d], d, { griffe: true }).forEach((html, r) => {
+        const old = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`); if (!old) return;
+        const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${html}</tr>`;
         old.replaceWith(tmp.querySelector('td'));
-      }
+      });
       const box = document.querySelector('.wp-sum'); if (box) box.querySelectorAll('b').forEach((b, i) => { b.textContent = stdText(sum(groups[i].c)); });
     };
-    /** Felder (oder Viertel-Streifen) eines Tages von a bis b mit einer Klasse versehen */
+    /** Blöcke eines Tages, die a–b berühren, mit einer Klasse versehen */
     const bereich = (d, a, b, cls, an) => {
-      grid.querySelectorAll(`td.cell[data-d="${d}"]`).forEach(td => {
-        const us = rowUnits(+td.dataset.r);
-        if (!td.classList.contains('split')) { if (us[0] <= b && us[us.length - 1] >= a) td.classList.toggle(cls, an); return; }
-        td.querySelectorAll('.wpq').forEach(q => { const u = +q.dataset.u, n = +q.dataset.n; if (u <= b && u + n - 1 >= a) q.classList.toggle(cls, an); });
-      });
+      grid.querySelectorAll(`.wpb[data-d="${d}"]`).forEach(q => { const u = +q.dataset.u, n = +q.dataset.n; if (u <= b && u + n - 1 >= a) q.classList.toggle(cls, an); });
     };
-    const markiere = (d, a, b) => { grid.querySelectorAll('.sel').forEach(x => x.classList.remove('sel')); bereich(d, a, b, 'sel', true); };
+    /** gewählter Bereich: ein Rahmen über a–b (auch über leere Viertel und mehrere Stunden) */
+    const markiere = (d, a, b) => {
+      grid.querySelectorAll('.wp-wahl').forEach(x => x.remove()); grid.querySelectorAll('.wpb.sel').forEach(x => x.classList.remove('sel'));
+      const td = grid.querySelector(`td.cell[data-d="${d}"][data-r="${uStunde(a)}"]`); if (!td) return;
+      td.insertAdjacentHTML('beforeend', `<div class="wp-wahl" style="${wpLage(a, b)}"></div>`);
+      bereich(d, a, b, 'sel', true);
+    };
     /** ganzer Eintrag um die Einheit u: gleiche Einheiten hintereinander (vor 09:00 und nach 20:00 stehen für sich) */
     const lauf = (d, u) => {
       const tag = tage[d]; if (!tag || wpLeer(tag[u])) return null;
@@ -2034,7 +2059,7 @@
     };
     const termineMerken = (m, z, y, w, d) => { if (z && z.kind === 'termine' && z.contact_uid) (m[z.contact_uid] = m[z.contact_uid] || new Set()).add(tagKey(y, w, d)); };
     let zugEnde = 0;
-    const aufleuchten = (d, a, b) => { const g = $('#wMine table'); if (!g) return; g.querySelectorAll(`td.cell[data-d="${d}"]`).forEach(td => { const us = rowUnits(+td.dataset.r); if (us[0] <= b && us[us.length - 1] >= a) { td.classList.add('wp-blink'); setTimeout(() => td.classList.remove('wp-blink'), 1700); } }); };
+    const aufleuchten = (d, a, b) => { const g = $('#wMine table'); if (!g) return; g.querySelectorAll(`.wpb[data-d="${d}"]`).forEach(q => { const u = +q.dataset.u, n = +q.dataset.n; if (u <= b && u + n - 1 >= a) { q.classList.add('wp-blink'); setTimeout(() => q.classList.remove('wp-blink'), 1700); } }); };
     /** Eintrag (Tag d0, Einheiten a0–b0) an einen anderen Tag / eine andere Zeit verschieben – auch in eine andere Woche.
      *  Steht dort schon etwas, wird erst gefragt. Termine mit Kunden: Letzter/Nächster im Kundenbestand werden angeglichen. */
     async function verschieben(d0, a0, b0, ziel, zurZielwoche) {
@@ -2094,13 +2119,21 @@
     }
     grid.addEventListener('click', async e => {
       if (Date.now() - zugEnde < 450) return; // nach dem Ziehen kein Menü
-      const q = e.target.closest('.wpq'), td0 = e.target.closest('td.cell'); if (!td0) return;
-      const d = +td0.dataset.d, r = +td0.dataset.r;
-      const a = q ? +q.dataset.u : rowUnits(r)[0], n = q ? +q.dataset.n : rowUnits(r).length;
+      const td0 = e.target.closest('td.cell'); if (!td0) return;
+      const d = +td0.dataset.d, blk = e.target.closest('.wpb'), p = wpEinheitY(grid, d, e.clientY); if (!p) return;
+      let u = p.u;
+      if (blk) { const a = +blk.dataset.u; u = Math.max(a, Math.min(a + +blk.dataset.n - 1, u)); } // Rand des Blocks: im Block bleiben
       if (cellMenuCommit) await cellMenuCommit(); // offenes Menü zuerst speichern
-      const l = lauf(d, a);
-      if (l && (l.a !== a || l.b !== a + n - 1)) openCellMenu(d, r, l.a, l.b, { a: Math.max(a, l.a), b: Math.min(a + n - 1, l.b) });
-      else openCellMenu(d, r, a, a + n - 1);
+      const r = uStunde(u), us = rowUnits(r), tag = tage[d], l = lauf(d, u);
+      if (l) { // ganzer Eintrag; über mehrere Stunden: „Nur … ändern“ für die angeklickte Stunde
+        const teil = { a: Math.max(l.a, us[0]), b: Math.min(l.b, us[us.length - 1]) };
+        openCellMenu(d, r, l.a, l.b, teil.a !== l.a || teil.b !== l.b ? teil : null);
+        return;
+      }
+      let a = u, b = u; // leer: die freien Viertel dieser Stunde rund um den Klick
+      while (a > us[0] && wpLeer(tag[a - 1])) a--;
+      while (b < us[us.length - 1] && wpLeer(tag[b + 1])) b++;
+      openCellMenu(d, r, a, b);
     });
     function openCellMenu(d, r, a0, b0, teil) {
       closeCellMenu();
@@ -2129,8 +2162,7 @@
         <div class="cm-foot"><button class="btn small danger" data-clear>${L('Eintrag löschen', 'Удалить запись')}</button><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
       document.body.appendChild(menu);
       // Position neben dem Feld, immer im Fenster
-      const td = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`);
-      const rc = td.getBoundingClientRect(); const mw = menu.offsetWidth, mh = menu.offsetHeight;
+      const rb = rahmen(d, a0, b0), rc = { left: rb.left, right: rb.left + rb.width, top: rb.top }; const mw = menu.offsetWidth, mh = menu.offsetHeight;
       let x = rc.right + 6, y = rc.top;
       if (x + mw > innerWidth - 8) x = rc.left - mw - 6;
       if (x < 8) x = Math.max(8, Math.min(rc.left, innerWidth - mw - 8));
@@ -2154,7 +2186,7 @@
         if (!geaendert.size) return;
         const us = [...geaendert];
         await call('setUnits', year, week, us.map(u => Object.assign({ day: d, u }, tag[u] || { kind: '', text: '', comment: '', contact_uid: '' })));
-        zeichneStunden(d, [...new Set(us.map(uStunde))]); markiere(d, a, b);
+        zeichneTag(d); markiere(d, a, b);
         if (Object.keys(kontakte).length || cur.contact_uid) naechsterAbgleichen(Object.keys(kontakte).concat(cur.contact_uid ? [cur.contact_uid] : []), kontakte);
       };
       const zeitNeu = async () => {
@@ -2200,7 +2232,7 @@
           const kontakte = {};
           for (const u of inhalt) { termineMerken(kontakte, tag[u], year, week, d); tag[u] = null; }
           await call('setUnits', year, week, inhalt.map(u => ({ day: d, u, kind: '', text: '', comment: '' })));
-          zeichneStunden(d, [...new Set(inhalt.map(uStunde))]);
+          zeichneTag(d);
           if (Object.keys(kontakte).length) naechsterAbgleichen(Object.keys(kontakte), kontakte);
           toast(t('Eintrag gelöscht', 'Запись удалена'));
           return;
@@ -2219,15 +2251,9 @@
     // (kurz halten ohne Ziehen zeigt wie bisher den Kommentar). Griff unten am Eintrag: Dauer in 15-Minuten-Schritten.
     const main = $('#main');
     const einheitBei = (x, y, nurTag) => {
-      let td;
-      if (nurTag != null) { // Dauer: nur die Höhe zählt, Tag bleibt
-        const tds = [...grid.querySelectorAll(`td.cell[data-d="${nurTag}"]`)];
-        td = tds.find(c => { const rc = c.getBoundingClientRect(); return y >= rc.top && y < rc.bottom; }) || (y < tds[0].getBoundingClientRect().top ? tds[0] : tds[tds.length - 1]);
-      } else { const el = document.elementFromPoint(x, y); td = el && el.closest ? el.closest('td.cell') : null; if (!td || !grid.contains(td)) return null; }
-      const d = +td.dataset.d, r = +td.dataset.r, rc = td.getBoundingClientRect();
-      if (r === 0) return { d, u: 0 };
-      if (r === 12) return { d, u: 45 };
-      return { d, u: 1 + (r - 1) * 4 + Math.max(0, Math.min(3, Math.floor((y - rc.top) / rc.height * 4))) };
+      let d = nurTag; // Dauer: nur die Höhe zählt, Tag bleibt
+      if (d == null) { const el = document.elementFromPoint(x, y), td = el && el.closest ? el.closest('td.cell') : null; if (!td || !grid.contains(td)) return null; d = +td.dataset.d; }
+      return wpEinheitY(grid, d, y);
     };
     const rahmen = (d, a, b) => {
       const pos = u => {
@@ -2244,7 +2270,14 @@
       // Griff nur, wenn wirklich darauf gedrückt wurde (Touch-Geräte „rücken“ den Druckpunkt gern auf nahe Elemente)
       let griffEl = e.target.closest('.wp-griff'); const td = e.target.closest('td.cell'); if (!td) return;
       if (griffEl) { const g = griffEl.getBoundingClientRect(), tol = TOUCH ? 7 : 4; if (e.clientY < g.top - tol || e.clientY > g.bottom + tol || e.clientX < g.left - 12 || e.clientX > g.right + 12) griffEl = null; }
-      const p = griffEl ? { d: +td.dataset.d, u: +griffEl.dataset.ende } : einheitBei(e.clientX, e.clientY); if (!p) return;
+      let p;
+      if (griffEl) p = { d: +td.dataset.d, u: +griffEl.dataset.ende };
+      else { // der Block genau unter dem Punkt (nicht e.target – das kann „gerückt“ sein); nur Einträge lassen sich ziehen
+        const el = document.elementFromPoint(e.clientX, e.clientY), blk = el && el.closest ? el.closest('.wpb') : null;
+        if (!blk || !grid.contains(blk)) return;
+        p = einheitBei(e.clientX, e.clientY); if (!p) return;
+        const a = +blk.dataset.u; p.d = +blk.dataset.d; p.u = Math.max(a, Math.min(a + +blk.dataset.n - 1, p.u));
+      }
       const l = lauf(p.d, p.u); if (!l) return;
       const z = { art: griffEl ? 'dehnen' : 'ziehen', d: p.d, a: l.a, b: l.b, off: p.u - l.a, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
         id: e.pointerId, maus: e.pointerType === 'mouse', aktiv: false, scharf: false, ziel: null, timer: 0, raf: 0, box: null };
@@ -2324,7 +2357,8 @@
   function closeCellMenu() {
     const m = $('#cellmenu'); if (!m) return;
     m.remove(); cellMenuCommit = null;
-    document.querySelectorAll('td.sel, .wpq.sel').forEach(x => x.classList.remove('sel'));
+    document.querySelectorAll('.wp-wahl').forEach(x => x.remove());
+    document.querySelectorAll('.wpb.sel').forEach(x => x.classList.remove('sel'));
   }
   // Klick außerhalb: Kommentar speichern und Menü schließen
   document.addEventListener('mousedown', async e => {
@@ -2589,7 +2623,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.15.2', 'Прототип 0.15.2'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.15.3', 'Прототип 0.15.3'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
