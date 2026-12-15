@@ -807,3 +807,12 @@ table.wp-grid.mini { --wp-h: 28px; --wp-gap: 1px; }
 .wp-grid.mini .wpb .wpb-l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wp-grid.mini .wpb small { display: none; }
 .wp-grid th .wp-dat { font-weight: 400; opacity: .85; margin-left: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 0.15.4: Termin-Fenster – nur der neue Termin lässt sich ziehen (Griff unten = Dauer); belegte Einträge sind gesperrt */
+.wp-grid.mini .wpb { cursor: not-allowed; }
+.wp-grid.mini .wpb:hover { outline: none; }
+.wp-grid.mini .wpb.wp-neu, .wp-grid.mini .wpb.wp-konflikt { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.wp-grid.mini .wpb.wp-neu:hover, .wp-grid.mini .wpb.wp-konflikt:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wp-grid.mini .wp-griff { width: 18px; height: 4px; margin-left: -9px; bottom: 0; }
+.tm-box button[type=submit]:disabled { opacity: .45; cursor: not-allowed; }
+.tm-belegt { margin-top: 2px; font-size: 12.5px; }
