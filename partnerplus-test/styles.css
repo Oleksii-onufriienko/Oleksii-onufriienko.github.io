@@ -725,3 +725,52 @@ table.wp-grid.mini { min-width: 600px; border-spacing: 1px; }
 .nx-btn.overdue { color: var(--bad); border-color: var(--bad); }
 .nx-btn.overdue svg { color: var(--bad); }
 .nx-ro { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---- 0.15.2 (Nachtrag 15.12., 2. Runde) ---- */
+/* Zeichen „VM“ am Namen eines Kunden meiner VM (statt Kürzel in der ersten Spalte) */
+.vm-ic { position: absolute; top: 50%; transform: translateY(-50%); right: 26px; font-size: 9px; font-weight: 800; letter-spacing: .03em; line-height: 1.25; color: #fff; background: var(--fremd-nr); border-radius: 4px; padding: 2px 4px; cursor: default; }
+td.name-td.zwei .vm-ic { right: 49px; }
+.grid td.name-td.mit-vm input.cell { padding-right: 54px; }
+.grid td.name-td.mit-vm.zwei input.cell { padding-right: 78px; }
+.grid.kb td.kb-name.mit-vm { padding-right: 56px; }
+.grid.kb td.kb-name.mit-vm.zwei { padding-right: 80px; }
+@media (pointer: coarse) {
+  .vm-ic { right: 32px; padding: 3px 5px; } td.name-td.zwei .vm-ic { right: 61px; }
+  .grid td.name-td.mit-vm input.cell { padding-right: 64px; } .grid td.name-td.mit-vm.zwei input.cell { padding-right: 94px; }
+  .grid.kb td.kb-name.mit-vm { padding-right: 66px; } .grid.kb td.kb-name.mit-vm.zwei { padding-right: 96px; }
+}
+.vm-sort { margin-left: 6px; vertical-align: -1px; display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); background: var(--surface); color: var(--fremd-nr); border-radius: 6px; padding: 2px 5px; font-size: 9px; font-weight: 800; line-height: 1.2; cursor: pointer; }
+.vm-sort span { font-size: 10px; font-weight: 400; }
+.vm-sort:hover { border-color: var(--fremd-nr); }
+.vm-sort.on { background: var(--fremd-nr); border-color: var(--fremd-nr); color: #fff; }
+/* Kundenbestand: „VM Name“ nur Anzeige, „Letzter“ wie „Nächster“ als Knopf */
+.grid.kb input.cell.vmn { color: var(--ink-2); cursor: default; }
+.grid.kb input.cell.vmn:hover, .grid.kb input.cell.vmn:focus { border-color: transparent; background: transparent; }
+.nx-btn.lz-btn.hat-termin svg { color: var(--ink-3); }
+/* Termin-Fenster: ändern, Liste mit ✎ und ✕ */
+.tm-liste li { display: flex; align-items: center; gap: 6px; }
+.tm-liste li .tm-knoepfe { margin-left: auto; display: inline-flex; gap: 4px; }
+.tm-liste li.tm-akt { font-weight: 650; }
+.tm-liste .tm-edit { padding: 1px 7px; }
+.tm-liste .tm-neu { margin-left: 8px; padding: 1px 8px; }
+.tm-vm { margin: 0 0 6px; }
+/* Wochenplan: Datum im Menü, „Nur … ändern“ */
+.cm-tag input[type=date] { padding: 3px 6px; }
+.cm-teil { align-self: flex-start; }
+/* Wochenplan: ziehen und Dauer am Griff */
+.wp-grid.edit td.cell { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.wp-grid.edit td.cell.voll, .wp-grid.edit .wpq:not(.leer) { cursor: grab; }
+.wp-griff { position: absolute; left: 50%; bottom: 1px; width: 22px; height: 5px; margin-left: -11px; border-radius: 3px; background: rgba(0,0,0,.38); cursor: ns-resize; opacity: 0; touch-action: none; z-index: 2; }
+.wp-griff::before { content: ""; position: absolute; inset: -4px -10px; }
+.wp-grid.edit td.cell:not(.split):hover .wp-griff, .wp-grid.edit .wpq:hover .wp-griff { opacity: .75; }
+@media (pointer: coarse) { .wp-griff { opacity: .45; width: 30px; height: 6px; margin-left: -15px; } .wp-griff::before { inset: -7px -12px; } }
+body.wp-zieht, body.wp-zieht * { cursor: grabbing !important; }
+body.wp-zieht .wp-griff { cursor: ns-resize !important; }
+.wp-grid td.cell.wp-quelle, .wpq.wp-quelle { opacity: .4; }
+.wp-grid td.cell.wp-greif, .wpq.wp-greif { box-shadow: inset 0 0 0 2px #1c7ed6; }
+.wp-vorschau { position: fixed; z-index: 60; pointer-events: none; border: 2px dashed #1c7ed6; background: rgba(28,126,214,.16); border-radius: 4px; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; }
+.wp-vorschau span { margin-top: 2px; background: #1c7ed6; color: #fff; font-size: 11px; font-weight: 600; border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.wp-vorschau.konflikt { border-color: #e03131; background: rgba(224,49,49,.14); }
+.wp-vorschau.konflikt span { background: #e03131; }
+.wp-grid td.cell.wp-blink { animation: pp-wp-blink 1.6s ease; }
+@keyframes pp-wp-blink { 0%, 55% { box-shadow: inset 0 0 0 3px #1c7ed6; } }
