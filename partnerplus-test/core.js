@@ -20,7 +20,7 @@
     { key: 'B', color: '#1c6dd0', label: 'Autorität', ru: 'Авторитет' },
     { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' },
     { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' },
-    { key: 'F', color: '#9c36b5', label: 'Fürsprecher', ru: 'Сторонник', alt: ['Führungsposition'] }, // bis 0.14.6 „Führungsposition“ (Tippfehler) – alte Excel-Dateien werden weiter erkannt
+    { key: 'F', color: '#9c36b5', label: 'Führungsposition', ru: 'Руководящая должность', alt: ['Fürsprecher'] }, // 0.14.7 hieß sie kurz „Fürsprecher“ – Excel-Dateien aus dieser Zeit werden weiter erkannt
   ];
   // BIS: wo das Seminar war (mehrere möglich), gespeichert als „online,marburg“
   const BIS_ORTE = [
@@ -232,7 +232,9 @@
     // v8 – BIS mit Datum und Ort (Online / Marburg / BBZ, mehrere möglich)
     `ALTER TABLE contacts ADD COLUMN bis_datum TEXT NOT NULL DEFAULT '';
     ALTER TABLE contacts ADD COLUMN bis_ort TEXT NOT NULL DEFAULT '';`,
-    // v9, v10 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v9 – Termin im Wochenplan einem Kontakt zuordnen (0.15: „Termin planen“ aus dem Kontakt-Potenzial)
+    `ALTER TABLE wochenplan ADD COLUMN contact_uid TEXT NOT NULL DEFAULT '';`,
+    // v10, v11 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
   const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort'];
@@ -394,15 +396,20 @@
 
   // ---------- Wochenplan ----------
   Core.prototype.getWeek = function (year, week) {
-    return this.all('SELECT day, slot, kind, text, comment FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    return this.all('SELECT day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE year=? AND week=?', [year, week]);
   };
-  /** cells: [{day, slot, kind, text, comment}] – ganz leer löscht die Zelle */
+  /** cells: [{day, slot, kind, text, comment, contact_uid}] – ganz leer löscht die Zelle; contact_uid nur bei Terminen */
   Core.prototype.setSlots = function (year, week, cells) {
     for (const c of cells) {
       if (!c.kind && !c.text && !c.comment) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, c.day, c.slot]);
-      else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment) VALUES (?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment', [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '']);
+      else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid',
+        [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '', c.kind === 'termine' ? (c.contact_uid || '') : '']);
     }
     return true;
+  };
+  /** Alle Wochenplan-Felder, die einem Kontakt zugeordnet sind (für „Termin planen“ im Kontakt-Potenzial) */
+  Core.prototype.kontaktTermine = function () {
+    return this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE contact_uid <> '' ORDER BY year, week, day, slot");
   };
   Core.prototype.clearWeek = function (year, week) { this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]); return true; };
 
@@ -418,8 +425,9 @@
   };
 
   // ---------- Auswertung ----------
-  Core.prototype.stats = function (year) {
-    const c = this.all('SELECT * FROM contacts');
+  /** zusatz (0.15, optional): { contacts: [...], kunden: [{products}] } – z. B. Kunden der eigenen VM, zählen mit */
+  Core.prototype.stats = function (year, zusatz) {
+    const c = this.all('SELECT * FROM contacts').concat((zusatz && zusatz.contacts) || []);
     const n = c.length;
     const cnt = f => c.filter(f).length;
     const funnel = [
@@ -449,7 +457,7 @@
       return { month: i + 1, geplant: r.geplant || 0, angerufen: r.angerufen || 0, termin: r.termin || 0, done: r.done || 0 };
     });
 
-    const kunden = this.listKunden();
+    const kunden = this.listKunden().concat((zusatz && zusatz.kunden) || []);
     const coverage = PRODUCTS.map(p => ({ product: p, value: kunden.filter(k => k.products.includes(p)).length }));
     const gaeste = this.all('SELECT * FROM bis_gaeste');
 
@@ -547,21 +555,21 @@
         this.run('INSERT INTO ffg_plan (year, month, contact_id, angerufen, termin, ffg_done) VALUES (?,?,?,?,?,?)', [year, m, id, a ? 1 : 0, t ? 1 : 0, d ? 1 : 0]);
       }
     }
-    // Wochenplan: aktuelle Woche wie die Beispielwoche im Heft, mit ein paar Kommentaren
+    // Wochenplan: aktuelle Woche wie die Beispielwoche (8 Blöcke seit 0.15), mit ein paar Kommentaren
     const d0 = new Date(); const x = new Date(Date.UTC(d0.getFullYear(), d0.getMonth(), d0.getDate()));
     x.setUTCDate(x.getUTCDate() + 4 - (x.getUTCDay() || 7));
     const wYear = x.getUTCFullYear(), wNo = Math.ceil(((x - Date.UTC(wYear, 0, 1)) / 86400000 + 1) / 7);
-    const M = 'morgen', A = 'abend', F = 'frei', W = 'meeting', K = 'konzepte', T = 'termine', Tr = 'training', Ak = 'akquise', P = 'partner';
+    const F = 'frei', S = 'sport', T = 'termine', B = 'buero', P = 'pause', O = 'orga', U = 'unternehmer', A = 'ausbildung';
     const plan = [
-      [M, W, W, K, K, K, T, T, Tr, Tr, T, T, A],
-      [M, F, K, K, Tr, Tr, P, P, T, T, ['vm', '18:30 VM Schulung'], ['vba', '19:30 VBA Schulung'], A],
-      [M, F, 'fach', 'fach', Tr, Tr, Ak, Ak, T, T, T, T, A],
-      [M, F, Tr, Tr, Ak, Ak, K, K, T, T, T, T, A],
-      [M, F, 'schulung', 'schulung', Ak, Ak, Tr, Tr, T, T, T, T, A],
-      [M, F, 'ausbildung', 'ausbildung', 'planung', Tr, Tr, Ak, Ak, Ak, T, T, A],
-      [M, F, F, F, F, F, F, F, F, F, F, F, A],
+      [S, O, O, B, P, B, T, T, A, A, T, T, F],
+      [F, B, B, U, P, A, U, U, T, T, [A, '18:30 VM Schulung'], [A, '19:30 VBA Schulung'], F],
+      [S, F, A, A, P, B, B, T, T, T, T, T, F],
+      [F, B, A, A, P, U, U, B, T, T, T, T, F],
+      [S, F, A, A, P, B, A, A, T, T, U, F, F],
+      [F, F, A, A, O, A, A, B, B, B, T, T, F],
+      [F, S, S, F, F, F, F, F, F, F, O, F, F],
     ];
-    const notes = { '0-6': 'Familie Weber – Baufi-Angebot besprechen', '2-8': 'Jahresgespräch Huber, Jonas', '3-4': '10 Anrufe aus Potenzial FFG', '4-10': 'Termin mit Empfehlung von Baumann, Ben' };
+    const notes = { '0-6': 'Familie Weber – Baufi-Angebot besprechen', '2-8': 'Jahresgespräch Huber, Jonas', '3-1': '10 Anrufe aus Potenzial FFG', '4-8': 'Termin mit Empfehlung von Baumann, Ben' };
     plan.forEach((day, d) => day.forEach((v, s) => {
       const kind = Array.isArray(v) ? v[0] : v, text = Array.isArray(v) ? v[1] : '';
       this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment) VALUES (?,?,?,?,?,?,?)', [wYear, wNo, d, s, kind, text, notes[`${d}-${s}`] || '']);

@@ -182,6 +182,8 @@ table.wp-grid { border-collapse: separate; border-spacing: 2px; width: 100%; min
 .cm-foot { display: flex; justify-content: space-between; gap: 6px; }
 .wp-week { display: flex; align-items: center; gap: 6px; }
 .wp-week b { min-width: 210px; text-align: center; }
+.wp-grid td.cell.wp-alt { font-style: italic; color: #6b6b6b; }
+.cm-alt { font-size: 12px; color: var(--ink-2); background: var(--field); border: 1px dashed var(--line-2); border-radius: 6px; padding: 5px 8px; }
 .wp-sum { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 16px; }
 .wp-sum span { border-radius: 6px; padding: 5px 10px; font-size: 12px; color: #2b2b2b; font-variant-numeric: tabular-nums; }
 .wp-sum b { margin-left: 4px; }
@@ -500,7 +502,7 @@ body.umgebung-test .brand .logo { background: #d9480f; }
 body.umgebung-test #brandSub { color: #d9480f; font-weight: 700; }
 @media (max-width: 760px) { body.umgebung-test #app { height: auto; } }
 
-/* ---------- 0.14: Selektion „Fürsprecher“ (bis 0.14.6 „Führungsposition“), BIS mit Datum/Ort, Nachrichten zu Kunden ---------- */
+/* ---------- 0.14: Selektion „Führungsposition“, BIS mit Datum/Ort, Nachrichten zu Kunden ---------- */
 .tip.note { max-width: 320px; }
 .grid td.bis-td { position: relative; }
 .bis-mk { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
@@ -521,6 +523,18 @@ td.hat-chat::before { content: ""; position: absolute; left: 0; top: 0; z-index:
 td.chat-neu input.cell { font-weight: 650; }
 .chat-n { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #e03131; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
 @media (pointer: coarse) { .chat-btn { opacity: .7; padding: 6px; } .grid td.name-td input.cell { padding-right: 32px; } }
+/* 0.15: Termin planen – Kalender links neben dem Nachrichten-Knopf */
+.grid td.name-td.zwei input.cell { padding-right: 50px; }
+.termin-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--ink-3); padding: 3px; border-radius: 5px; cursor: pointer; line-height: 0; opacity: .3; }
+td.name-td.zwei .termin-btn { right: 26px; }
+.grid tr:hover .termin-btn, .termin-btn:focus-visible, .termin-btn.hat-termin { opacity: 1; }
+.termin-btn:hover { background: var(--surface-2, rgba(0,0,0,.06)); color: var(--accent); }
+.termin-btn.hat-termin { color: #c99a00; }
+.termin-btn.hat-termin::after { content: ""; position: absolute; right: 1px; top: 1px; width: 6px; height: 6px; border-radius: 50%; background: #f2c200; box-shadow: 0 0 0 1px var(--surface); }
+@media (pointer: coarse) { .termin-btn { opacity: .7; padding: 6px; } td.name-td.zwei .termin-btn { right: 32px; } .grid td.name-td.zwei input.cell { padding-right: 62px; } }
+.tm-info { font-size: 12px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-left: 4px solid #ffe600; border-radius: 6px; padding: 6px 8px; }
+.tm-liste ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+.tm-liste { font-size: 13px; }
 tr.blink td { animation: pp-blink 1.6s ease; }
 @keyframes pp-blink { 0%, 60% { background-color: var(--accent-soft); } }
 /* Fenster „Nachrichten“ */
@@ -593,6 +607,8 @@ tr.blink td { animation: pp-blink 1.6s ease; }
 .pn-anz b { font-size: 15px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
 .pn-anz small { font-size: 10px; color: var(--ink-3); white-space: nowrap; }
 .pn-anz.zu b { color: var(--accent); }
+.pn-anz.kz { min-width: 46px; padding: 3px 6px; background: transparent; border: 1px solid var(--line); }
+.pn-anz.kz b { font-size: 13px; color: var(--ink-2); }
 .pnode.me .pn-anz { background: var(--surface); }
 
 /* 0.14.3: Neuer Partner mit E-Mail eines Ausgeschiedenen → wieder aufnehmen */
@@ -643,3 +659,16 @@ body.umgebung-test .anm-kopf small { color: #d9480f; font-weight: 700; }
 .anm-fuss .seg button.on { background: var(--ink); color: var(--surface); }
 .anm-fuss .seg button:hover:not(.on) { background: var(--surface-2); color: var(--ink); }
 @media (pointer: coarse) { .anm-form .inp { font-size: 16px; } }
+
+/* 0.15: Kunden meiner VM – leicht eingefärbt, nur ansehen */
+:root { --fremd-bg: #eef4fb; --fremd-nr: #5b7fa8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --fremd-bg: #1c2633; --fremd-nr: #8fb3dc; } }
+:root[data-theme="dark"] { --fremd-bg: #1c2633; --fremd-nr: #8fb3dc; }
+.grid tr.fremd td { background-color: var(--fremd-bg); }
+.grid tr.fremd input.cell { cursor: default; color: var(--ink-2); }
+.grid tr.fremd input.cell:hover, .grid tr.fremd input.cell:focus { border-color: transparent; background: transparent; }
+.grid td.vm-nr { color: var(--fremd-nr); font-weight: 700; font-size: 10px; letter-spacing: .02em; }
+.x.ro, .pc.ro { cursor: default; display: inline-grid; place-items: center; vertical-align: middle; }
+.pc.ro { display: inline-block; text-align: center; line-height: 20px; }
+.chip.vm-chip.on { background: var(--fremd-bg); border-color: var(--fremd-nr); color: var(--ink); }
+.vm-hinweis { margin: -6px 0 10px; }

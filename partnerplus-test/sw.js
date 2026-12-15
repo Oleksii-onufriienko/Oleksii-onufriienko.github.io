@@ -1,4 +1,4 @@
-const CACHE = 'partnerplus-test-0.14.7-db42fc09';
+const CACHE = 'partnerplus-test-0.15.0-3f162314';
 const PREFIX = 'partnerplus-test-';
 const FILES = ["./","index.html","styles.css","app.js","umgebung.js","core.js","sync.js","cloud.js","excel.js","sql-wasm.js","sql-wasm.wasm","exceljs.min.js","manifest.webmanifest","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png"];
 // Eigener Cache = PREFIX + Versionsnummer (z. B. 'partnerplus-0.13.3-…'); 'partnerplus-test-…' gehört dem Testsystem
