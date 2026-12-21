@@ -20,7 +20,9 @@
     { key: 'B', color: '#1c6dd0', label: 'Autorität', ru: 'Авторитет' },
     { key: 'G', color: '#2f9e44', label: 'Potenzieller Partner', ru: 'Потенциальный партнёр' },
     { key: 'O', color: '#f08c00', label: 'Starker potenzieller Partner', ru: 'Сильный потенциальный партнёр' },
-    { key: 'F', color: '#9c36b5', label: 'Führungsposition', ru: 'Руководящая должность', alt: ['Fürsprecher'] }, // 0.14.7 hieß sie kurz „Fürsprecher“ – Excel-Dateien aus dieser Zeit werden weiter erkannt
+    // 0.16: wieder „Fürsprecher“ (0.15 hieß sie „Führungsposition“ – Excel-Dateien aus dieser Zeit werden weiter erkannt)
+    { key: 'F', color: '#9c36b5', label: 'Fürsprecher', ru: 'Сторонник', alt: ['Führungsposition'],
+      info: 'Angesehen in seinem Umfeld, seine Meinung zählt', infoRu: 'Авторитет в своём кругу, его мнение важно' },
   ];
   // BIS: wo das Seminar war (mehrere möglich), gespeichert als „online,marburg“
   const BIS_ORTE = [
@@ -234,7 +236,9 @@
     ALTER TABLE contacts ADD COLUMN bis_ort TEXT NOT NULL DEFAULT '';`,
     // v9 – Termin im Wochenplan einem Kontakt zuordnen (0.15: „Termin planen“ aus dem Kontakt-Potenzial)
     `ALTER TABLE wochenplan ADD COLUMN contact_uid TEXT NOT NULL DEFAULT '';`,
-    // v10, v11 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v10 – Termin-Optionen im Wochenplan (0.16): „bis,analyse,beratung,service“ (nur bei kind = 'termine')
+    `ALTER TABLE wochenplan ADD COLUMN optionen TEXT NOT NULL DEFAULT '';`,
+    // v11, v12 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
   const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort'];
@@ -396,14 +400,14 @@
 
   // ---------- Wochenplan ----------
   Core.prototype.getWeek = function (year, week) {
-    return this.all('SELECT day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    return this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE year=? AND week=?', [year, week]);
   };
-  /** cells: [{day, slot, kind, text, comment, contact_uid}] – ganz leer löscht die Zelle; contact_uid nur bei Terminen */
+  /** cells: [{day, slot, kind, text, comment, contact_uid, optionen}] – ganz leer löscht die Zelle; contact_uid/optionen nur bei Terminen */
   Core.prototype.setSlots = function (year, week, cells) {
     for (const c of cells) {
       if (!c.kind && !c.text && !c.comment) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, c.day, c.slot]);
-      else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid',
-        [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '', c.kind === 'termine' ? (c.contact_uid || '') : '']);
+      else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen',
+        [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '', c.kind === 'termine' ? (c.contact_uid || '') : '', c.kind === 'termine' ? wpOptionen(c.optionen) : '']);
     }
     return true;
   };
@@ -415,6 +419,19 @@
   // eine einzelne Viertelstunde als slot 1000 + Minute des Tages (10:15 → 1615). Sind alle vier Viertel einer Stunde
   // gleich, wird wieder die ganze Stunde gespeichert. So bleiben alle alten Wochen unverändert gültig.
   const WP_U = 46, WP_Q = 1000;
+  // 0.16: Art eines Termins (mehrere möglich), gespeichert als „bis,beratung“ in fester Reihenfolge
+  const TERMIN_OPTIONEN = [
+    { key: 'bis', label: 'BIS', ru: 'BIS' },
+    { key: 'analyse', label: 'Analyse', ru: 'Анализ' },
+    { key: 'beratung', label: 'Beratung', ru: 'Консультация' },
+    { key: 'service', label: 'Service', ru: 'Сервис' },
+  ];
+  function wpOptionen(v) {
+    const set = new Set((Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).trim().toLowerCase()));
+    return TERMIN_OPTIONEN.filter(o => set.has(o.key)).map(o => o.key).join(',');
+  }
+  Core.TERMIN_OPTIONEN = TERMIN_OPTIONEN;
+  Core.wpOptionen = wpOptionen;
   const wpStunde = u => (u <= 0 ? 0 : u >= 45 ? 12 : 1 + Math.floor((u - 1) / 4));
   const wpViertelSlot = u => WP_Q + 540 + (u - 1) * 15;
   /** Einheiten, die ein gespeichertes Feld abdeckt */
@@ -427,8 +444,8 @@
     if (m >= 0 && m < 660 && m % 15 === 0) return [1 + m / 15];
     return [];
   }
-  const wpZelle = r => ({ kind: r.kind || '', text: r.text || '', comment: r.comment || '', contact_uid: r.kind === 'termine' ? (r.contact_uid || '') : '' });
-  const wpGleich = (a, b) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.text === b.text && a.comment === b.comment && a.contact_uid === b.contact_uid);
+  const wpZelle = r => ({ kind: r.kind || '', text: r.text || '', comment: r.comment || '', contact_uid: r.kind === 'termine' ? (r.contact_uid || '') : '', optionen: r.kind === 'termine' ? wpOptionen(r.optionen) : '' });
+  const wpGleich = (a, b) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.text === b.text && a.comment === b.comment && a.contact_uid === b.contact_uid && (a.optionen || '') === (b.optionen || ''));
   /** Zeit eines gespeicherten Feldes als Text (für Excel): „10:00“, „10:15–10:30“, „Vor 09:00“ … */
   Core.wpSlotZeit = function (slot) {
     const SL = ['Vor 09:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', 'Nach 20:00'];
@@ -440,7 +457,7 @@
   /** Woche als 7 Tage × 46 Einheiten (null = leer). Viertel gehen vor ganzen Stunden (falls beides da ist). */
   Core.prototype.getWeekUnits = function (year, week) {
     const tage = Array.from({ length: 7 }, () => Array(WP_U).fill(null));
-    const rows = this.all('SELECT day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE year=? AND week=? ORDER BY slot', [year, week]);
+    const rows = this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE year=? AND week=? ORDER BY slot', [year, week]);
     for (const r of rows) {
       if (!(r.day >= 0 && r.day <= 6)) continue;
       const z = wpZelle(r);
@@ -451,7 +468,7 @@
   /** Eine Stunde (r = 0–12) eines Tages aus den Einheiten speichern: ganz oder in Vierteln; Unverändertes bleibt unberührt. */
   Core.prototype._wpStunde = function (year, week, d, r, einheiten) {
     const vorh = {};
-    for (const x of this.all('SELECT slot, kind, text, comment, contact_uid FROM wochenplan WHERE year=? AND week=? AND day=?', [year, week, d])) vorh[x.slot] = wpZelle(x);
+    for (const x of this.all('SELECT slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE year=? AND week=? AND day=?', [year, week, d])) vorh[x.slot] = wpZelle(x);
     const soll = {}; // slot → Zelle
     if (r === 0 || r === 12) { const z = einheiten[r === 0 ? 0 : 45]; if (z) soll[r] = z; }
     else {
@@ -464,11 +481,11 @@
       const z = soll[s], v = vorh[s];
       if (!z) { if (v) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, d, s]); continue; }
       if (v && wpGleich(v, z)) continue;
-      this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid',
-        [year, week, d, s, z.kind, z.text, z.comment, z.contact_uid]);
+      this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen',
+        [year, week, d, s, z.kind, z.text, z.comment, z.contact_uid, z.optionen || '']);
     }
   };
-  /** Einheiten setzen: cells [{day, u, kind, text, comment, contact_uid}] – ganz leer = löschen */
+  /** Einheiten setzen: cells [{day, u, kind, text, comment, contact_uid, optionen}] – ganz leer = löschen */
   Core.prototype.setUnits = function (year, week, cells) {
     const tage = this.getWeekUnits(year, week), betroffen = new Set();
     for (const c of cells || []) {
@@ -488,13 +505,13 @@
     }
     return true;
   };
-  /** Alle Termine mit Kontakt (für „Termin planen“) als Einheiten: [{year, week, day, u, text, comment, contact_uid}] */
+  /** Alle Termine mit Kontakt (für „Termin planen“) als Einheiten: [{year, week, day, u, text, comment, contact_uid, optionen}] */
   Core.prototype.kontaktTermine = function () {
     const out = [], gesehen = new Set();
-    const rows = this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid FROM wochenplan WHERE contact_uid <> '' AND kind = 'termine' ORDER BY year, week, day, slot DESC");
+    const rows = this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE contact_uid <> '' AND kind = 'termine' ORDER BY year, week, day, slot DESC");
     for (const r of rows) for (const u of wpSlotEinheiten(r.slot)) {
       const k = `${r.year}-${r.week}-${r.day}-${u}`; if (gesehen.has(k)) continue; gesehen.add(k);
-      out.push({ year: r.year, week: r.week, day: r.day, u, kind: r.kind, text: r.text, comment: r.comment, contact_uid: r.contact_uid });
+      out.push({ year: r.year, week: r.week, day: r.day, u, kind: r.kind, text: r.text, comment: r.comment, contact_uid: r.contact_uid, optionen: wpOptionen(r.optionen) });
     }
     out.sort((a, b) => a.year - b.year || a.week - b.week || a.day - b.day || a.u - b.u);
     return out;

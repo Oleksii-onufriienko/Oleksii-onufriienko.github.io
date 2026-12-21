@@ -36,8 +36,9 @@
     if (wp.length) {
       const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
       ws = wb.addWorksheet('Wochenplan');
-      ws.columns = ['KW', 'Tag', 'Zeit', 'Block', 'Text', 'Kommentar'].map(h => ({ header: h, width: h === 'Kommentar' ? 40 : 16 }));
-      for (const r of wp) ws.addRow([r.week, DAYS[r.day], Core.wpSlotZeit(r.slot), r.kind, r.text, r.comment]); // 0.15: auch Viertelstunden
+      ws.columns = ['KW', 'Tag', 'Zeit', 'Block', 'Text', 'Kommentar', 'Art'].map(h => ({ header: h, width: h === 'Kommentar' ? 40 : h === 'Art' ? 30 : 16 }));
+      const art = v => (Core.TERMIN_OPTIONEN || []).filter(o => String(v || '').split(',').includes(o.key)).map(o => o.label).join(', '); // 0.16: BIS, Analyse …
+      for (const r of wp) ws.addRow([r.week, DAYS[r.day], Core.wpSlotZeit(r.slot), r.kind, r.text, r.comment, art(r.optionen)]); // 0.15: auch Viertelstunden
       head(ws);
     }
     return wb;

@@ -92,6 +92,7 @@ span.dot { cursor: default; display: inline-block; }
 .legend .item { display: inline-flex; align-items: center; gap: 6px; }
 .legend .dot { opacity: 1; background: var(--c); cursor: default; }
 .legend b { color: var(--ink); }
+.legend .sel-info { color: var(--ink-2); }
 .note { background: var(--accent-soft); border-radius: 8px; padding: 9px 12px; color: var(--note-ink); margin: 0 0 12px; font-size: 12px; }
 
 /* Kundenbestand */
@@ -816,3 +817,33 @@ table.wp-grid.mini { --wp-h: 28px; --wp-gap: 1px; }
 .wp-grid.mini .wp-griff { width: 18px; height: 4px; margin-left: -9px; bottom: 0; }
 .tm-box button[type=submit]:disabled { opacity: .45; cursor: not-allowed; }
 .tm-belegt { margin-top: 2px; font-size: 12.5px; }
+
+/* ---------- 0.16: Fürsprecher-Erklärung, Auswahl „Kunden von VM“, FFG mit Termin/Chat, Termin-Optionen ---------- */
+select.inp.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.grid.ffg td.ffg-name { padding-right: 30px; white-space: nowrap; }
+.grid.ffg td.ffg-name.zwei { padding-right: 54px; }
+@media (pointer: coarse) { .grid.ffg td.ffg-name { padding-right: 36px; } .grid.ffg td.ffg-name.zwei { padding-right: 66px; } }
+/* Art des Termins: Häkchen im Menü und im Fenster „Termin planen“, Anzeige im Block, Zählung unter der Woche */
+.tm-opt { display: flex; flex-direction: column; gap: 4px; }
+.tm-opt-liste { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.cellmenu .tm-opt-liste { display: flex; flex-wrap: wrap; gap: 4px; }
+.cellmenu .tm-opt-k { padding: 4px 7px; }
+.cellmenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+.tm-opt-k { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; font-size: 12px; cursor: pointer; background: var(--surface); color: var(--ink); -webkit-user-select: none; user-select: none; }
+.tm-opt-k input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); }
+.tm-opt-k.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.tm-opt-form { margin: 8px 0 0; }
+.tm-opt-form .cm-lbl { font-size: 12px; }
+@media (pointer: coarse) { .tm-opt-k { padding: 9px 8px; font-size: 13px; } .tm-opt-k input { width: 18px; height: 18px; } }
+.cm-optionen { margin: 2px 0; }
+.wpb-o { display: block; font-size: 9.5px; font-weight: 650; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wpb.kurz .wpb-o { display: inline; margin-left: 3px; font-weight: 650; }
+.tm-art { display: inline-block; font-size: 11px; padding: 0 5px; border-radius: 4px; background: #fff3a0; color: #5c4b00; }
+.wp-sum-opt { align-items: center; margin-top: -8px; }
+.wp-sum-opt .wp-sum-kopf { padding: 5px 2px; font-weight: 600; color: var(--ink-2); }
+.wp-sum-opt .wp-sum-z { display: contents; }
+.wp-sum-opt .wp-sum-t, .wp-sum-opt .wp-sum-o { background: #fffbe0; border: 1px solid #e6cf00; }
+.wp-sum-opt .wp-sum-t { background: #ffe600; border-color: #ffe600; }
+.wp-sum-opt .wp-sum-o.null { opacity: .55; }
+.wp-sum-opt .wp-sum-o.ohne { border-style: dashed; }
+.wp-sum-opt small { margin-left: 6px; opacity: .7; }
