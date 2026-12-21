@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.1' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.2' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -504,7 +504,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.1', 'Прототип 0.16.1');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.2', 'Прототип 0.16.2');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -693,6 +693,10 @@
     }
     return rows;
   }
+  /** 0.16.2: Filter im Kontakt-Potenzial ein-/ausgeblendet (auf dem Gerät gemerkt) */
+  function kpFilterZu(v) {
+    try { if (v !== undefined) localStorage.setItem(LS('kpFilterZu'), v ? '1' : ''); return localStorage.getItem(LS('kpFilterZu')) === '1'; } catch (e) { return !!v; }
+  }
   /** 0.16: Auswahl „Kunden von VM“ (nur wenn Kunden von VM angezeigt werden) */
   function vmAuswahl() {
     const z = vmZeilen(); if (!z.length) return '';
@@ -701,8 +705,7 @@
     const vms = Object.keys(Object.assign({}, vm.namen, n)).map(id => ({ id, name: vm.namen[id] || (z.find(c => c.fremd.id === id) || {}).fremd.name || 'VM' }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
     if (f.vmNur && f.vmNur !== 'eigen' && !vms.some(v => v.id === f.vmNur)) f.vmNur = '';
-    return `<span class="muted" style="margin-left:10px">${L('Kunden von VM:', 'Клиенты VM:')}</span>
-        <select class="inp${f.vmNur ? ' on' : ''}" id="vmNur"><option value="">${esc(t('alle', 'все'))}</option><option value="eigen" ${f.vmNur === 'eigen' ? 'selected' : ''}>${esc(t('ohne Kunden von VM', 'без клиентов VM'))} (${state.contacts.length})</option>${vms.map(v => `<option value="${esc(v.id)}" ${f.vmNur === v.id ? 'selected' : ''}>${esc(v.name)} (${n[v.id] || 0})</option>`).join('')}</select>`;
+    return `<label class="kp-feld${f.vmNur ? ' on' : ''}"><span>${L('Kunden von VM', 'Клиенты VM')}</span><select class="inp" id="vmNur"><option value="">${esc(t('alle', 'все'))}</option><option value="eigen" ${f.vmNur === 'eigen' ? 'selected' : ''}>${esc(t('ohne Kunden von VM', 'без клиентов VM'))} (${state.contacts.length})</option>${vms.map(v => `<option value="${esc(v.id)}" ${f.vmNur === v.id ? 'selected' : ''}>${esc(v.name)} (${n[v.id] || 0})</option>`).join('')}</select></label>`;
   }
   // BIS mit Datum und Ort (0.14)
   const BIS_ORTE = (window.Core && window.Core.BIS_ORTE) || [{ key: 'online', label: 'Online' }, { key: 'marburg', label: 'Marburg' }, { key: 'bbz', label: 'BBZ' }];
@@ -774,21 +777,31 @@
     state.contacts.forEach(c => { const r = (c.empf_von || '').trim(); if (r) refs[r] = (refs[r] || 0) + 1; });
     const refOpts = Object.entries(refs).sort((a, b) => b[1] - a[1]);
     const rows = filtered();
+    // 0.16.2 (Wunsch Oleksii 21.12.): Kopf und Filter kompakter – Titel, Hinweis und Knöpfe in einer Zeile,
+    // Filter in zwei schmalen Bereichen (Kontakte + Auswahlfelder, Selektion); Knopf „Filter“ oben blendet sie aus –
+    // dann bleibt nur die Suche (Zustand bleibt auf dem Gerät gespeichert)
+    const aktiv = f.chips.size + f.colors.size + (f.ref ? 1 : 0) + (f.vmNur && vmZeilen().length ? 1 : 0);
+    const zu = kpFilterZu();
+    const resetBtn = aktiv || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : '';
+    const zaehler = `<span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length + vmZeilen().length}` : `<b>${rows.length}</b> von ${state.contacts.length + vmZeilen().length}`}</span>`;
+    const sub = t('Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.');
     $('#main').innerHTML = `
-      ${head('Kontakt-Potenzial', 'Потенциал контактов', 'Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.',
-        `<button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button>`)}
-      <div class="toolbar">
-        <input class="search" id="q" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(f.q)}">
-        ${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.de, ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.concat(vmZeilen()).filter(ch.test).length}</span></button>`).join('')}
-      </div>
-      <div class="toolbar">
-        <span class="muted">${L('Selektion:', 'Селекция:')}</span>
-        ${SEL.map(s => `<button class="chip ${f.colors.has(s.key) ? 'on' : ''}" data-color="${s.key}"${tipA(s.label, s.ru)}><span class="dot on" style="--c:${s.color};width:12px;height:12px"></span>${esc(selLabel(s))}</button>`).join('')}
-        <span class="muted" style="margin-left:10px">${L('Empfohlen von:', 'Рекомендовал:')}</span>
-        <select class="inp" id="ref"><option value="">${esc(t('alle', 'все'))}</option>${refOpts.map(([n, k]) => `<option value="${esc(n)}" ${f.ref === n ? 'selected' : ''}>${esc(n)} (${k})</option>`).join('')}</select>
-        ${vmAuswahl()}
-        ${f.chips.size || f.colors.size || f.ref || f.q || (f.vmNur && vmZeilen().length) ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : ''}
-        <span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length + vmZeilen().length} контактов` : `<b>${rows.length}</b> von ${state.contacts.length + vmZeilen().length} Kontakten`}</span>
+      <div class="head kompakt"><div class="kp-titel"><h1>${L('Kontakt-Potenzial', 'Потенциал контактов')}</h1><span class="kp-sub" data-tip="${esc(sub)}" data-voll="1">${esc(sub)}</span></div>
+        <div class="kp-knoepfe"><button class="btn kp-tgl${zu && aktiv ? ' on' : ''}" id="kpTgl" aria-expanded="${!zu}"${tipA(zu ? 'Filter einblenden' : 'Filter ausblenden', zu ? 'Показать фильтры' : 'Скрыть фильтры')}>${esc(t('Filter', 'Фильтры'))}${zu && aktiv ? ` (${aktiv})` : ''} ${zu ? '▾' : '▴'}</button><button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button></div></div>
+      <div class="kp-filter${zu ? ' zu' : ''}">
+        <div class="toolbar kp-zeile">
+          <input class="search" id="q" type="search" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(f.q)}">
+          ${zu ? `${aktiv ? `<span class="kp-aktiv">${esc(t(`${aktiv} Filter aktiv`, `Активных фильтров: ${aktiv}`))}</span>` : ''}${resetBtn}${zaehler}`
+            : `${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.de, ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.concat(vmZeilen()).filter(ch.test).length}</span></button>`).join('')}
+          <label class="kp-feld${f.ref ? ' on' : ''}"><span>${L('Empfohlen von', 'Рекомендовал')}</span><select class="inp" id="ref"><option value="">${esc(t('alle', 'все'))}</option>${refOpts.map(([n, k]) => `<option value="${esc(n)}" ${f.ref === n ? 'selected' : ''}>${esc(n)} (${k})</option>`).join('')}</select></label>
+          ${vmAuswahl()}
+          ${zaehler}`}
+        </div>
+        ${zu ? '' : `<div class="toolbar kp-zeile">
+          <span class="muted">${L('Selektion:', 'Селекция:')}</span>
+          ${SEL.map(s => `<button class="chip ${f.colors.has(s.key) ? 'on' : ''}" data-color="${s.key}"${tipA(s.label, s.ru)}><span class="dot on" style="--c:${s.color}"></span>${esc(selLabel(s))}</button>`).join('')}
+          ${resetBtn}
+        </div>`}
       </div>
       <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
         ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' && vmZeilen().length ? `<button class="vm-sort${f.sort === 'vmq' ? ' on' : ''}" data-vmsort data-tip="${esc(f.sort === 'vmq' ? t('Sortierung nach VM aufheben', 'Отменить сортировку по VM') : t('Nach VM sortieren: Kunden meiner VM zuerst', 'Сортировать по VM: клиенты моих VM сверху'))}">VM${f.sort === 'vmq' ? '<span>▼</span>' : ''}</button>` : ''}${col.f === 'name' && chatAn() ? `<button class="chat-sort${f.sort === 'chat' ? ' on' : ''}" data-chatsort data-tip="${esc(f.sort === 'chat' ? t('Sortierung nach Nachrichten aufheben', 'Отменить сортировку по сообщениям') : t('Nach Nachrichten sortieren: neue und frische zuerst', 'Сортировать по сообщениям: новые и свежие сверху'))}">${CHAT_SVG}${f.sort === 'chat' ? '<span>▼</span>' : ''}</button>` : ''}</th>`).join('')}<th></th>
@@ -804,7 +817,8 @@
 
     const m = $('#main');
     $('#q').addEventListener('input', e => { f.q = e.target.value; rerenderKeepFocus('#q'); });
-    $('#ref').addEventListener('change', e => { f.ref = e.target.value; viewKontakte(); });
+    if ($('#ref')) $('#ref').addEventListener('change', e => { f.ref = e.target.value; viewKontakte(); });
+    $('#kpTgl').onclick = () => { kpFilterZu(!kpFilterZu()); viewKontakte(); };
     if ($('#vmNur')) $('#vmNur').addEventListener('change', e => { f.vmNur = e.target.value; viewKontakte(); });
     $('#addC').onclick = async () => {
       f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = ''; f.sort = null;
@@ -2005,7 +2019,7 @@
   const wpGleich = (a, b) => (wpLeer(a) && wpLeer(b)) || (!wpLeer(a) && !wpLeer(b) && a.kind === b.kind && (a.text || '') === (b.text || '') && (a.comment || '') === (b.comment || '') && (a.contact_uid || '') === (b.contact_uid || '') && (a.optionen || '') === (b.optionen || '') && (a.mark || '') === (b.mark || ''));
   // ---- Art eines Termins (0.16, Wunsch Oleksii 21.12.): BIS, Analyse, Beratung, Service – mehrere möglich ----
   const TERMIN_OPT = (window.Core && window.Core.TERMIN_OPTIONEN) || [
-    { key: 'bis', label: 'BIS', ru: 'BIS' }, { key: 'analyse', label: 'Analyse', ru: 'Анализ' },
+    { key: 'bis', label: 'BIS_G', ru: 'BIS_G' }, { key: 'analyse', label: 'Analyse', ru: 'Анализ' },
     { key: 'beratung', label: 'Beratung', ru: 'Консультация' }, { key: 'service', label: 'Service', ru: 'Сервис' }];
   const optKeys = z => (z && z.kind === 'termine' ? String(z.optionen || '').split(',').filter(k => TERMIN_OPT.some(o => o.key === k)) : []);
   const optNorm = keys => TERMIN_OPT.filter(o => keys.includes(o.key)).map(o => o.key).join(',');
@@ -2113,7 +2127,7 @@
     opt = opt || {};
     const dayNames = lang === 'ru' ? DAYS_RU : DAYS_DE;
     const spalten = dayNames.map((_, d) => wpSpalte(tage[d] || [], d, { vorbei: opt.vorbei && opt.vorbei(d), griffe: opt.griffe !== undefined ? opt.griffe : edit && !opt.mini }));
-    const kopf = (d, i) => (opt.mini ? esc(`${d.slice(0, 2)} ${opt.datum ? opt.datum(i) : ''}`) : `${esc(d)}${opt.datum ? ` <span class="wp-dat">${esc(opt.datum(i))}</span>` : ''}`);
+    const kopf = (d, i) => (opt.mini ? esc(`${(lang === 'ru' ? WT_RU : WT_DE)[i]} ${opt.datum ? opt.datum(i) : ''}`) : `${esc(d)}${opt.datum ? ` <span class="wp-dat">${esc(opt.datum(i))}</span>` : ''}`);
     return `<div class="wp-wrap"><table class="wp-grid ${edit ? 'edit' : ''}${opt.mini ? ' mini' : ''}">
       ${band ? `<tr class="band"><td colspan="8">${band}</td></tr>` : ''}
       <tr><th class="blank"></th>${dayNames.map((d, i) => `<th${tipA(DAYS_DE[i], DAYS_RU[i])}${opt.kopf ? ` class="${opt.kopf(i)}"` : ''}>${kopf(d, i)}</th>`).join('')}</tr>
@@ -2826,7 +2840,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.1', 'Прототип 0.16.1'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.2', 'Прототип 0.16.2'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">

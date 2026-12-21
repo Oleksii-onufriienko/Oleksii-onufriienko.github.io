@@ -421,7 +421,7 @@
   const WP_U = 46, WP_Q = 1000;
   // 0.16: Art eines Termins (mehrere möglich), gespeichert als „bis,beratung“ in fester Reihenfolge
   const TERMIN_OPTIONEN = [
-    { key: 'bis', label: 'BIS', ru: 'BIS' },
+    { key: 'bis', label: 'BIS_G', ru: 'BIS_G' }, // 0.16.2: Anzeige „BIS_G“ (Wunsch Oleksii 21.12.), gespeichert weiter als 'bis'
     { key: 'analyse', label: 'Analyse', ru: 'Анализ' },
     { key: 'beratung', label: 'Beratung', ru: 'Консультация' },
     { key: 'service', label: 'Service', ru: 'Сервис' },
