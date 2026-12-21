@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.1' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -504,7 +504,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.0', 'Прототип 0.16.0');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.1', 'Прототип 0.16.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -714,6 +714,11 @@
   const CAL_SVG = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M6 2.2a.9.9 0 0 1 .9.9V4h6.2v-.9a.9.9 0 1 1 1.8 0V4h.6A2.5 2.5 0 0 1 18 6.5v8A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-8A2.5 2.5 0 0 1 4.5 4h.6v-.9a.9.9 0 0 1 .9-.9zM3.8 8.5v6c0 .4.3.7.7.7h11c.4 0 .7-.3.7-.7v-6zm2.2 1.8h2.4v2.2H6z" fill="currentColor"/></svg>';
   // Termine nur in den eigenen Daten (der Wochenplan gehört mir). 0.15.2: auch mit Kunden meiner VM – sie sind auch meine Kunden
   const terminAn = () => !ansicht;
+  /** Kalender am Namen: in den eigenen Daten „Termin planen“; in den Daten eines Partners (0.16.1, Wunsch Oleksii 21.12.)
+   *  „Termine ansehen“ – nur ansehen, sein Wochenplan gehört ihm */
+  const terminKnopf = () => (terminAn()
+    ? `<button class="termin-btn" data-termin aria-label="${esc(t('Termin planen', 'Назначить встречу'))}" data-tip="${esc(t('Termin planen', 'Назначить встречу'))}">${CAL_SVG}</button>`
+    : `<button class="termin-btn nur-sehen" data-termin aria-label="${esc(t('Termine ansehen', 'Посмотреть встречи'))}" data-tip="${esc(t('Termine ansehen (nur ansehen)', 'Посмотреть встречи (только просмотр)'))}">${CAL_SVG}</button>`);
   /** Zeichen „VM“ am Namen eines Kunden meiner VM (0.15.2, statt des Kürzels in der ersten Spalte) */
   const vmIc = c => `<span class="vm-ic" data-tip="${esc(t(`Kunde von ${c.fremd.name} (VM) – Daten nur ansehen${terminAn(c) ? '; Termine und Nachrichten gehen' : '; Nachrichten gehen'}`, `Клиент ${c.fremd.name} (VM) – данные только просмотр${terminAn(c) ? '; встречи и сообщения можно' : '; сообщения можно'}`))}">VM</span>`;
   const CHAT_SVG = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M3 4.5A2.5 2.5 0 0 1 5.5 2h9A2.5 2.5 0 0 1 17 4.5v6a2.5 2.5 0 0 1-2.5 2.5H9l-3.6 3.1c-.5.4-1.2.1-1.2-.6V13A2.5 2.5 0 0 1 3 10.5z" fill="currentColor"/></svg>';
@@ -728,7 +733,7 @@
     return `<tr class="fremd" data-fid="${esc(c.fid)}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
       const v = c[col.f];
       if (col.f === 'name') {
-        const tb = terminAn(c) ? `<button class="termin-btn" data-termin aria-label="${esc(t('Termin planen', 'Назначить встречу'))}" data-tip="${esc(t('Termin planen', 'Назначить встречу'))}">${CAL_SVG}</button>` : '';
+        const tb = terminKnopf();
         const cb = chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '';
         return `<td class="sl name-td mit-vm${tb && cb ? ' zwei' : ''}" style="min-width:${col.w}px"><input class="cell" data-f="name" value="${esc(v)}" readonly tabindex="-1" data-tip="${esc(wem)}">${vmIc(c)}${tb}${cb}</td>`;
       }
@@ -744,9 +749,9 @@
     return `<tr data-id="${c.id}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
       const v = c[col.f];
       if (col.f === 'bis') return bisTd(c);
-      if (col.f === 'name' && (chatAn() || terminAn(c))) {
+      if (col.f === 'name') {
         // 0.15: Kalender = Termin planen (trägt in den Wochenplan ein), daneben Nachrichten
-        const tb = terminAn(c) ? `<button class="termin-btn" data-termin aria-label="${esc(t('Termin planen', 'Назначить встречу'))}" data-tip="${esc(t('Termin planen', 'Назначить встречу'))}">${CAL_SVG}</button>` : '';
+        const tb = terminKnopf();
         const cb = chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '';
         return `<td class="sl name-td${tb && cb ? ' zwei' : ''}${tb && !cb ? ' nur-termin' : ''}" style="min-width:${col.w}px"><input class="cell" data-f="name" value="${esc(v)}">${tb}${cb}</td>`;
       }
@@ -915,13 +920,15 @@
   const DEKO_ZEILEN = '#ct tbody tr[data-id], #ct tbody tr[data-fid], table.kb tbody tr[data-id], table.kb tbody tr[data-fid], table.ffg tbody tr[data-kid]';
   /** Kalender-Knöpfe in Kontakt-Potenzial und Kundenbestand: Punkt und Vorschau der kommenden Termine */
   async function terminDeko() {
-    if (!DEKO_VIEWS.includes(state.view) || ansicht) return;
-    await terminMapLaden();
+    if (!DEKO_VIEWS.includes(state.view)) return;
+    await terminMapLaden(); // in den Daten eines Partners: seine Termine (sein Wochenplan)
     document.querySelectorAll(DEKO_ZEILEN).forEach(tr => {
       const c = zeileKontakt(tr), b = tr.querySelector('.termin-btn'); if (!c || !c.uid || !b) return;
       const l = kuenftig(terminMap[c.uid]);
       b.classList.toggle('hat-termin', !!l.length);
-      b.dataset.tip = l.length ? `${terminListeTip(l)}\n${t('Klicken: neuen Termin planen', 'Нажми: назначить новую встречу')}` : t('Termin planen', 'Назначить встречу');
+      b.dataset.tip = ansicht
+        ? (l.length ? `${terminListeTip(l)}\n${t('Klicken: alle Termine ansehen (nur ansehen)', 'Нажми: все встречи (только просмотр)')}` : t('Keine geplanten Termine (nur ansehen)', 'Нет запланированных встреч (только просмотр)'))
+        : l.length ? `${terminListeTip(l)}\n${t('Klicken: neuen Termin planen', 'Нажми: назначить новую встречу')}` : t('Termin planen', 'Назначить встречу');
       if (l.length) b.dataset.note = '1'; else delete b.dataset.note;
     });
   }
@@ -973,8 +980,25 @@
    *  der neue Termin gestrichelt; Klick in die Woche wählt Tag und Uhrzeit.
    *  opt.service: Service-Termin (Grund wird mitgespeichert) · opt.kunde: Zeile aus dem Kundenbestand
    *  opt.termin: vorhandenen Termin ändern (0.15.2) · opt.letzter: letzten Service eintragen – auch vergangene Tage (0.15.2) */
+  /** Termine eines Kontakts in den Daten eines Partners: nur ansehen (0.16.1) */
+  async function terminAnsehen(c) {
+    if (!c || !c.uid) { toast(t('Keine Termine.', 'Встреч нет.')); return; }
+    await terminMapLaden();
+    const alle = terminMap[c.uid] || [], l = kuenftig(alle), vg = vergangen(alle).slice(-5).reverse();
+    const name = String(c.name || '').trim() || t('ohne Namen', 'без имени');
+    const wer = ansicht ? ansicht.name : '';
+    const zeile = e => `<li>${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}</li>`;
+    modal(`<header><div><b>${esc(t(`Termine: ${name}`, `Встречи: ${name}`))}</b><div class="muted small">${esc(t(`Wochenplan von ${wer} – nur ansehen`, `Wochenplan: ${wer} – только просмотр`))}</div></div><button class="btn small" data-close>✕</button></header>
+      <div class="body tm-liste tm-ansehen">
+        <div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}</div>${l.length ? `<ul>${l.map(zeile).join('')}</ul>` : `<div class="muted">${esc(t('Keine.', 'Нет.'))}</div>`}
+        ${vg.length ? `<div class="muted small" style="margin-top:10px">${esc(t('Letzte Termine', 'Прошедшие встречи'))}</div><ul>${vg.map(zeile).join('')}</ul>` : ''}
+      </div>
+      <footer><button class="btn primary" data-close>${L('Schließen', 'Закрыть')}</button></footer>`, 'mid');
+    $('#modal .box').classList.add('tm-ansehen-box');
+  }
   async function openTermin(c, opt) {
     opt = opt || {};
+    if (!terminAn()) { terminAnsehen(c); return; } // Daten eines Partners: sein Wochenplan – nur ansehen
     if (!c || !c.uid || !String(c.name || '').trim()) { toast(t('Bitte zuerst einen Namen eintragen.', 'Сначала впиши имя.')); return; }
     await terminMapLaden();
     const service = !!opt.service, k = opt.kunde || null, alleT = terminMap[c.uid] || [];
@@ -1007,13 +1031,13 @@
     const box = modal(`<header><div><b>${esc(titel)}</b>${tel ? `<div class="muted small">${esc(tel)}</div>` : ''}</div><button class="btn small" data-close>✕</button></header>
       <form class="body form tm-form" id="tmForm">
         ${c.fremd ? `<p class="muted small tm-vm">${esc(t(`Kunde von ${c.fremd.name} (VM). Der Termin kommt in deinen Wochenplan.`, `Клиент ${c.fremd.name} (VM). Встреча записывается в твой Wochenplan.`))}</p>` : ''}
+        ${optHaken(optionen0, 'tm-opt-form')}
         <div class="tm-felder">
           <label>${L('Datum', 'Дата')}<input class="inp" type="date" name="datum" value="${datum0}" ${zurueck ? (opt.letzter ? `max="${heute}"` : '') : `min="${heute}"`} required></label>
           <label>${L('Beginn', 'Начало')}<select class="inp" name="von">${vonOpts}</select></label>
           <label>${L('Dauer', 'Длительность')}<select class="inp" name="dauer">${dauern.map(m => `<option value="${m}" ${m === dauer0 ? 'selected' : ''}>${esc(dauerText(m))}</option>`).join('')}</select></label>
           <label class="tm-notiz">${service ? L('Grund (Service)', 'Причина (сервис)') : L('Notiz (optional)', 'Заметка (необязательно)')}<input class="inp" name="notiz" maxlength="200" value="${esc(notiz0)}" placeholder="${esc(service ? t('z. B. Jahresgespräch', 'например: ежегодная встреча') : t('z. B. Baufi-Angebot', 'например: Baufi'))}"></label>
         </div>
-        ${optHaken(optionen0, 'tm-opt-form')}
         <div class="tm-info"></div>
         <div class="err tm-belegt" hidden></div>
         <div class="tm-woche"><div class="tm-woche-kopf"><button type="button" class="btn small" data-kw="-1" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b class="tm-kw"></b><button type="button" class="btn small" data-kw="1" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button><span class="muted small">${esc(TOUCH ? t('Tippe auf eine freie Stelle, um Tag und Uhrzeit zu wählen. Termin verschieben: Finger kurz halten und ziehen; Dauer: unten am Griff ziehen.', 'Нажми на свободное место, чтобы выбрать день и время. Перенести встречу: задержи палец и тяни; длительность: тяни за ручку внизу.') : t('Klick auf eine freie Stelle wählt Tag und Uhrzeit. Termin mit der Maus verschieben; unten am Griff die Dauer ändern.', 'Клик по свободному месту выбирает день и время. Встречу можно перетащить мышью; за ручку внизу меняется длительность.'))}</span></div><div class="tm-woche-grid"></div></div>
@@ -1601,7 +1625,7 @@
     const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
     // wie im Kontakt-Potenzial: (Zeichen VM,) Kalender (Termin planen) und Nachrichten am Namen
     const kbKnoepfe = k => {
-      const tb = terminAn(k) ? `<button class="termin-btn" data-termin aria-label="${esc(t('Termin planen', 'Назначить встречу'))}" data-tip="${esc(t('Termin planen', 'Назначить встречу'))}">${CAL_SVG}</button>` : '';
+      const tb = terminKnopf();
       const cb = chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '';
       return (k.fremd ? vmIc(k) : '') + tb + cb;
     };
@@ -1621,7 +1645,7 @@
         ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
         </tr>
       </thead><tbody>
-        ${kunden.map((k, i) => `<tr${k.fremd ? ` class="fremd" data-fid="${esc(k.fid)}"` : ` data-id="${k.id}"`}><td class="nr">${i + 1}</td><td class="sl name-td kb-name${terminAn(k) && chatAn() ? ' zwei' : ''}${k.fremd ? ' mit-vm' : ''}"><b${k.fremd ? ` data-tip="${esc(wem(k))}"` : ''}>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
+        ${kunden.map((k, i) => `<tr${k.fremd ? ` class="fremd" data-fid="${esc(k.fid)}"` : ` data-id="${k.id}"`}><td class="nr">${i + 1}</td><td class="sl name-td kb-name${chatAn() ? ' zwei' : ''}${k.fremd ? ' mit-vm' : ''}"><b${k.fremd ? ` data-tip="${esc(wem(k))}"` : ''}>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
           <td><input class="cell vmn" value="${esc(k.vmn)}" readonly tabindex="-1" style="width:100px" data-tip="${esc(vmnTip(k))}"></td>
           ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
         </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
@@ -1734,7 +1758,7 @@
     const counts = await Promise.all(MONTHS_DE.map((_, i) => call('listFfg', y, i + 1).then(r => r.length)));
     const done = list.filter(r => r.ffg_done).length;
     // 0.16 (Wunsch Oleksii 21.12.): wie im Kontakt-Potenzial – Termin planen und Nachrichten rechts am Namen
-    const ffgKnoepfe = () => (terminAn() ? `<button class="termin-btn" data-termin aria-label="${esc(t('Termin planen', 'Назначить встречу'))}" data-tip="${esc(t('Termin planen', 'Назначить встречу'))}">${CAL_SVG}</button>` : '')
+    const ffgKnoepfe = () => terminKnopf()
       + (chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '');
     $('#main').innerHTML = `
       ${head('Potenzial FFG', 'Потенциал FFG', 'Pro Monat die Top-Kontakte aus dem Kontakt-Potenzial auswählen, die angerufen werden.', 'На каждый месяц выберите из потенциала контактов топ-людей, которым будете звонить.',
@@ -1744,7 +1768,7 @@
         <div class="progress" data-tip="${list.length} / ${ziel}"><div style="width:${Math.min(100, list.length / ziel * 100)}%"></div></div>
         <span class="count">${esc(lang === 'ru' ? `Позвонили ${list.filter(r => r.angerufen).length} · Встреча ${list.filter(r => r.termin).length} · FFG проведено ${done}` : `Angerufen ${list.filter(r => r.angerufen).length} · Termin ${list.filter(r => r.termin).length} · FFG geführt ${done}`)}</span></div>
       <div class="tablewrap"><table class="grid ffg"><thead><tr><th class="nr sl">#</th>${[['name', 'Name, Vorname', 'Фамилия, имя', ' sl'], ['selektion', 'Selektion', 'Селекция', ''], ['telefon', 'Telefon', 'Телефон', ''], ['angerufen', 'Angerufen', 'Позвонили', ' c'], ['termin', 'Termin', 'Встреча', ' c'], ['ffg_done', 'FFG geführt', 'FFG проведено', ' c'], ['notiz', 'Notiz', 'Заметка', '']].map(([k, de, ru, cl]) => `<th class="sortable${cl}" data-sort="${k}">${L(de, ru)}${sortMark(fs, k)}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${list.map((r, i) => `<tr data-id="${r.id}" data-kid="${r.contact_id}"><td class="nr sl">${i + 1}</td><td class="sl name-td ffg-name${terminAn() && chatAn() ? ' zwei' : ''}"><b>${esc(r.name)}</b>${ffgKnoepfe()}</td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
+      <tbody>${list.map((r, i) => `<tr data-id="${r.id}" data-kid="${r.contact_id}"><td class="nr sl">${i + 1}</td><td class="sl name-td ffg-name${chatAn() ? ' zwei' : ''}"><b>${esc(r.name)}</b>${ffgKnoepfe()}</td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
         ${['angerufen', 'termin', 'ffg_done'].map(fl => `<td class="c">${xBtn(fl, r[fl])}</td>`).join('')}
         <td><input class="cell" data-n="notiz" value="${esc(r.notiz)}" style="min-width:220px"></td><td>${delBtn('data-delf')}</td></tr>`).join('') || `<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">${esc(t('Für diesen Monat noch keine Kontakte ausgewählt.', 'На этот месяц контакты ещё не выбраны.'))}</td></tr>`}
       </tbody></table></div>`;
@@ -2802,7 +2826,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.0', 'Прототип 0.16.0'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.1', 'Прототип 0.16.1'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
