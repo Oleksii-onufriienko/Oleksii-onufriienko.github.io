@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.2' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.3' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -504,7 +504,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.2', 'Прототип 0.16.2');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.3', 'Прототип 0.16.3');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
     renderMsgBox();
@@ -1033,6 +1033,8 @@
     if (opt.datum && opt.datum >= heute) datum0 = opt.datum;
     if (opt.letzter && !bearb) { datum0 = (k && k.letzter && k.letzter <= heute) ? k.letzter : heute; von0 = 1; notiz0 = ''; } // vergangener Service: Grund ist für den nächsten
     if (bearb) { datum0 = bearb.key; von0 = bearb.von; dauer0 = (bearb.bis - bearb.von + 1) * 15; notiz0 = service ? notizGrund(bearb) : bearb.notiz; }
+    // 0.16.3: früheren Termin in der Woche gezogen/gedehnt → neue Zeit vorbelegen, gespeichert wird erst mit „Änderung speichern“
+    if (bearb && opt.ziel) { datum0 = opt.ziel.key; von0 = opt.ziel.von; dauer0 = opt.ziel.dauer; }
     const dauern = DAUER.includes(dauer0) || bearb && (bearb.von === 0 || bearb.von === 45) ? DAUER : DAUER.concat(dauer0).sort((a, b) => a - b);
     const vonOpts = `<option value="0" ${von0 === 0 ? 'selected' : ''}>${esc(t('vor 09:00', 'до 09:00'))}</option>${Array.from({ length: 44 }, (_, i) => i + 1).map(u => `<option value="${u}" ${u === von0 ? 'selected' : ''}>${uVon(u)}</option>`).join('')}<option value="45" ${von0 === 45 ? 'selected' : ''}>${esc(t('nach 20:00', 'после 20:00'))}</option>`;
     const titel = bearb ? (service ? t(`Service-Termin ändern: ${name}`, `Изменить сервисную встречу: ${name}`) : t(`Termin ändern: ${name}`, `Изменить встречу: ${name}`))
@@ -1054,7 +1056,7 @@
         </div>
         <div class="tm-info"></div>
         <div class="err tm-belegt" hidden></div>
-        <div class="tm-woche"><div class="tm-woche-kopf"><button type="button" class="btn small" data-kw="-1" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b class="tm-kw"></b><button type="button" class="btn small" data-kw="1" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button><span class="muted small">${esc(TOUCH ? t('Tippe auf eine freie Stelle, um Tag und Uhrzeit zu wählen. Termin verschieben: Finger kurz halten und ziehen; Dauer: unten am Griff ziehen.', 'Нажми на свободное место, чтобы выбрать день и время. Перенести встречу: задержи палец и тяни; длительность: тяни за ручку внизу.') : t('Klick auf eine freie Stelle wählt Tag und Uhrzeit. Termin mit der Maus verschieben; unten am Griff die Dauer ändern.', 'Клик по свободному месту выбирает день и время. Встречу можно перетащить мышью; за ручку внизу меняется длительность.'))}</span></div><div class="tm-woche-grid"></div></div>
+        <div class="tm-woche"><div class="tm-woche-kopf"><button type="button" class="btn small" data-kw="-1" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b class="tm-kw"></b><button type="button" class="btn small" data-kw="1" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button><span class="muted small">${esc(TOUCH ? t('Tippe auf eine freie Stelle, um Tag und Uhrzeit zu wählen. Termin verschieben: Finger kurz halten und ziehen; Dauer: unten am Griff ziehen.', 'Нажми на свободное место, чтобы выбрать день и время. Перенести встречу: задержи палец и тяни; длительность: тяни за ручку внизу.') : t('Klick auf eine freie Stelle wählt Tag und Uhrzeit. Termin mit der Maus verschieben; unten am Griff die Dauer ändern.', 'Клик по свободному месту выбирает день и время. Встречу можно перетащить мышью; за ручку внизу меняется длительность.'))}</span></div><div class="tm-woche-grid"></div><div class="tm-kunde-hinweis" hidden></div></div>
         <div class="tm-liste"><div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}${bearb ? ` <button type="button" class="btn small tm-neu" data-neu>+ ${esc(t('Neuer Termin', 'Новая встреча'))}</button>` : ''}</div>${l.length ? `<ul>${l.map((e, i) => zeileHtml(e, i, 'k')).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}
           ${vg.length ? `<div class="muted small" style="margin-top:6px">${esc(t('Letzte Termine', 'Прошедшие встречи'))}</div><ul>${vg.map((e, i) => zeileHtml(e, i, 'v')).join('')}</ul>` : ''}</div>
         <div class="err" hidden></div>
@@ -1065,6 +1067,14 @@
     let woche = { key: '', tage: null }, stand = null, zugEnde = 0;
     /** frei = nichts im Wochenplan, oder der Termin, der gerade geändert wird (0.15.4: belegte Zeit ist gesperrt) */
     const istFrei = (year, week, d, u) => wpLeer(woche.tage[d][u]) || !!(bearb && bearb.year === year && bearb.week === week && bearb.day === d && u >= bearb.von && u <= bearb.bis);
+    /** 0.16.3: Termine dieses Kunden in einer Woche – ohne den, der gerade geändert wird */
+    const andereTermine = (year, week) => alleT.filter(e => e.year === year && e.week === week && !(bearb && e.key === bearb.key && e.von === bearb.von));
+    const terminVonBlock = blk => { if (!stand || !blk) return null; const d = +blk.dataset.d, u = +blk.dataset.u; return andereTermine(stand.year, stand.week).find(e => e.day === d && u >= e.von && u <= e.bis) || null; };
+    /** zum Ändern dieses Termins wechseln (Fenster bleibt an derselben Stelle) */
+    const aendern = (e, ziel) => {
+      const sc = [box, form, $('#modal')].map(x => x.scrollTop);
+      openTermin(c, Object.assign({}, opt, { termin: e, letzter: false, ziel: ziel || null, scroll: sc }));
+    };
     const belegtText = (d, us) => {
       const teile = [];
       us.forEach(u => { const z = woche.tage[d][u], l2 = teile[teile.length - 1]; if (l2 && l2.b === u - 1 && wpGleich(l2.z, z)) l2.b = u; else teile.push({ a: u, b: u, z }); });
@@ -1090,6 +1100,9 @@
       const us = einheiten(), tage = woche.tage.map(x => x.slice()), konfl = [];
       // beim Ändern: der bisherige Termin wird frei
       if (bearb && bearb.year === year && bearb.week === week) for (let u = bearb.von; u <= bearb.bis; u++) tage[bearb.day][u] = null;
+      // 0.16.3 (Wunsch Oleksii 22.12.): weitere Termine dieses Kunden in der Woche hervorheben – antippen = ändern, ziehen = verschieben
+      const eigene = andereTermine(year, week);
+      eigene.forEach(e => { for (let u = e.von; u <= e.bis; u++) if (!wpLeer(tage[e.day][u])) tage[e.day][u] = Object.assign({}, tage[e.day][u], { mark: 'kunde' }); });
       for (const u of us) {
         const frei = istFrei(year, week, day, u);
         if (!frei) konfl.push(u);
@@ -1100,7 +1113,10 @@
       const mon = weekMonday(year, week), dd2 = i => { const x = new Date(mon); x.setUTCDate(mon.getUTCDate() + i); return `${String(x.getUTCDate()).padStart(2, '0')}.${String(x.getUTCMonth() + 1).padStart(2, '0')}.`; };
       box.querySelector('.tm-kw').textContent = `${t('KW', 'Неделя')} ${week} · ${dd2(0)}–${dd2(6)}${new Date(mon.getTime() + 6 * 864e5).getUTCFullYear()}`;
       const bisU = us[us.length - 1];
-      box.querySelector('.tm-woche-grid').innerHTML = wpTable(tage, true, '', { mini: true, datum: dd2, vorbei: i => !erlaubt(tagKey(year, week, i)), kopf: i => (i === day ? 'tm-tag' : ''), griffe: (z, a, b) => !!z.mark && b === bisU });
+      box.querySelector('.tm-woche-grid').innerHTML = wpTable(tage, true, '', { mini: true, datum: dd2, vorbei: i => !erlaubt(tagKey(year, week, i)), kopf: i => (i === day ? 'tm-tag' : ''), griffe: (z, a, b) => (z.mark === 'kunde' ? true : !!z.mark && b === bisU) });
+      const hw = box.querySelector('.tm-kunde-hinweis');
+      hw.innerHTML = eigene.length ? `<i class="tm-kunde-farbe"></i>${esc(eigene.length === 1 ? t(`Weiterer Termin mit ${name} in dieser Woche`, `Ещё одна встреча с ${name} на этой неделе`) : t(`Weitere Termine mit ${name} in dieser Woche`, `Другие встречи с ${name} на этой неделе`))}: ${esc(TOUCH ? t('antippen = ändern, Finger halten und ziehen = verschieben, unten am Griff = Dauer.', 'нажми = изменить, задержи палец и тяни = перенести, ручка внизу = длительность.') : t('anklicken = ändern, ziehen = verschieben, unten am Griff = Dauer.', 'клик = изменить, перетащить = перенести, ручка внизу = длительность.'))}` : '';
+      hw.hidden = !eigene.length;
       // belegt: nicht speichern (Wunsch Oleksii 15.12.) – Hinweis gleich unter dem Formular, Knopf gesperrt
       const bel = box.querySelector('.tm-belegt');
       bel.innerHTML = konfl.length ? `${esc(t('Diese Zeit ist schon belegt:', 'Это время уже занято:'))} <b>${esc(belegtText(day, konfl))}</b>. ${esc(t('Bitte eine freie Zeit wählen – in die Woche klicken oder den Termin ziehen.', 'Выбери свободное время: нажми в неделе или перетащи встречу.'))}` : '';
@@ -1126,6 +1142,7 @@
       const td = e.target.closest('td.cell'); if (!td || !stand) return;
       const blk = e.target.closest('.wpb');
       if (blk && (blk.classList.contains('wp-neu') || blk.classList.contains('wp-konflikt'))) return; // der neue Termin selbst: ziehen statt klicken
+      if (blk && blk.classList.contains('wp-kunde')) { const e2 = terminVonBlock(blk); if (e2) aendern(e2); return; } // 0.16.3: früherer Termin dieses Kunden
       if (blk) { const a = +blk.dataset.u, b = a + +blk.dataset.n - 1; toast(t(`Belegt: ${belegtText(+blk.dataset.d, Array.from({ length: b - a + 1 }, (_, i) => a + i))}`, `Занято: ${belegtText(+blk.dataset.d, Array.from({ length: b - a + 1 }, (_, i) => a + i))}`)); return; }
       const d = +td.dataset.d, k2 = tagKey(stand.year, stand.week, d);
       if (!erlaubt(k2)) { toast(opt.letzter ? t('Der letzte Service liegt nicht in der Zukunft.', 'Последний сервис не может быть в будущем.') : t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.')); return; }
@@ -1151,18 +1168,23 @@
       if (griffEl) { const r = griffEl.getBoundingClientRect(), tol = TOUCH ? 7 : 4; if (e.clientY < r.top - tol || e.clientY > r.bottom + tol || e.clientX < r.left - 12 || e.clientX > r.right + 12) griffEl = null; }
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const blk = griffEl ? griffEl.closest('.wpb') : el && el.closest ? el.closest('.wpb') : null;
-      if (!blk || !g.contains(blk) || !(blk.classList.contains('wp-neu') || blk.classList.contains('wp-konflikt'))) return; // nur der neue Termin
-      const s0 = stand, a0 = s0.us[0], b0 = s0.us[s0.us.length - 1];
-      const nS = a0 === 0 || a0 === 45 ? Math.max(1, +form.dauer.value / 15) : b0 - a0 + 1; // Länge in Viertelstunden (09:00–20:00)
-      const p0 = wpEinheitY(g, s0.day, e.clientY); if (!p0) return;
+      if (!blk || !g.contains(blk)) return;
+      // der neue Termin – oder (0.16.3) ein früherer Termin dieses Kunden
+      const kt = blk.classList.contains('wp-kunde') ? terminVonBlock(blk) : null;
+      if (!kt && !(blk.classList.contains('wp-neu') || blk.classList.contains('wp-konflikt'))) return;
+      const s0 = stand, tag0 = kt ? kt.day : s0.day, a0 = kt ? kt.von : s0.us[0], b0 = kt ? kt.bis : s0.us[s0.us.length - 1];
+      const nS = a0 === 0 || a0 === 45 ? Math.max(1, kt ? 4 : +form.dauer.value / 15) : b0 - a0 + 1; // Länge in Viertelstunden (09:00–20:00)
+      const frei = (d, u) => istFrei(s0.year, s0.week, d, u) || !!(kt && d === kt.day && u >= kt.von && u <= kt.bis);
+      const darf = key => (kt ? istVorbei(kt) || key >= heute : erlaubt(key));
+      const p0 = wpEinheitY(g, tag0, e.clientY); if (!p0) return;
       const off = a0 === 0 || a0 === 45 ? 0 : Math.max(0, Math.min(b0 - a0, p0.u - a0));
       const z = { art: griffEl ? 'dehnen' : 'ziehen', x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, id: e.pointerId, maus: e.pointerType === 'mouse',
         aktiv: false, scharf: false, ziel: null, sperre: '', timer: 0, box: null };
       const suchen = () => {
         const g2 = wg.querySelector('table'); if (!g2) return;
         if (z.art === 'dehnen') {
-          const q = wpEinheitY(g2, s0.day, z.y); const nb = Math.max(a0, Math.min(44, q.u === 45 ? 44 : q.u));
-          z.ziel = { d: s0.day, a: a0, b: nb };
+          const q = wpEinheitY(g2, tag0, z.y); const nb = Math.max(a0, Math.min(44, q.u === 45 ? 44 : q.u));
+          z.ziel = { d: tag0, a: a0, b: nb };
         } else {
           const el2 = document.elementFromPoint(z.x, z.y), td = el2 && el2.closest ? el2.closest('td.cell') : null;
           if (!td || !g2.contains(td)) { z.ziel = null; z.box.hidden = true; return; }
@@ -1171,8 +1193,8 @@
           z.ziel = { d, a, b: a === 0 || a === 45 ? a : a + nS - 1 };
         }
         const q = z.ziel, key = tagKey(s0.year, s0.week, q.d), bel = [];
-        for (let u = q.a; u <= q.b; u++) if (!istFrei(s0.year, s0.week, q.d, u)) bel.push(u);
-        z.sperre = !erlaubt(key) ? (opt.letzter ? t('Der letzte Service liegt nicht in der Zukunft.', 'Последний сервис не может быть в будущем.') : t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.'))
+        for (let u = q.a; u <= q.b; u++) if (!frei(q.d, u)) bel.push(u);
+        z.sperre = !darf(key) ? (opt.letzter ? t('Der letzte Service liegt nicht in der Zukunft.', 'Последний сервис не может быть в будущем.') : t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.'))
           : bel.length ? t(`Belegt: ${belegtText(q.d, bel)}`, `Занято: ${belegtText(q.d, bel)}`) : '';
         const rc = wpRahmen(g2, q.d, q.a, q.b);
         Object.assign(z.box.style, { left: rc.left + 'px', top: rc.top + 'px', width: rc.width + 'px', height: rc.height + 'px' });
@@ -1182,7 +1204,7 @@
       const starten = () => {
         z.aktiv = true; clearTimeout(z.timer); clearTimeout(pressTimer); tip.hidden = true; tip.classList.remove('in');
         document.body.classList.add('wp-zieht'); blk.classList.remove('wp-greif');
-        g.querySelectorAll('.wpb.wp-neu, .wpb.wp-konflikt').forEach(x => x.classList.add('wp-quelle'));
+        if (kt) blk.classList.add('wp-quelle'); else g.querySelectorAll('.wpb.wp-neu, .wpb.wp-konflikt').forEach(x => x.classList.add('wp-quelle'));
         z.box = document.createElement('div'); z.box.className = 'wp-vorschau'; z.box.innerHTML = '<span></span>'; document.body.appendChild(z.box);
         suchen();
       };
@@ -1210,6 +1232,12 @@
         if (!fallen || !z.ziel) return;
         if (z.sperre) { toast(z.sperre); return; }
         const q = z.ziel;
+        if (kt) { // 0.16.3: früherer Termin → zum Ändern wechseln, neue Zeit vorbelegt
+          if (z.art === 'dehnen' ? q.b === b0 : q.d === tag0 && q.a === a0) return;
+          aendern(kt, { key: tagKey(s0.year, s0.week, q.d), von: q.a, dauer: (q.a === 0 || q.a === 45 ? 4 : q.b - q.a + 1) * 15 });
+          toast(t('Neue Zeit gewählt – zum Übernehmen „Änderung speichern“ drücken.', 'Новое время выбрано – чтобы сохранить, нажми «Сохранить изменения».'));
+          return;
+        }
         if (z.art === 'dehnen') { if (q.b === b0) return; dauerSetzen((q.b - q.a + 1) * 15); }
         else {
           if (q.d === s0.day && q.a === a0) return;
@@ -1266,7 +1294,7 @@
       await naechsterAbgleichen([c.uid].concat(Object.keys(weg)), weg);
       nachTermin();
     };
-    vorschau();
+    vorschau().then(() => { if (opt.scroll) [box, form, $('#modal')].forEach((x, i) => { x.scrollTop = opt.scroll[i] || 0; }); });
   }
   /** Nach einer Termin-Änderung die offene Ansicht auffrischen */
   function nachTermin() { if (state.view === 'kunden') viewKunden(); else if (state.view === 'woche') viewWoche(); else terminDeko(); }
@@ -2840,7 +2868,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.2', 'Прототип 0.16.2'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.3', 'Прототип 0.16.3'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
