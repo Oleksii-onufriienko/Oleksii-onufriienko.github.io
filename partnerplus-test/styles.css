@@ -898,3 +898,20 @@ select.inp.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--a
 .wpb.wp-kunde .wp-griff { background: #e8590c; }
 .tm-kunde-hinweis { margin-top: 6px; font-size: 12px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .tm-kunde-hinweis .tm-kunde-farbe { display: inline-block; width: 18px; height: 12px; border-radius: 3px; background: #ffd43b linear-gradient(rgba(255, 146, 43, .35), rgba(255, 146, 43, .35)); box-shadow: inset 0 0 0 2px #e8590c; flex: none; }
+
+/* ---------- 0.16.4: alle Termine des Kunden im Fenster „Termin“ – Leiste zum Umschalten ---------- */
+.tm-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.tm-tabs-l { font-size: 12px; color: var(--ink-2); font-weight: 600; margin-right: 2px; }
+.tm-tab { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.tm-tab small { font-size: 11px; color: var(--ink-2); }
+.tm-tab .tm-stern { color: #d9480f; }
+.tm-tab:not(.tm-tab-neu) { box-shadow: inset 0 0 0 1px #e8590c; border-color: #e8590c; background: rgba(232, 89, 12, .1); }
+.tm-tab.on { background: #1a73e8; border-color: #1a73e8; box-shadow: none; color: #fff; }
+.tm-tab.on small, .tm-tab.on .tm-stern { color: #fff; }
+.tm-tab.tm-tab-neu { border-style: dashed; color: var(--accent); }
+.tm-tab.tm-tab-neu.on { border-style: solid; color: #fff; }
+.tm-tab .tm-punkt { color: #e8590c; font-size: 10px; margin-left: 1px; }
+.tm-tab.on .tm-punkt { color: #ffd8a8; }
+.tm-geaendert { font-size: 11px; color: #e8590c; font-weight: 600; }
+.tm-zurueck { margin-left: 6px; }
+@media (pointer: coarse) { .tm-tab { padding: 8px 13px; font-size: 14px; } }
