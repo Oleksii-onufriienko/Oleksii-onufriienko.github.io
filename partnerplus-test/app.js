@@ -3478,7 +3478,8 @@
   // Kontakt-Potenzial (Anzahl Kontakte) und Kunden: eigene und im ganzen Team darunter ohne eigene (0.15). null = Server ohne 0006 / fremder Ast
   const eigeneKz = p => (pt.kz && inAst(p, pt.me) ? (pt.kz[p.id] || { kontakte: 0, kunden: 0 }) : null);
   // 0.18 (Wunsch Oleksii 27.12.): Wochenplan der laufenden Woche – geplant oder leer, wie viele Termine. null = Server ohne 0008 / fremder Ast / nicht aktiv
-  const eigeneWoche = p => (pt.woche && p.status === 'aktiv' && inAst(p, pt.me) ? (pt.woche[p.id] || { stunden: 0, termine: 0, ok: 0, aus: 0 }) : null);
+  // Anzeige für aktive Partner (auch „leer“) – und für alle anderen nur, wenn für die Woche wirklich etwas geplant ist
+  const eigeneWoche = p => (pt.woche && inAst(p, pt.me) && (p.status === 'aktiv' || pt.woche[p.id]) ? (pt.woche[p.id] || { stunden: 0, termine: 0, ok: 0, aus: 0 }) : null);
   const wocheText = w => {
     const std = (Math.round(w.stunden * 100) / 100).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE');
     if (!w.stunden) return t('nichts geplant', 'ничего не запланировано');
