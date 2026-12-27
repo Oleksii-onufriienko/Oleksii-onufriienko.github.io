@@ -252,14 +252,18 @@
     `ALTER TABLE umsatz ADD COLUMN contact_uid TEXT NOT NULL DEFAULT '';
     ALTER TABLE umsatz ADD COLUMN art TEXT NOT NULL DEFAULT '';
     ALTER TABLE wochenplan ADD COLUMN status TEXT NOT NULL DEFAULT '';`,
-    // v12, v13 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v12 – 0.19 (Wünsche Oleksii 27.12.2026): Umsatz-Zeile, die ein Termin im Wochenplan (Analyse / Beratung / Service)
+    // von selbst angelegt hat, bekommt quelle = 'termin'. Nur so eine Zeile darf wieder verschwinden, wenn der Termin
+    // wegfällt und noch nichts eingetragen ist. Neue Spalte mit Standardwert – vorhandene Zeilen bleiben, wie sie sind.
+    `ALTER TABLE umsatz ADD COLUMN quelle TEXT NOT NULL DEFAULT '';`,
+    // v13, v14 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
   const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
-  const UMSATZ_FIELDS = ['kunde', 'policiert', 'pot', 'month', 'year', 'produkte', 'contact_uid', 'art'];
+  const UMSATZ_FIELDS = ['kunde', 'policiert', 'pot', 'month', 'year', 'produkte', 'contact_uid', 'art', 'quelle'];
   const UMSATZ_ART = ['neu', 'service']; // 0.18: Neukunde oder Service (Bestandskunde); '' = keine Angabe
   /** Produkte einer Umsatz-Zeile lesen: immer { pol: {Produkt: KE}, pot: {…} } (nur Werte > 0) */
   function umsatzProdukte(u) {
@@ -332,6 +336,8 @@
   };
   Core.prototype.saveContact = function (c) {
     if (c.alter_ === '') c.alter_ = null;
+    // 0.19 (Wunsch Oleksii 27.12.): wer ein Produkt hat, ist Kunde – das Kreuz bei „Kunde“ lässt sich dann nicht entfernen
+    if (c.id && c.kunde !== undefined && !c.kunde && this.kontaktProdukte(c.id).length) { c = Object.assign({}, c); delete c.kunde; }
     const id = upsert(this, 'contacts', CONTACT_FIELDS, c);
     this.run("UPDATE contacts SET updated_at = datetime('now') WHERE id=?", [id]);
     return this.one('SELECT * FROM contacts WHERE id=?', [id]);
@@ -347,9 +353,22 @@
     return rows.map(r => Object.assign(r, { id: r.id || r.contact_id, products: map[r.id] || [] }));
   };
   Core.prototype.setProduct = function (contactId, product, on) {
-    if (on) this.run('INSERT OR IGNORE INTO kunden_products (contact_id, product) VALUES (?,?)', [contactId, product]);
-    else this.run('DELETE FROM kunden_products WHERE contact_id=? AND product=?', [contactId, product]);
+    if (on) {
+      this.run('INSERT OR IGNORE INTO kunden_products (contact_id, product) VALUES (?,?)', [contactId, product]);
+      // 0.19 (Wunsch Oleksii 27.12.): hat ein Kontakt ein Produkt, ist er Kunde
+      this.run("UPDATE contacts SET kunde=1, updated_at = datetime('now') WHERE id=? AND COALESCE(kunde,0)=0", [contactId]);
+    } else this.run('DELETE FROM kunden_products WHERE contact_id=? AND product=?', [contactId, product]);
     return true;
+  };
+  /** Produkte eines Kontakts (Namen) */
+  Core.prototype.kontaktProdukte = function (contactId) {
+    return this.all('SELECT product FROM kunden_products WHERE contact_id=? ORDER BY product', [contactId]).map(r => r.product);
+  };
+  /** Anzahl Produkte je Kontakt: { contact_id: n } (für die Kundenauswahl) */
+  Core.prototype.produktZahlen = function () {
+    const o = {};
+    for (const r of this.all('SELECT contact_id, COUNT(*) AS n FROM kunden_products GROUP BY contact_id')) o[r.contact_id] = r.n;
+    return o;
   };
   Core.prototype.saveKundenInfo = function (o) {
     this.run('INSERT OR IGNORE INTO kunden_info (contact_id) VALUES (?)', [o.contact_id]);
@@ -413,7 +432,7 @@
   /** Monatsliste. termin / ffg_done: von Hand gesetzt ODER aus dem Wochenplan; termin_auto / done_auto: Datum des Termins
    *  im Wochenplan, aus dem das Häkchen kommt ('' = von Hand oder gar nicht). */
   Core.prototype.listFfg = function (year, month) {
-    const rows = this.all('SELECT f.*, c.name, c.telefon, c.selektion FROM ffg_plan f JOIN contacts c ON c.id=f.contact_id WHERE f.year=? AND f.month=? ORDER BY f.id', [year, month]);
+    const rows = this.all('SELECT f.*, c.name, c.telefon, c.selektion, c.vm AS vm, c.uid AS kuid FROM ffg_plan f JOIN contacts c ON c.id=f.contact_id WHERE f.year=? AND f.month=? ORDER BY f.id', [year, month]);
     const auto = rows.length ? this._ffgAusTerminen() : null;
     for (const r of rows) {
       const a = auto && auto.get(r.id);
@@ -462,6 +481,12 @@
   };
   Core.prototype.deleteUmsatz = function (id) { this.run('DELETE FROM umsatz WHERE id=?', [id]); return true; };
   const rund2 = v => Math.round((+v || 0) * 100) / 100;
+  /** 0.19 (Wunsch Oleksii 27.12.): Art einer Zeile nach den Daten – hat der Kontakt schon ein Produkt: 'service', sonst 'neu'
+   *  ('' = Kontakt unbekannt) */
+  Core.prototype.umsatzArtFuer = function (uid) {
+    const c = uid ? this.one('SELECT id FROM contacts WHERE uid=?', [uid]) : null; if (!c) return '';
+    return this.one('SELECT 1 AS x FROM kunden_products WHERE contact_id=? LIMIT 1', [c.id]) ? 'service' : 'neu';
+  };
   /** 0.18: Offenes Potenzial einer Umsatz-Zeile = geplant, aber (noch) nicht policiert – je Produkt und „ohne Produkt“.
    *  { produkte: {Produkt: KE}, rest: KE ohne Produkt, summe } */
   function umsatzOffen(u) {
@@ -532,14 +557,32 @@
   };
   /** cells: [{day, slot, kind, text, comment, contact_uid, optionen, status}] – ganz leer löscht die Zelle; contact_uid/optionen/status nur bei Terminen */
   Core.prototype.setSlots = function (year, week, cells) {
+    // 0.19: Sperre für Termine, die mehr als 7 Tage zurückliegen (wie setUnits) – hier je gespeichertem Feld
+    const vorhSlot = {};
+    for (const x of this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen, status FROM wochenplan WHERE year=? AND week=?', [year, week])) vorhSlot[`${x.day}-${x.slot}`] = wpZelle(x);
+    for (const c of cells) {
+      if (!(c.day >= 0 && c.day <= 6) || !wpGesperrt(wpDatum(year, week, c.day).iso)) continue;
+      const alt = vorhSlot[`${c.day}-${c.slot}`] || null, neu = (!c.kind && !c.text && !c.comment) ? null : wpZelle(c);
+      if (!wpSperreOk(alt, neu)) throw wpSperrFehler();
+    }
+    const vorher = this._terminMonate();
     for (const c of cells) {
       if (!c.kind && !c.text && !c.comment) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, c.day, c.slot]);
       else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen, status) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen, status=excluded.status',
         [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '', c.kind === 'termine' ? (c.contact_uid || '') : '', c.kind === 'termine' ? wpOptionen(c.optionen) : '', c.kind === 'termine' ? wpStatus(c.status) : '']);
     }
+    this._umsatzAusTerminen(vorher);
     return true;
   };
-  Core.prototype.clearWeek = function (year, week) { this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]); return true; };
+  Core.prototype.clearWeek = function (year, week) {
+    // 0.19: Termine, die mehr als 7 Tage zurückliegen, bleiben stehen – die Woche lässt sich dann nicht leeren
+    const tage = this.getWeekUnits(year, week);
+    for (let d = 0; d < 7; d++) if (wpGesperrt(wpDatum(year, week, d).iso) && tage[d].some(z => z && z.kind === 'termine')) throw wpSperrFehler();
+    const vorher = this._terminMonate();
+    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    this._umsatzAusTerminen(vorher);
+    return true;
+  };
 
   // ---------- Wochenplan in Viertelstunden (0.15) ----------
   // Ein Tag hat 46 Einheiten: 0 = „vor 09:00“, 1–44 = 09:00–19:45 je 15 Minuten, 45 = „nach 20:00“.
@@ -571,6 +614,30 @@
     return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate(), iso: x.toISOString().slice(0, 10) };
   }
   Core.wpDatum = wpDatum;
+  // ---------- 0.19 (Wunsch Oleksii 27.12.): Termine, die mehr als 7 Tage zurückliegen ----------
+  // Solche Termine lassen sich nicht mehr anlegen, ändern, verschieben oder löschen – nur die Angabe
+  // „stattgefunden / ausgefallen“ (status) darf sich noch ändern. Andere Blöcke (Sport, Büro …) sind nicht gesperrt,
+  // dürfen einen gesperrten Termin aber nicht überschreiben. Die Synchronisation schreibt direkt und ist nicht betroffen.
+  const WP_SPERRE_TAGE = 7;
+  const isoLokal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  /** heutiger Tag (Ortszeit) als JJJJ-MM-TT; für Tests über Core.heuteFest einstellbar */
+  Core.heuteFest = '';
+  Core.heute = () => Core.heuteFest || isoLokal(new Date());
+  /** frühester Tag, an dem Termine noch geändert werden dürfen (heute minus 7 Tage) */
+  Core.wpGrenze = function (heute) {
+    const [y, m, d] = String(heute || Core.heute()).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - WP_SPERRE_TAGE)).toISOString().slice(0, 10);
+  };
+  const wpGesperrt = (iso, heute) => iso < Core.wpGrenze(heute);
+  Core.wpGesperrt = wpGesperrt;
+  Core.WP_SPERRE_TAGE = WP_SPERRE_TAGE;
+  const wpSperrFehler = () => Object.assign(new Error('wp_gesperrt'), { code: 'wp_gesperrt' });
+  /** Änderung alt → neu an einem gesperrten Tag erlaubt? (kein Termin betroffen, oder nur sein status ändert sich) */
+  const wpSperreOk = (alt, neu) => {
+    const tA = !!alt && alt.kind === 'termine', tN = !!neu && neu.kind === 'termine';
+    if (!tA && !tN) return true;
+    return tA && tN && alt.text === neu.text && alt.comment === neu.comment && alt.contact_uid === neu.contact_uid && (alt.optionen || '') === (neu.optionen || '');
+  };
   const wpViertelSlot = u => WP_Q + 540 + (u - 1) * 15;
   /** Einheiten, die ein gespeichertes Feld abdeckt */
   function wpSlotEinheiten(slot) {
@@ -626,23 +693,81 @@
   /** Einheiten setzen: cells [{day, u, kind, text, comment, contact_uid, optionen, status}] – ganz leer = löschen */
   Core.prototype.setUnits = function (year, week, cells) {
     const tage = this.getWeekUnits(year, week), betroffen = new Set();
+    const sperre = Array.from({ length: 7 }, (_, d) => wpGesperrt(wpDatum(year, week, d).iso));
+    // erst prüfen, dann schreiben: bei einem gesperrten Termin wird gar nichts geändert
+    for (const c of cells || []) {
+      if (!(c.day >= 0 && c.day <= 6 && c.u >= 0 && c.u < WP_U) || !sperre[c.day]) continue;
+      if (!wpSperreOk(tage[c.day][c.u], (!c.kind && !c.text && !c.comment) ? null : wpZelle(c))) throw wpSperrFehler();
+    }
+    const vorher = this._terminMonate();
     for (const c of cells || []) {
       if (!(c.day >= 0 && c.day <= 6 && c.u >= 0 && c.u < WP_U)) continue;
       tage[c.day][c.u] = (!c.kind && !c.text && !c.comment) ? null : wpZelle(c);
       betroffen.add(c.day * 100 + wpStunde(c.u));
     }
     for (const k of betroffen) this._wpStunde(year, week, Math.floor(k / 100), k % 100, tage[Math.floor(k / 100)]);
+    this._umsatzAusTerminen(vorher);
     return true;
   };
   /** Ganze Woche ersetzen (Vorwoche kopieren, Beispielwoche): tage = 7 × 46 Einheiten */
   Core.prototype.setWeekReplace = function (year, week, tage) {
-    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    const neu = Array.from({ length: 7 }, (_, d) => Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; }));
+    // 0.19: gesperrte Termine (älter als 7 Tage) dürfen dabei weder verschwinden noch entstehen
+    const alt = this.getWeekUnits(year, week);
     for (let d = 0; d < 7; d++) {
-      const e = Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; });
-      for (let r = 0; r <= 12; r++) this._wpStunde(year, week, d, r, e);
+      if (!wpGesperrt(wpDatum(year, week, d).iso)) continue;
+      for (let u = 0; u < WP_U; u++) if (!wpSperreOk(alt[d][u], neu[d][u])) throw wpSperrFehler();
     }
+    const vorher = this._terminMonate();
+    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    for (let d = 0; d < 7; d++) for (let r = 0; r <= 12; r++) this._wpStunde(year, week, d, r, neu[d]);
+    this._umsatzAusTerminen(vorher);
     return true;
   };
+  // ---------- 0.19 (Wunsch Oleksii 27.12.): Termin mit Analyse / Beratung / Service → Zeile in der Umsatzplanung ----------
+  // Sobald es für einen eigenen Kontakt in einem Monat den ersten solchen Termin gibt, bekommt der Kontakt in diesem Monat
+  // eine Zeile in der Umsatzplanung (verknüpft; Art: hat er schon Produkte → Service, sonst Neu). Steht er dort schon,
+  // passiert nichts. Fällt der letzte solche Termin des Monats weg (gelöscht, verschoben, Art abgewählt), verschwindet die
+  // Zeile wieder – aber nur, wenn sie von selbst entstanden ist (quelle = 'termin') und noch nichts eingetragen wurde.
+  const WP_UMSATZ_OPT = ['analyse', 'beratung', 'service'];
+  Core.WP_UMSATZ_OPT = WP_UMSATZ_OPT;
+  /** Kontakt und Monat mit mindestens einem solchen Termin: Set aus 'uid|JJJJ|M' */
+  Core.prototype._terminMonate = function () {
+    const out = new Set();
+    for (const r of this.all("SELECT DISTINCT year, week, day, contact_uid, optionen FROM wochenplan WHERE kind = 'termine' AND contact_uid <> '' AND optionen <> ''")) {
+      if (!(r.day >= 0 && r.day <= 6)) continue;
+      const o = wpOptionen(r.optionen).split(',');
+      if (!WP_UMSATZ_OPT.some(k => o.includes(k))) continue;
+      const d = wpDatum(r.year, r.week, r.day);
+      out.add(`${r.contact_uid}|${d.y}|${d.m}`);
+    }
+    return out;
+  };
+  /** Nach einer Änderung im Wochenplan: Zeilen anlegen bzw. unberührte, selbst angelegte Zeilen wieder entfernen.
+   *  vorher: _terminMonate() vor der Änderung. Was angelegt wurde, merkt sich der Kern für umsatzAutoNeu(). */
+  Core.prototype._umsatzAusTerminen = function (vorher) {
+    const nachher = this._terminMonate();
+    for (const k of nachher) {
+      if (vorher.has(k)) continue;
+      const [uid, y, m] = k.split('|');
+      const c = this.one('SELECT id, name FROM contacts WHERE uid=?', [uid]); if (!c) continue; // nur eigene Kontakte
+      if (this.one('SELECT id FROM umsatz WHERE year=? AND month=? AND contact_uid=? LIMIT 1', [+y, +m, uid])) continue;
+      // Zeile von vor 0.18 nur mit dem Namen (und der Name gehört zu genau diesem Kontakt): verknüpfen statt doppeln
+      const name = String(c.name || '').trim();
+      const gleich = name ? this.all('SELECT id FROM contacts WHERE lower(trim(name))=lower(?)', [name]) : [];
+      const alt = gleich.length === 1 ? this.one("SELECT id, art FROM umsatz WHERE year=? AND month=? AND COALESCE(contact_uid,'')='' AND lower(trim(kunde))=lower(?) ORDER BY id LIMIT 1", [+y, +m, name]) : null;
+      if (alt) { this.saveUmsatz(Object.assign({ id: alt.id, contact_uid: uid }, alt.art ? {} : { art: this.umsatzArtFuer(uid) })); continue; }
+      this.saveUmsatz({ year: +y, month: +m, kunde: name, contact_uid: uid, art: this.umsatzArtFuer(uid), policiert: 0, pot: 0, produkte: '', quelle: 'termin' });
+      (this._umsatzNeu = this._umsatzNeu || []).push({ name, year: +y, month: +m });
+    }
+    for (const k of vorher) {
+      if (nachher.has(k)) continue;
+      const [uid, y, m] = k.split('|');
+      this.run("DELETE FROM umsatz WHERE year=? AND month=? AND contact_uid=? AND quelle='termin' AND COALESCE(policiert,0)=0 AND COALESCE(pot,0)=0 AND COALESCE(produkte,'')=''", [+y, +m, uid]);
+    }
+  };
+  /** Zeilen, die seit dem letzten Aufruf von selbst in der Umsatzplanung angelegt wurden: [{name, year, month}] (für den Hinweis) */
+  Core.prototype.umsatzAutoNeu = function () { const l = this._umsatzNeu || []; this._umsatzNeu = []; return l; };
   /** Alle Termine mit Kontakt (für „Termin planen“) als Einheiten: [{year, week, day, u, text, comment, contact_uid, optionen}] */
   Core.prototype.kontaktTermine = function () {
     const out = [], gesehen = new Set();
@@ -674,6 +799,20 @@
   // Ältere Programmversionen lesen weiter nur den Grundwert; die neuen Schlüssel stören sie nicht.
   const monatKey = (key, year, month) => `${key}:${year}-${String(month).padStart(2, '0')}`;
   Core.monatKey = monatKey;
+  /** 0.19 (Wunsch Oleksii 27.12.): Ziele in KE je Monat. Das Jahresziel bleibt; Monate mit eigener Zahl zählen so,
+   *  der Rest des Jahresziels verteilt sich gleichmäßig auf die übrigen Monate (bis 0.18: jeder ein Zwölftel).
+   *  { jahr, eigen: [12], monate: [12], auto, anzahlEigen, summeEigen, ueber } – ueber > 0: die eigenen Monate liegen
+   *  zusammen über dem Jahresziel. Ohne Jahresziel gelten nur die eigenen Monatsziele. */
+  Core.umsatzZiele = function (settings, year) {
+    const st = settings || {};
+    const zahl = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return n > 0 ? Math.round(n * 100) / 100 : 0; };
+    const jahr = zahl(st['umsatz_ziel:' + year]);
+    const eigen = Array.from({ length: 12 }, (_, i) => zahl(st[monatKey('umsatz_ziel', year, i + 1)]));
+    const anzahlEigen = eigen.filter(v => v > 0).length, summeEigen = Math.round(eigen.reduce((a, b) => a + b, 0) * 100) / 100;
+    const rest = jahr ? Math.max(0, Math.round((jahr - summeEigen) * 100) / 100) : 0;
+    const auto = jahr && anzahlEigen < 12 ? Math.round(rest / (12 - anzahlEigen) * 100) / 100 : 0;
+    return { jahr, eigen, monate: eigen.map(v => v || auto), auto, anzahlEigen, summeEigen, ueber: jahr && summeEigen > jahr ? Math.round((summeEigen - jahr) * 100) / 100 : 0 };
+  };
   /** { wert, ab: 'JJJJ-MM' | '' (Grundwert), bis: 'JJJJ-MM' | '' (ab hier gilt ein anderer Eintrag) } */
   Core.wertFuerMonat = function (settings, key, year, month) {
     const ziel = year * 12 + (month - 1); let best = null, danach = null;
