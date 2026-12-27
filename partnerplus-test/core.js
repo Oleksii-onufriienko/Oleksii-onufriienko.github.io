@@ -12,8 +12,16 @@
     { group: 'Bank & Bausparen / Wohnen', ru: 'Банк, стройсбережения, жильё', items: ['Depot', 'Sparplan', 'Gold', 'Konto', 'Sparbuch AK', 'Privatkredit', 'Baufi', 'Bausparen'] },
     { group: 'Sach (Privat)', ru: 'Имущество (частное)', items: ['VSP', 'KFZ', 'Young & Drive', 'Young & Home', 'Young & Life', 'Wohngebäude', 'Rechtsschutz'] },
     { group: 'Sach (Firmen)', ru: 'Имущество (фирмы)', items: ['B-Haftpflicht', 'Inhaltsvers.', 'GKM', 'Firmen-RS'] },
+    // 0.17: Kooperationspartner (Wunsch Oleksii 27.12.2026) – je Firma eine eigene Spalte im Kundenbestand.
+    // koop: in der Umsatzplanung stehen sie zusammen in einer Karte; die Beispieldaten bleiben ohne sie (gleiche Zufallsfolge wie bisher).
+    { group: 'Enpal', ru: 'Enpal', koop: true, items: ['Enpal WP', 'Enpal PV'] },
+    { group: 'Falc', ru: 'Falc', koop: true, items: ['Falc Immobilie', 'Falc Vermögen'] },
+    { group: 'PlanetHome', ru: 'PlanetHome', koop: true, items: ['PlanetHome Immobilie'] },
+    { group: 'FK', ru: 'FK', koop: true, items: ['FK - BKV'] },
+    { group: 'Teleson', ru: 'Teleson', koop: true, items: ['Teleson Strom', 'Teleson Gas'] },
   ];
   const PRODUCTS = PRODUCT_GROUPS.flatMap(g => g.items);
+  const PRODUCTS_DEMO = PRODUCT_GROUPS.filter(g => !g.koop).flatMap(g => g.items);
 
   const SELEKTION = [
     { key: 'R', color: '#e03131', label: 'Heißer Kontakt', ru: 'Горячий контакт' },
@@ -625,7 +633,7 @@
         const m1 = 1 + Math.floor(rnd() * 10), m2 = Math.min(12, m1 + 3 + Math.floor(rnd() * 6));
         this.run('INSERT INTO kunden_info (contact_id, vm_name, letzter, naechster, grund, empf_kunden, empf_partner, empf_vip) VALUES (?,?,?,?,?,?,?,?)',
           [id, pickr(['A. Petrova', 'M. Schulz']), `${year}-${String(m1).padStart(2, '0')}-1${Math.floor(rnd() * 9)}`, `${m2 > 12 ? year + 1 : year}-${String(m2).padStart(2, '0')}-0${1 + Math.floor(rnd() * 8)}`, pickr(['Jahresgespräch', 'BU prüfen', 'Baufi-Angebot', 'Kind geboren', 'Gehaltserhöhung']), Math.floor(rnd() * 4), Math.floor(rnd() * 2), rnd() < 0.15 ? 1 : 0]);
-        for (const p of PRODUCTS) {
+        for (const p of PRODUCTS_DEMO) {
           const base = { Riester: 0.3, BAV: 0.35, BU: 0.3, GKV: 0.7, Konto: 0.6, Sparplan: 0.45, KFZ: 0.55, VSP: 0.5, Rechtsschutz: 0.35, Depot: 0.3, Bausparen: 0.25, Wohngebäude: 0.15 }[p] || 0.06;
           if (rnd() < base) this.run('INSERT INTO kunden_products (contact_id, product) VALUES (?,?)', [id, p]);
         }

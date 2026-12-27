@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.4' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.17.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -490,6 +490,25 @@
     { id: 'partner', de: 'Partner', ru: 'Партнёры', cloud: true },
     { id: 'daten', de: 'Daten & Backup', ru: 'Данные и бэкап' },
   ];
+  // 0.17: Zeichen je Bereich – eingeklappt zeigt die Seitenleiste nur sie (Wunsch Oleksii 27.12.2026)
+  const navIc = d => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NAV_IC = {
+    kontakte: navIc('<circle cx="7.5" cy="6.5" r="2.7"/><path d="M2.5 16.5c0-2.8 2.2-4.8 5-4.8s5 2 5 4.8"/><circle cx="14.3" cy="7.3" r="2.1"/><path d="M13.7 11.9c2.2.2 3.8 1.9 3.8 4.2"/>'),
+    kunden: navIc('<path d="M10 2.3 16 4.6v4.6c0 3.9-2.5 6.9-6 8.5-3.5-1.6-6-4.6-6-8.5V4.6z"/><path d="m7.2 9.9 2 2 3.6-3.9"/>'),
+    ffg: navIc('<circle cx="8" cy="6.5" r="2.9"/><path d="M2.5 16.8c0-3 2.4-5.1 5.5-5.1 1.2 0 2.3.3 3.2.9"/><path d="M15 11.5V17M12.2 14.2h5.6"/>'),
+    umsatz: navIc('<path d="M3 3.5v13h14"/><path d="m5.8 12.8 3.4-3.6 2.6 2.4 4.4-5"/><path d="M13.4 6.4h2.9v2.9"/>'),
+    woche: navIc('<rect x="3" y="4.2" width="14" height="12.6" rx="2"/><path d="M3 8.3h14M6.8 2.6v3M13.2 2.6v3M6.6 11.4h2M11.4 11.4h2M6.6 14h2"/>'),
+    auswertung: navIc('<path d="M3 16.8h14"/><rect x="4.4" y="10" width="2.6" height="6.8" rx=".6"/><rect x="8.7" y="6" width="2.6" height="10.8" rx=".6"/><rect x="13" y="3.2" width="2.6" height="13.6" rx=".6"/>'),
+    partner: navIc('<rect x="7.5" y="2.5" width="5" height="4" rx="1"/><rect x="2.5" y="13.5" width="5" height="4" rx="1"/><rect x="12.5" y="13.5" width="5" height="4" rx="1"/><path d="M10 6.5V10M5 13.5V10h10v3.5"/>'),
+    daten: navIc('<ellipse cx="10" cy="5" rx="6" ry="2.5"/><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5"/><path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/>'),
+    konto: navIc('<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="8.2" r="2.5"/><path d="M5.3 15.6c.9-1.9 2.6-3 4.7-3s3.8 1.1 4.7 3"/>'),
+    zu: navIc('<rect x="2.5" y="3.5" width="15" height="13" rx="2.2"/><path d="M7.5 3.5v13M13.4 8l-2 2 2 2"/>'),
+    auf: navIc('<rect x="2.5" y="3.5" width="15" height="13" rx="2.2"/><path d="M7.5 3.5v13M11.4 8l2 2-2 2"/>'),
+  };
+  // Seitenleiste eingeklappt? Je Gerät gemerkt; gilt nicht auf schmalen Bildschirmen (dort liegt die Leiste oben)
+  const seiteZu = v => {
+    try { if (v !== undefined) localStorage.setItem(LS('seiteZu'), v ? '1' : ''); return localStorage.getItem(LS('seiteZu')) === '1'; } catch (e) { return document.body.classList.contains('seite-zu'); }
+  };
   let cloud = null; // { partner, email, sync } wenn angemeldet
   let ansicht = null; // { id, name, edit } wenn die Daten eines Partners aus meinem Team geöffnet sind
   // Vom Betreuer ausgeschaltete Bereiche (nur Oberfläche; „daten“ wird zu „Konto“, damit Abmelden immer geht)
@@ -504,9 +523,10 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.4', 'Прототип 0.16.4');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.17.0', 'Прототип 0.17.0');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
-    $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
+    $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀<span class="seg-t"> ${esc(t('Hell', 'Светлая'))}</span></button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾<span class="seg-t"> ${esc(t('Dunkel', 'Тёмная'))}</span></button>`;
+    renderSeiteZu();
     renderMsgBox();
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
@@ -517,9 +537,29 @@
     const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id) && !((ansicht || cloud) && v.id === 'daten')))
       .map(v => (v.id === 'daten' && datenAus() ? { id: 'daten', de: 'Konto', ru: 'Аккаунт' } : v))
       .filter((v, i, a) => !v.sep || (i > 0 && i < a.length - 1 && !a[i - 1].sep));
+    // eingeklappt steht der Name des Bereichs im Hinweis (mit Übersetzung), sonst wie bisher nur die Übersetzung
+    const zu = document.body.classList.contains('seite-zu');
+    const hinweis = v => (zu ? ` data-tip="${esc(v.de === v.ru ? v.de : `${t(v.de, v.ru)} · ${other(v.de, v.ru)}`)}"` : tipA(v.de, v.ru));
     $('#nav').innerHTML = vs.map(v => v.sep ? '<div class="sep"></div>' :
-      `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${tipA(v.de, v.ru)}>${esc(t(v.de, v.ru))}${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
+      `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${hinweis(v)} aria-label="${esc(t(v.de, v.ru))}"><span class="nav-ic">${NAV_IC[v.id === 'daten' && datenAus() ? 'konto' : v.id] || ''}</span><span class="nav-t">${esc(t(v.de, v.ru))}</span>${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
   }
+  // Knopf oben in der Seitenleiste: ein- und ausklappen
+  function renderSeiteZu() {
+    const zu = seiteZu(), b = $('#sideZu');
+    document.body.classList.toggle('seite-zu', zu);
+    if (!b) return;
+    b.innerHTML = zu ? NAV_IC.auf : NAV_IC.zu;
+    const de = zu ? 'Menü ausklappen' : 'Menü einklappen', ru = zu ? 'Развернуть меню' : 'Свернуть меню';
+    b.dataset.tip = `${t(de, ru)} · ${other(de, ru)}`; b.setAttribute('aria-label', t(de, ru)); b.setAttribute('aria-expanded', zu ? 'false' : 'true');
+  }
+  function seiteUmschalten(zu) {
+    seiteZu(zu); tip.hidden = true; tipEl = null;
+    renderSeiteZu(); refreshNav();
+    window.dispatchEvent(new Event('resize')); // Tabellen und Fenster richten sich nach der neuen Breite
+  }
+  { const b = $('#sideZu'); if (b) b.addEventListener('click', () => seiteUmschalten(!document.body.classList.contains('seite-zu'))); }
+  // eingeklappt: ein Tipp auf „Neue Nachrichten“ klappt die Leiste auf, damit man die Liste sieht
+  $('#msgbox').addEventListener('click', e => { if (document.body.classList.contains('seite-zu') && e.target.closest('.mb-head')) seiteUmschalten(false); });
   $('#nav').addEventListener('click', e => { const a = e.target.closest('a[data-view]'); if (a) go(a.dataset.view); });
   $('#lang').addEventListener('click', async e => {
     const b = e.target.closest('[data-lang]'); if (!b || b.dataset.lang === lang) return;
@@ -1731,7 +1771,8 @@
     const shade = v => { const r = n ? v / n : 0; return `background:rgba(42,120,214,${0.08 + r * 0.75});color:${r > 0.5 ? '#fff' : 'var(--ink)'}`; };
     // Abschnitte: Produktgruppen + Service + Empfehlungen + VIP; jede Gruppe bekommt Trennlinie links und abwechselnd einen leichten Farbton
     const SECT = [
-      ...groups.map(g => ({ de: g.group, ru: g.ru || g.group, cols: g.items.map(p => ({ key: 'p:' + p, de: p, ru: p, kind: 'p', p })) })),
+      // 0.17: eine Gruppe mit nur einem Produkt (PlanetHome Immobilie, FK - BKV) ist eine einzelne Spalte – ihr Kopf geht über beide Kopfzeilen
+      ...groups.map(g => ({ de: g.group, ru: g.ru || g.group, solo: g.items.length === 1, cols: g.items.map(p => ({ key: 'p:' + p, de: p, ru: p, kind: 'p', p })) })),
       { de: 'Service', ru: 'Сервис', cols: [{ key: 'letzter', de: 'Letzter', ru: 'Последний', kind: 'date' }, { key: 'naechster', de: 'Nächster', ru: 'Следующий', kind: 'date' }, { key: 'grund', de: 'Grund', ru: 'Причина', kind: 'text' }] },
       { de: 'Empfehlungen', ru: 'Рекомендации', cols: [{ key: 'empf_kunden', de: 'Kunden', ru: 'Клиенты', kind: 'num' }, { key: 'empf_partner', de: 'Partner', ru: 'Партнёры', kind: 'num' }] },
       { de: 'VIP', ru: 'VIP', cols: [{ key: 'vip', de: 'VIP-Kunde', ru: 'VIP-клиент', kind: 'vip' }] },
@@ -1789,8 +1830,8 @@
         <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
       <div class="tablewrap"><table class="grid kb"><thead>
         <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
-          ${SECT.map((g, si) => `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
-        <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
+          ${SECT.map((g, si) => g.solo ? `<th rowspan="2" class="sortable v solo ${cc(si, 0)}" data-sort="${esc(g.cols[0].key)}"><span class="vt">${esc(g.cols[0].de)}${sortMark(kb, g.cols[0].key)}</span></th>` : `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
+        <tr>${SECT.map((g, si) => g.solo ? '' : g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
         <tr class="covrow"><th class="nr"></th><th class="sl"><span class="tr" data-tip="${esc(t('Spalten mit hellen Zahlen in „Abdeckung“ sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Светлые цифры в строке «Покрытие» означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</span></th><th></th>
         ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
         </tr>
@@ -2077,14 +2118,20 @@
     const zeile = (p, wert, label, gegen) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span>${chip(gegen)}<input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
     // Gruppen als kleine Karten, auf 3 etwa gleich hohe Spalten verteilt (Reihenfolge bleibt wie im Kundenbestand)
     const karte = (g, i) => `<div class="upg" data-g="${i}"><h4><span>${esc(t(g.group, g.ru))}</span><b class="ugs">${chip(uRund(g.items.reduce((a, p) => a + (AW[p] || 0), 0)))}<em></em></b></h4>${g.items.map(p => zeile(p, werte[p], '', AW[p])).join('')}</div>`;
-    const gruppen = window.Core.PRODUCT_GROUPS, hoehe = g => g.items.length + 1.5;
-    const ziel = gruppen.reduce((a, g) => a + hoehe(g), 0) / 3, spalten = [{ h: 0, html: '' }];
+    // 0.17: die Kooperationspartner (Enpal, Falc, PlanetHome, FK - BKV, Teleson) stehen hier zusammen in einer Karte, damit das Fenster kompakt bleibt
+    const alleG = window.Core.PRODUCT_GROUPS, koop = alleG.filter(g => g.koop);
+    const gruppen = alleG.filter(g => !g.koop).concat(koop.length ? [{ group: 'Kooperationspartner', ru: 'Партнёрские компании', items: koop.flatMap(g => g.items) }] : []), hoehe = g => g.items.length + 1.5;
+    // Karten der Reihe nach auf die Spalten verteilen, so dass die höchste Spalte möglichst niedrig bleibt (mit Kooperationspartnern 4 Spalten)
+    const hs = gruppen.map(hoehe), nSp = koop.length ? 4 : 3;
+    const passt = grenze => { let n = 1, h = 0; for (const x of hs) { if (x > grenze) return false; if (h + x > grenze) { n++; h = 0; } h += x; } return n <= nSp; };
+    const summen = []; for (let i = 0; i < hs.length; i++) { let a = 0; for (let j = i; j < hs.length; j++) summen.push(a += hs[j]); }
+    const grenze = summen.sort((a, b) => a - b).find(passt), spalten = [{ h: 0, html: '' }];
     gruppen.forEach((g, i) => {
       let sp = spalten[spalten.length - 1];
-      if (sp.h && sp.h + hoehe(g) > ziel * 1.15 && spalten.length < 3) spalten.push(sp = { h: 0, html: '' });
-      sp.h += hoehe(g); sp.html += karte(g, i);
+      if (sp.h && sp.h + hs[i] > grenze) spalten.push(sp = { h: 0, html: '' });
+      sp.h += hs[i]; sp.html += karte(g, i);
     });
-    spalten.reduce((a, b) => (b.h < a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'), aRest)}</div>`;
+    spalten.reduce((a, b) => (b.h <= a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'), aRest)}</div>`;
     const box = modal(`<header><b>${esc(titel)} · ${esc(u.kunde || t('ohne Namen', 'без имени'))} · ${esc(mon(u.month - 1))}</b><button class="btn small" data-close>✕</button></header>
       <div class="body">
         <div class="uphint"><p>${esc(art === 'pol' ? t('KE je policiertem Produkt eintragen, leer = nicht dabei.', 'Впиши KE по каждому оформленному продукту, пусто = не входит.') : t('Geplante KE je Produkt eintragen, leer = nicht dabei.', 'Впиши планируемые KE по каждому продукту, пусто = не входит.'))}</p>
@@ -2093,7 +2140,7 @@
         <div class="uprod">${spalten.map(sp => `<div class="upcol">${sp.html}</div>`).join('')}</div>
       </div>
       <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE${aSumme ? ` <span class="usum2 ${ander}">· ${esc(aText)}: ${esc(fmt(aSumme))} KE</span>` : ''}</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'mid');
-    box.classList.add('upbox');
+    box.classList.add('upbox'); if (spalten.length > 3) box.classList.add('breit');
     const ins = [...box.querySelectorAll('input[data-p]')];
     const neu = () => { const o = {}; let rest = 0; for (const i of ins) { const v = uZahl(i.value); if (i.dataset.p) { if (v) o[i.dataset.p] = v; } else rest = v; } return { o, rest }; };
     const summe = () => { const n = neu(); box.querySelector('.usum b').textContent = fmt(uSumme(n.o) + n.rest); ins.forEach(i => i.closest('.upr').classList.toggle('on', uZahl(i.value) > 0)); gruppen.forEach((g, i) => { const gs = uRund(g.items.reduce((a, p) => a + (n.o[p] || 0), 0)); box.querySelector(`.upg[data-g="${i}"] em`).textContent = gs ? fmt(gs) : ''; }); };
@@ -2976,7 +3023,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.4', 'Прототип 0.16.4'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.17.0', 'Прототип 0.17.0'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
@@ -4014,6 +4061,7 @@
     try {
       try { const l = localStorage.getItem(LS('lang')); if (l === 'de' || l === 'ru') lang = l; const th = localStorage.getItem(LS('theme')); if (th === 'light' || th === 'dark') theme = th; } catch (e) { /* */ }
       applyTheme();
+      document.body.classList.toggle('seite-zu', seiteZu());
       api = await makeApi();
       const st = await call('getSettings');
       if (st.lang === 'de' || st.lang === 'ru') lang = st.lang;
