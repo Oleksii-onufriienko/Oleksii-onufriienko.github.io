@@ -961,3 +961,89 @@ nav a .nav-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 .grid.kb th.v.solo .vt { white-space: normal; max-height: 108px; line-height: 1.15; }
 /* Umsatzplanung: Fenster nach Produkten mit der Karte „Kooperationspartner“ – vier Spalten */
 .modal .box.mid.upbox.breit { width: min(940px, 94vw); }
+
+/* ===== 0.18 (Wünsche Oleksii 27.12.2026) ===== */
+/* Umsatzplanung: Ziel in KE – Linie im Jahresbild, Eingabe in der Karte und über der Monatstabelle */
+.vchart .col { position: relative; }
+.vchart .zl { position: absolute; left: -3px; right: -3px; height: 0; border-top: 2px dashed var(--good); pointer-events: none; }
+.series-legend .zl-leg i { width: 16px; height: 0; border-top: 2px dashed var(--good); border-radius: 0; vertical-align: 3px; background: none; }
+.card.uziel-card .v { margin: 0; }
+.card.uziel-card input.inp.uziel-inp { display: block; width: 100%; height: auto; min-height: 0; margin: 0; font: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; line-height: 1.2; color: var(--ink); background: transparent; border: 0; border-bottom: 1px dashed var(--line-2); border-radius: 0; padding: 0; box-shadow: none; }
+.card.uziel-card input.inp.uziel-inp::placeholder { color: var(--ink-3); font-weight: 400; }
+.card.uziel-card input.inp.uziel-inp:focus { outline: none; border-bottom: 1px solid var(--accent); }
+.toolbar.uziel { gap: 8px 12px; }
+.uziel-m { display: inline-flex; align-items: center; gap: 6px; }
+.uziel-m input.inp { width: 76px; text-align: right; }
+.uziel-ist { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.uziel-ist b { color: var(--ink); }
+.uziel-ist b.gut { color: var(--good); }
+.toolbar.uziel .progress { width: 160px; }
+/* Zeile: verknüpft mit einem Kontakt (grüner Punkt), Art Neu / Service */
+.grid.utab td.ukunde { position: relative; }
+.grid.utab td.ukunde input.cell { padding-right: 20px; }
+.ulink { position: absolute; right: 8px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--surface); }
+.uart { min-width: 62px; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--ink-3); font: inherit; font-size: 12px; cursor: pointer; }
+.uart.neu { background: #e6f4ea; border-color: #8fca9f; color: #1d6b31; font-weight: 600; }
+.uart.service { background: var(--accent-soft); border-color: #9dbcec; color: var(--accent); font-weight: 600; }
+:root[data-theme="dark"] .uart.neu { background: #1f3626; border-color: #3d6b49; color: #8fd9a3; }
+:root[data-theme="dark"] .uart.service { border-color: #3a5788; }
+.uspalte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.kv .kv-ab { grid-column: 1 / -1; margin-top: -4px; color: var(--ink-3); font-size: 11px; text-align: right; }
+.lnk { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.kv .res.plan { color: var(--s2); }
+.grid.uarttab td, .grid.uarttab th { font-variant-numeric: tabular-nums; }
+.grid.uarttab td { height: 28px; padding: 0 6px; }
+/* Auswahl-Liste (Übertrag in den nächsten Monat) */
+.ausw { display: grid; gap: 2px; margin: 4px 0 10px; }
+.ausw .check { align-items: flex-start; margin: 0; padding: 6px 4px; border-radius: 6px; }
+.ausw .check:hover { background: var(--row-hover); }
+.ausw .check input { margin-top: 2px; flex: none; }
+.ausw .check small { display: block; }
+@media (pointer: coarse) { .uart { min-height: 34px; min-width: 70px; } .ausw .check { padding: 9px 4px; } .ausw .check input { width: 20px; height: 20px; } }
+/* Wochenplan: Ergebnis eines vergangenen Termins – ✓ stattgefunden, ✕ ausgefallen, ? noch ohne Angabe */
+.wp-st { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 700; line-height: 1; color: #fff; pointer-events: none; }
+.wpb.kurz .wp-st { bottom: auto; top: 50%; margin-top: -6px; width: 12px; height: 12px; font-size: 9px; }
+.wpb.wp-st-ok .wp-st { background: #2b8a3e; }
+.wpb.wp-st-aus .wp-st { background: #c92a2a; }
+.wpb.wp-st-offen .wp-st { background: #fff; color: #5c4b00; box-shadow: inset 0 0 0 1px #b08900; }
+.wpb.wp-st-aus .wpb-l { text-decoration: line-through; text-decoration-color: rgba(201,42,42,.8); }
+.wp-grid td.cell.vorbei .wpb.wp-st-ok, .wp-grid td.cell.vorbei .wpb.wp-st-aus, .wp-grid td.cell.vorbei .wpb.wp-st-offen { opacity: .72; }
+.wp-sum-st { align-items: center; margin-top: -8px; }
+.wp-sum-st .wp-sum-kopf { padding: 5px 2px; font-weight: 600; color: var(--ink-2); }
+.wp-sum-st .wp-sum-z { display: contents; }
+.wp-sum-st .wp-st-v { background: #ffe600; border: 1px solid #ffe600; }
+.wp-sum-st .wp-st-ok { background: #e6f4ea; border: 1px solid #8fca9f; color: #1d6b31; }
+.wp-sum-st .wp-st-aus { background: #fdecec; border: 1px solid #f0a8a8; color: #a51d1d; }
+.wp-sum-st .wp-st-offen { background: #fff; border: 1px dashed #b08900; color: #5c4b00; cursor: help; }
+.wp-sum-st .null { opacity: .55; }
+.cm-status { display: grid; gap: 4px; margin: 2px 0; }
+.cm-status[hidden] { display: none; }
+.cm-st-liste { display: flex; gap: 6px; }
+.cm-st { flex: 1; padding: 7px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.cm-st.ok.on { background: #2b8a3e; border-color: #2b8a3e; color: #fff; font-weight: 600; }
+.cm-st.aus.on { background: #c92a2a; border-color: #c92a2a; color: #fff; font-weight: 600; }
+.tm-st { display: inline-block; font-size: 11px; padding: 0 5px; border-radius: 4px; }
+.tm-st.ok { background: #e6f4ea; color: #1d6b31; }
+.tm-st.aus { background: #fdecec; color: #a51d1d; }
+@media (pointer: coarse) { .cm-st { padding: 10px 8px; font-size: 14px; } }
+/* Kundenbestand: Zahl in „Abdeckung“ anklicken = nur Kunden ohne dieses Produkt */
+.cov[data-cov] { cursor: pointer; }
+.cov[data-cov]:hover, .cov[data-cov]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cov.on { outline: 2px solid #e8590c; outline-offset: 1px; box-shadow: 0 0 0 4px rgba(232,89,12,.25); }
+.chip.kb-ohne { background: #e8590c; border-color: #e8590c; color: #fff; }
+.chip.kb-ohne .n { color: #fff; opacity: .85; }
+@media (pointer: coarse) { .grid.kb tr.covrow th.p .cov { padding: 7px 0; } }
+.hbar.hhead.luecke-koop { margin-top: 10px; font-weight: 600; color: var(--ink-2); }
+/* Partner: Wochenplan der laufenden Woche – Zahl der Termine, leere Woche fällt auf */
+.pn-anz.kz.wo.leer { border-color: #e8a15c; background: #fff4e6; }
+.pn-anz.kz.wo.leer b, .pn-anz.kz.wo.leer small { color: #b45309; }
+:root[data-theme="dark"] .pn-anz.kz.wo.leer { background: #3a2a17; border-color: #8a5a22; }
+:root[data-theme="dark"] .pn-anz.kz.wo.leer b, :root[data-theme="dark"] .pn-anz.kz.wo.leer small { color: #f0b774; }
+.pp-facts dd.pp-woche-leer { color: #b45309; font-weight: 600; }
+.grid.uarttab td:first-child { white-space: nowrap; }
+.ausw .check { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+.ausw .check > span { flex: 1; min-width: 0; }
+.grid.uarttab { width: 100%; table-layout: fixed; }
+.grid.uarttab th { white-space: normal; padding: 6px 4px; line-height: 1.2; vertical-align: bottom; }
+.grid.uarttab th:first-child { width: 32%; }
+.grid.uarttab td { padding: 0 4px; }
