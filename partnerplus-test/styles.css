@@ -1047,3 +1047,7 @@ nav a .nav-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 .grid.uarttab th { white-space: normal; padding: 6px 4px; line-height: 1.2; vertical-align: bottom; }
 .grid.uarttab th:first-child { width: 32%; }
 .grid.uarttab td { padding: 0 4px; }
+
+/* ---------- 0.18.1: Potenzial FFG – Häkchen, das aus dem Wochenplan kommt ---------- */
+.x.on.auto { position: relative; cursor: help; }
+.x.on.auto::before { content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px; border-radius: 50%; background: #f2c200; box-shadow: 0 0 0 1.5px var(--surface); }

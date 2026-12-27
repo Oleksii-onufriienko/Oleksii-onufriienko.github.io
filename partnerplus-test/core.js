@@ -387,8 +387,40 @@
   Core.prototype.deleteGast = function (id) { this.run('DELETE FROM bis_gaeste WHERE id=?', [id]); return true; };
 
   // ---------- Potenzial FFG (Monatsliste) ----------
+  /** 0.18.1 (Wunsch Oleksii 27.12.): „Termin“ und „FFG geführt“ ergeben sich von selbst aus dem Wochenplan.
+   *  Ein Termin mit der Art „Analyse“ für den Kontakt zählt als „Termin“; ist er als „hat stattgefunden“ markiert,
+   *  zählt er als „FFG geführt“. Er gehört zur Monatsliste seines Monats – steht der Kontakt dort nicht, zur Liste
+   *  des Vormonats (angerufen am Monatsende, Termin Anfang des nächsten Monats).
+   *  Gespeichert wird dafür nichts: Die Anzeige folgt dem Termin (verschoben, gelöscht, „ausgefallen“ → sie passt sich an),
+   *  von Hand gesetzte Häkchen bleiben unberührt. Ergebnis: Map ffg_plan.id → { termin: 'JJJJ-MM-TT', done: 'JJJJ-MM-TT' | '' } */
+  Core.prototype._ffgAusTerminen = function () {
+    const out = new Map();
+    const rows = this.all("SELECT w.year, w.week, w.day, w.status, c.id AS cid FROM wochenplan w JOIN contacts c ON c.uid = w.contact_uid WHERE w.kind = 'termine' AND w.contact_uid <> '' AND (',' || w.optionen || ',') LIKE '%,analyse,%'");
+    if (!rows.length) return out;
+    const plan = new Map(); // Kontakt|Monat (fortlaufend) → Zeile der Monatsliste
+    for (const f of this.all('SELECT id, year, month, contact_id FROM ffg_plan ORDER BY id DESC')) plan.set(`${f.contact_id}|${f.year * 12 + f.month - 1}`, f.id);
+    for (const r of rows) {
+      if (!(r.day >= 0 && r.day <= 6)) continue;
+      const d = wpDatum(r.year, r.week, r.day), n = d.y * 12 + d.m - 1;
+      const id = plan.get(`${r.cid}|${n}`) || plan.get(`${r.cid}|${n - 1}`); if (!id) continue;
+      const e = out.get(id) || { termin: '', done: '' };
+      if (!e.termin || d.iso < e.termin) e.termin = d.iso;
+      if (r.status === 'ok' && (!e.done || d.iso < e.done)) e.done = d.iso;
+      out.set(id, e);
+    }
+    return out;
+  };
+  /** Monatsliste. termin / ffg_done: von Hand gesetzt ODER aus dem Wochenplan; termin_auto / done_auto: Datum des Termins
+   *  im Wochenplan, aus dem das Häkchen kommt ('' = von Hand oder gar nicht). */
   Core.prototype.listFfg = function (year, month) {
-    return this.all('SELECT f.*, c.name, c.telefon, c.selektion FROM ffg_plan f JOIN contacts c ON c.id=f.contact_id WHERE f.year=? AND f.month=? ORDER BY f.id', [year, month]);
+    const rows = this.all('SELECT f.*, c.name, c.telefon, c.selektion FROM ffg_plan f JOIN contacts c ON c.id=f.contact_id WHERE f.year=? AND f.month=? ORDER BY f.id', [year, month]);
+    const auto = rows.length ? this._ffgAusTerminen() : null;
+    for (const r of rows) {
+      const a = auto && auto.get(r.id);
+      r.termin_auto = a ? a.termin : ''; r.done_auto = a ? a.done : '';
+      if (a) { r.termin = 1; if (a.done) r.ffg_done = 1; }
+    }
+    return rows;
   };
   Core.prototype.addFfg = function (year, month, ids) {
     for (const id of ids) {
@@ -532,6 +564,13 @@
   const wpStatus = v => (v === 'ok' || v === 'aus' ? v : '');
   Core.wpStatus = wpStatus;
   const wpStunde = u => (u <= 0 ? 0 : u >= 45 ? 12 : 1 + Math.floor((u - 1) / 4));
+  /** Datum eines Wochenplan-Tages (ISO-Woche, day 0 = Montag): { y, m, d, iso: 'JJJJ-MM-TT' } */
+  function wpDatum(year, week, day) {
+    const jan4 = new Date(Date.UTC(year, 0, 4)), wt = jan4.getUTCDay() || 7;
+    const x = new Date(jan4); x.setUTCDate(jan4.getUTCDate() - wt + 1 + (week - 1) * 7 + day);
+    return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate(), iso: x.toISOString().slice(0, 10) };
+  }
+  Core.wpDatum = wpDatum;
   const wpViertelSlot = u => WP_Q + 540 + (u - 1) * 15;
   /** Einheiten, die ein gespeichertes Feld abdeckt */
   function wpSlotEinheiten(slot) {
@@ -690,10 +729,13 @@
       const r = ums.find(u => u.month === i + 1) || {};
       return { month: i + 1, policiert: r.pol || 0, pot: r.pot || 0, npol: r.npol || 0, npot: r.npot || 0 };
     });
-    const ffgRows = this.all('SELECT month, COUNT(*) AS geplant, SUM(angerufen) AS angerufen, SUM(termin) AS termin, SUM(ffg_done) AS done FROM ffg_plan WHERE year=? GROUP BY month', [year]);
+    // 0.18.1: „Termin“ und „FFG geführt“ zählen auch, wenn sie sich aus dem Wochenplan ergeben (siehe _ffgAusTerminen)
+    const ffgRows = this.all('SELECT id, month, angerufen, termin, ffg_done FROM ffg_plan WHERE year=?', [year]);
+    const ffgAuto = ffgRows.length ? this._ffgAusTerminen() : new Map();
     const ffg = Array.from({ length: 12 }, (_, i) => {
-      const r = ffgRows.find(u => u.month === i + 1) || {};
-      return { month: i + 1, geplant: r.geplant || 0, angerufen: r.angerufen || 0, termin: r.termin || 0, done: r.done || 0 };
+      const rs = ffgRows.filter(u => u.month === i + 1);
+      return { month: i + 1, geplant: rs.length, angerufen: rs.filter(u => u.angerufen).length,
+        termin: rs.filter(u => u.termin || ffgAuto.has(u.id)).length, done: rs.filter(u => u.ffg_done || (ffgAuto.get(u.id) || {}).done).length };
     });
 
     const kunden = this.listKunden().concat((zusatz && zusatz.kunden) || []);
