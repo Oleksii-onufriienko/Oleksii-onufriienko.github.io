@@ -1139,3 +1139,45 @@ i.uauto { position: absolute; right: 22px; top: 50%; transform: translateY(-50%)
 .kp-filter .kp-zeile.tab-leiste .tab-rest { gap: 5px; }
 .kp-filter .kp-zeile.tab-leiste #reset { margin-left: 4px; }
 @media (max-width: 560px) { .toolbar.tab-leiste { flex-wrap: wrap; } .toolbar.tab-leiste .search.tab-suche { width: 100%; } }
+
+/* ---------- 0.20: lange Listen – Platzhalter über und unter den gezeichneten Zeilen ---------- */
+.grid tr.vt-platz td { height: 0; padding-top: 0; padding-bottom: 0; border: 0; background: none !important; line-height: 0; }
+.grid tr.vt-platz td i { display: block; height: 0; overflow: hidden; visibility: hidden; font-style: normal; line-height: normal; white-space: nowrap; }
+.grid.kb tr.vt-platz td { height: 0; }
+/* Jede Zelle für sich: ändert sich eine Zeile oder wird gescrollt, rechnet der Browser nicht alle Eingabefelder der Tabelle neu
+   (vorher ruckelte das Scrollen im Kontakt-Potenzial schon bei einigen hundert Zeilen) */
+#ct tbody td, .grid.kb tbody td { contain: layout; }
+
+/* ---------- 0.20: Fenster „Termin“ – alle Termine des Kunden oben, mit Ergebnis (stattgefunden / ausgefallen) und Löschen ---------- */
+.tm-alle { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); padding: 8px 10px; margin: 0 0 10px; max-height: min(42vh, 330px); overflow-y: auto; -webkit-overflow-scrolling: touch; flex: none; }
+.tm-alle[hidden], .tm-ergebnis[hidden], .modal .box footer .tm-akt-weg[hidden] { display: none; }
+.tm-alle-kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
+.tm-alle-kopf b { font-size: 13px; }
+.tm-alle-kopf .tm-neu { margin-left: auto; }
+.tm-alle ul { list-style: none; padding-left: 0; margin: 2px 0 6px; }
+.tm-alle li { flex-wrap: wrap; padding: 3px 6px; border-radius: 6px; min-height: 30px; }
+.tm-alle li + li { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.tm-alle li.tm-akt { background: var(--accent-soft); }
+.tm-alle li .tm-z-text { flex: 1 1 220px; min-width: 0; }
+.tm-alle li .tm-stern { color: #d9480f; margin-right: 3px; }
+.tm-alle li.tm-vorbei .tm-z-text { color: var(--ink-2); }
+.tm-alle li.tm-vorbei.tm-akt .tm-z-text { color: var(--ink); }
+.tm-st-wahl { display: inline-flex; gap: 4px; flex: none; }
+.cm-st.tm-stk { flex: none; padding: 3px 9px; font-size: 12px; white-space: nowrap; }
+.tm-st-wahl.offen .cm-st.tm-stk { border-style: dashed; border-color: #e8590c; }
+.tm-ergebnis .cm-st.tm-stk { flex: 1; padding: 7px 8px; }
+.tm-ergebnis { margin: 0 0 8px; }
+.tm-vg-kopf { margin-top: 4px; }
+.tm-offen { color: #e8590c; font-weight: 600; margin-left: 6px; }
+.tm-alle .tm-weg { display: inline-flex; align-items: center; padding: 4px 6px; }
+.tm-alle .tm-weg svg, .tm-akt-weg svg { display: block; }
+.tm-alle .tm-mehr { margin: 0 0 2px; }
+.modal .box footer .tm-akt-weg { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; }
+@media (pointer: coarse) {
+  .tm-alle li { min-height: 40px; }
+  .cm-st.tm-stk { padding: 7px 10px; font-size: 13px; }
+  .tm-alle .tm-weg, .tm-alle .tm-edit { padding: 7px 10px; }
+  .tm-alle { max-height: min(46vh, 380px); }
+}
+.cm-alle { justify-self: start; align-self: start; margin-top: 4px; color: var(--accent); }
+.cm-kunde .cm-alle { display: block; }

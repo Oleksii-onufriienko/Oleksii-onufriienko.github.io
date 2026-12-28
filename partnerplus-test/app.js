@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.19.1' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.20.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -525,7 +525,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.19.1', 'Прототип 0.19.1');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.20.0', 'Прототип 0.20.0');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀<span class="seg-t"> ${esc(t('Hell', 'Светлая'))}</span></button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾<span class="seg-t"> ${esc(t('Dunkel', 'Тёмная'))}</span></button>`;
     renderSeiteZu();
@@ -625,19 +625,39 @@
     });
   }
   // Feste Spalten links (Klasse "sl"): Abstand je Zeile aus den Breiten davor
+  // 0.20 (Wunsch Oleksii 28.12.: lange Listen wurden langsam): erst alle Breiten lesen, dann alle Abstände schreiben.
+  // Vorher wechselten Lesen und Schreiben je Zeile – der Browser rechnete die ganze Tabelle für jede Zeile neu aus
+  // (bei 300 Kontakten über 2 Sekunden je Neuzeichnen, bei 1000 Minuten).
   function stickCols(root) {
+    const plan = [];
     root.querySelectorAll('table').forEach(tbl => {
       for (const tr of tbl.rows) {
-        let left = 0; const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
-        cs.forEach((c, i) => { c.style.left = left + 'px'; left += c.offsetWidth; c.classList.toggle('sl-last', i === cs.length - 1); });
+        const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
+        if (cs.length) plan.push([cs, cs.map(c => c.offsetWidth)]);
       }
     });
+    for (const [cs, ws] of plan) {
+      let left = 0; const ls = [];
+      cs.forEach((c, i) => { const l = left + 'px'; ls.push(l); if (c.style.left !== l) c.style.left = l; left += ws[i]; c.classList.toggle('sl-last', i === cs.length - 1); });
+      const tr = cs[0].parentElement, tb = tr.parentElement;
+      if (tb.tagName === 'TBODY' && !tr.classList.contains('example')) tb._sl = ls; // Zeilen des Tabellenkörpers: überall gleich
+    }
+  }
+  /** Zeilen, die in einer langen Liste beim Scrollen dazukommen: dieselben Abstände wie bei den übrigen Zeilen, ohne neu zu messen (0.20) */
+  function stickNeu(root, rows) {
+    const ls = rows.length && rows[0].parentElement ? rows[0].parentElement._sl : null;
+    if (!ls) { stickCols(root); return; }
+    for (const tr of rows) {
+      const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
+      cs.forEach((c, i) => { c.style.left = ls[i] || '0px'; if (i === cs.length - 1) c.classList.add('sl-last'); });
+    }
   }
   // Mehrzeiliger Tabellenkopf: jede Kopfzeile klebt unter der vorherigen
   function stickHead(root) {
     root.querySelectorAll('table').forEach(tbl => {
+      const rows = tbl.tHead ? [...tbl.tHead.rows] : [], hs = rows.map(tr => tr.offsetHeight); // erst lesen, dann schreiben (0.20)
       let top = 0;
-      for (const tr of tbl.tHead ? tbl.tHead.rows : []) { const h = tr.offsetHeight; [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === tbl.tHead.rows[0]) c.style.top = (c.parentElement === tbl.tHead.rows[0] ? 0 : top) + 'px'; }); top += h; }
+      rows.forEach((tr, i) => { [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === rows[0]) c.style.top = (c.parentElement === rows[0] ? 0 : top) + 'px'; }); top += hs[i]; });
     });
   }
   // Tabelle bis an den unteren Rand des Fensters
@@ -645,6 +665,93 @@
     const w = root.querySelector('.tablewrap'); if (!w) return;
     const fit = () => { if (!w.isConnected) return window.removeEventListener('resize', fit); w.style.maxHeight = Math.max(240, innerHeight - w.getBoundingClientRect().top - 16) + 'px'; };
     fit(); window.addEventListener('resize', fit);
+  }
+  // ---------- 0.20 (Wunsch Oleksii 28.12.2026): lange Listen flüssig ----------
+  // Ab VT_AB Zeilen stehen nur die Zeilen rund um den sichtbaren Bereich im Dokument. Darüber und darunter hält je eine
+  // leere Zeile den Platz frei (alle Zeilen einer Tabelle sind gleich hoch); beim Scrollen kommen Zeilen dazu und fallen weg.
+  // Kurze Listen werden wie bisher ganz gezeichnet.
+  const VT_AB = 100, VT_PUFFER = 40, VT_SCHRITT = 8; // ab so vielen Zeilen · Zeilen über/unter dem Sichtbaren · nachgezeichnet wird in kleinen Schritten
+  /** n: Anzahl der Zeilen · zeile(i): HTML der Zeile i · spalten: Spalten der Tabelle
+   *  opt.mass / opt.massSpalten: weitere Zellen der Platzhalter-Zeilen (halten Spalten so breit wie ihren breitesten Inhalt) · opt.puffer
+   *  Ergebnis: html (für den Tabellenkörper) · start(tbody, nach) · pruefen() · zeige(i) → Zeile i (wird bei Bedarf gezeichnet) */
+  function zeilenFenster(n, zeile, spalten, opt) {
+    opt = opt || {};
+    const alle = (a, b) => { let h2 = ''; for (let i = a; i < b; i++) h2 += zeile(i); return h2; };
+    if (n <= VT_AB) return { aktiv: false, html: alle(0, n), start() {}, pruefen() {}, zeige() { return null; } };
+    const puffer = opt.puffer || VT_PUFFER, rand = Math.max(4, puffer - VT_SCHRITT);
+    // die Nummer der letzten Zeile hält die Spalte „#“ gleich breit, egal welche Zeilen gerade gezeichnet sind
+    const platz = cls => `<tr class="vt-platz ${cls}" aria-hidden="true"><td class="nr"><i>${n}</i></td>${opt.mass || ''}<td colspan="${Math.max(1, spalten - 1 - (opt.massSpalten || 0))}"></td></tr>`;
+    let von = 0, bis = Math.min(n, 2 * puffer + 20), h = 0, tbody = null, oben = null, unten = null, nach = null, wrap = null, ziele = [];
+    const hoehen = () => { for (const td of oben.cells) td.style.height = `${von * h}px`; for (const td of unten.cells) td.style.height = `${(n - bis) * h}px`; };
+    const messen = () => {
+      const e = oben.nextElementSibling, l = unten.previousElementSibling;
+      const x = e && l && e !== unten ? (l.getBoundingClientRect().bottom - e.getBoundingClientRect().top) / (bis - von) : 0;
+      if (x > 4) h = x;
+    };
+    const setze = (a, b) => {
+      a = Math.max(0, Math.min(a, n)); b = Math.max(a, Math.min(b, n));
+      if (a === von && b === bis) return;
+      // steht der Cursor in einer Zeile, die verschwindet: Eingabe abschließen (dabei wird gespeichert)
+      const akt = document.activeElement;
+      if (akt && akt !== document.body && tbody.contains(akt)) {
+        const tr = akt.closest('tr'); let i = von, x = oben.nextElementSibling;
+        while (x && x !== unten && x !== tr) { x = x.nextElementSibling; i++; }
+        if (x === tr && (i < a || i >= b)) akt.blur();
+      }
+      const neu = [];
+      const ab = (x, k) => { for (; k > 0 && x && x !== unten; k--, x = x.nextElementSibling) neu.push(x); };
+      if (a >= bis || b <= von) { // nichts bleibt: alle Zeilen ersetzen
+        const r = document.createRange(); r.setStartAfter(oben); r.setEndBefore(unten); r.deleteContents();
+        oben.insertAdjacentHTML('afterend', alle(a, b)); ab(oben.nextElementSibling, b - a);
+      } else { // was stehen bleibt, wird nicht angefasst (Cursor, offene Rückfrage „Löschen?“)
+        for (let i = von; i < a; i++) oben.nextElementSibling.remove();
+        if (a < von) { oben.insertAdjacentHTML('afterend', alle(a, von)); ab(oben.nextElementSibling, von - a); }
+        for (let i = b; i < bis; i++) unten.previousElementSibling.remove();
+        if (b > bis) { const letzte = unten.previousElementSibling; unten.insertAdjacentHTML('beforebegin', alle(bis, b)); ab(letzte.nextElementSibling, b - bis); }
+      }
+      von = a; bis = b; hoehen();
+      if (nach && neu.length) nach(neu);
+    };
+    const ende = () => { ziele.forEach(z => z.removeEventListener('scroll', pruefen)); window.removeEventListener('resize', groesse); ziele = []; };
+    function pruefen() {
+      if (!tbody) return;
+      if (!tbody.isConnected) { ende(); return; }
+      if (!h) { messen(); if (!h) return; hoehen(); }
+      const wr = wrap ? wrap.getBoundingClientRect() : null;
+      const o = Math.max(wr ? wr.top : 0, 0), u = Math.min(wr ? wr.bottom : innerHeight, innerHeight);
+      if (u <= o) return; // Tabelle gerade nicht zu sehen
+      const y0 = oben.getBoundingClientRect().top;
+      const a = Math.floor((o - y0) / h), b = Math.ceil((u - y0) / h);
+      if ((von === 0 || a - rand >= von) && (bis === n || b + rand <= bis)) return; // genug Zeilen um den sichtbaren Bereich
+      setze(a - puffer, b + puffer);
+    }
+    function groesse() { if (!tbody || !tbody.isConnected) { ende(); return; } messen(); hoehen(); pruefen(); }
+    return {
+      aktiv: true,
+      html: platz('vt-oben') + alle(von, bis) + platz('vt-unten'),
+      /** nach dem Einsetzen ins Dokument: Zeilenhöhe messen, Platz freihalten, aufs Scrollen hören. nach(zeilen): neue Zeilen nachbearbeiten */
+      start(tb, nachFn) {
+        tbody = tb; nach = nachFn || null;
+        oben = tbody.querySelector('tr.vt-oben'); unten = tbody.querySelector('tr.vt-unten');
+        wrap = tbody.closest('.tablewrap');
+        messen(); hoehen();
+        ziele = [wrap, $('#main'), window].filter(Boolean);
+        ziele.forEach(z => z.addEventListener('scroll', pruefen, { passive: true }));
+        window.addEventListener('resize', groesse);
+      },
+      pruefen,
+      zeige(i) {
+        if (!tbody || i < 0 || i >= n) return null;
+        if (i < von || i >= bis) setze(i - puffer, i + puffer + 1);
+        let x = oben.nextElementSibling; for (let k = von; k < i && x; k++) x = x.nextElementSibling;
+        return x && x !== unten ? x : null;
+      },
+    };
+  }
+  /** Zeile eines eigenen Kontakts in der gezeigten Liste – in einer langen Liste wird sie bei Bedarf erst gezeichnet (0.20) */
+  function zeileHolen(id) {
+    const v = state.vt; if (!v || v.view !== state.view || !v.vt.aktiv) return null;
+    const i = v.id(id); return i < 0 ? null : v.vt.zeige(i);
   }
   const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
   function armDelete(btn, action) {
@@ -887,6 +994,9 @@
     const resetBtn = aktiv || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : '';
     const zaehler = `<span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length + vmZeilen().length}` : `<b>${rows.length}</b> von ${state.contacts.length + vmZeilen().length}`}</span>`;
     const sub = t('Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.');
+    // 0.20: lange Liste – nur die Zeilen um den sichtbaren Bereich zeichnen
+    const vt = zeilenFenster(rows.length, i => contactRow(rows[i], i), COLS.length + 2);
+    state.vt = { view: 'kontakte', vt, id: i => rows.findIndex(c => !c.fremd && c.id === i) };
     $('#main').innerHTML = `
       <div class="head kompakt"><div class="kp-titel"><h1>${L('Kontakt-Potenzial', 'Потенциал контактов')}</h1><span class="kp-sub" data-tip="${esc(sub)}" data-voll="1">${esc(sub)}</span></div>
         <div class="kp-knoepfe"><button class="btn kp-tgl${zu && aktiv ? ' on' : ''}" id="kpTgl" aria-expanded="${!zu}"${tipA(zu ? 'Filter einblenden' : 'Filter ausblenden', zu ? 'Показать фильтры' : 'Скрыть фильтры')}>${esc(t('Filter', 'Фильтры'))}${zu && aktiv ? ` (${aktiv})` : ''} ${zu ? '▾' : '▴'}</button><button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button></div></div>
@@ -908,7 +1018,7 @@
         ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' ? sortKnoepfe(f, { vm: !!vmZeilen().length, chat: chatAn() }) : ''}</th>`).join('')}<th></th>
       </tr></thead><tbody>
         ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots(SEL.map(s => s.key).join(''), false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
-        ${rows.map(contactRow).join('') || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
+        ${vt.html || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
       </tbody></table></div>
       <datalist id="refs">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
       ${legend()}
@@ -924,6 +1034,7 @@
     $('#addC').onclick = async () => {
       f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = ''; f.sort = null;
       await call('saveContact', { name: '' });
+      { const w0 = $('#main .tablewrap'); if (w0) w0.scrollTop = 0; } // der neue Kontakt steht ganz oben: Tabelle an den Anfang (0.20)
       await render();
       const inp = m.querySelector('#ct tbody tr[data-id] input[data-f="name"]'); if (inp) inp.focus();
     };
@@ -937,10 +1048,12 @@
       viewKontakte();
     });
     sortKnoepfeBinden(m, f, viewKontakte);
-    stickCols(m);
-    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; }
-    chatDeko(); chatLaden(); terminDeko();
     const tbody = m.querySelector('#ct tbody');
+    // 0.20: Zeilen, die beim Scrollen dazukommen, genauso herrichten wie die ersten
+    vt.start(tbody, neu => { stickNeu(m, neu); chatDeko(neu); terminDekoZeilen(neu); if (ansicht && !ansicht.edit) nurLesenMarkieren(); });
+    stickCols(m);
+    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; vt.pruefen(); }
+    chatDeko(); chatLaden(); terminDeko();
     tbody.addEventListener('change', async e => {
       const inp = e.target.closest('input[data-f]'); if (!inp) return;
       const id = +inp.closest('tr').dataset.id; const fld = inp.dataset.f;
@@ -1055,9 +1168,15 @@
     if (!DEKO_VIEWS.includes(state.view)) return;
     await terminMapLaden(); // in den Daten eines Partners: seine Termine (sein Wochenplan)
     if (state.view === 'kontakte') updateChipCounts(); // 0.18: „Heiß ohne Termin“ zählt mit den Terminen
-    document.querySelectorAll(DEKO_ZEILEN).forEach(tr => {
+    terminDekoZeilen();
+  }
+  /** die gezeichneten Zeilen aus den schon geladenen Terminen schmücken (0.20: auch für Zeilen, die beim Scrollen dazukommen) */
+  function terminDekoZeilen(zeilen) {
+    if (!DEKO_VIEWS.includes(state.view) || !terminMapDa) return;
+    (zeilen || document.querySelectorAll(DEKO_ZEILEN)).forEach(tr => {
       const c = zeileKontakt(tr), b = tr.querySelector('.termin-btn'); if (!c || !c.uid || !b) return;
       const l = kuenftig(terminMap[c.uid]);
+      if (!ansicht && !l.length && !b.classList.contains('hat-termin') && !b.dataset.note) return; // ohne Termine steht schon alles richtig da (0.20)
       b.classList.toggle('hat-termin', !!l.length);
       b.dataset.tip = ansicht
         ? (l.length ? `${terminListeTip(l)}\n${t('Klicken: alle Termine ansehen (nur ansehen)', 'Нажми: все встречи (только просмотр)')}` : t('Keine geplanten Termine (nur ansehen)', 'Нет запланированных встреч (только просмотр)'))
@@ -1162,7 +1281,7 @@
       const d = { datum: e.key, von: e.von, dauer: (e.bis - e.von + 1) * 15, optionen: optNorm(optKeys({ kind: 'termine', optionen: e.optionen })), notiz: sv ? notizGrund(e) : (e.notiz || '') };
       return { e, service: sv, letzter: !!opt.letzter && e === offen, orig: Object.assign({}, d), d };
     };
-    const T = { liste: alleT.map(eintragVon), akt: 0 };
+    const T = { liste: alleT.map(eintragVon), akt: 0, alleVg: false };
     const neuD = { datum: datum0, von: von0, dauer: 60, optionen: opt.service ? 'service' : '', notiz: notiz0 };
     T.liste.push({ e: null, service: !!opt.service, letzter: neuLetzter, orig: Object.assign({}, neuD), d: neuD });
     const NEU = () => T.liste.length - 1; // der neue Termin steht immer am Ende
@@ -1226,15 +1345,34 @@
       const nx = T.liste[NEU()], nG = geaendert(nx);
       return `<div class="tm-tabs" role="tablist"><span class="tm-tabs-l">${esc(t(`Termine mit ${name}:`, `Встречи с ${name}:`))}</span>${sicht.map(({ x, i }) => `<button type="button" role="tab" class="tm-tab${i === T.akt ? ' on' : ''}${geaendert(x) ? ' geaendert' : ''}" data-tab="${i}" aria-selected="${i === T.akt}"${geaendert(x) ? ` data-tip="${esc(t(`Geändert, noch nicht gespeichert – bisher ${terminZeit(x.e)}`, `Изменено, ещё не сохранено – было ${terminZeit(x.e)}`))}"` : ''}><span class="tm-stern">★</span>${esc(kurzZeit(x.d))}${x.d.optionen ? ` <small>${esc(optText({ kind: 'termine', optionen: x.d.optionen }))}</small>` : ''}${geaendert(x) ? '<b class="tm-punkt">●</b>' : ''}</button>`).join('')}<button type="button" role="tab" class="tm-tab tm-tab-neu${NEU() === T.akt ? ' on' : ''}${nG ? ' geaendert' : ''}" data-tab="${NEU()}" aria-selected="${NEU() === T.akt}">${nG ? `+ ${esc(t('Neu:', 'Новая:'))} ${esc(kurzZeit(nx.d))}<b class="tm-punkt">●</b>` : `+ ${esc(t('Neuer Termin', 'Новая встреча'))}`}</button></div>`;
     };
-    const zeileHtml = i => {
-      const x = T.liste[i], e = x.e;
-      return `<li${i === T.akt ? ' class="tm-akt"' : ''}>${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${terminStatus(e) ? ` <span class="tm-st ${e.status}">${esc(terminStatus(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}${geaendert(x) ? ` <span class="tm-geaendert">${esc(t('geändert', 'изменено'))}</span>` : ''} <span class="tm-knoepfe"><button type="button" class="btn small tm-edit" data-edit="${i}" aria-label="${esc(t('Termin ändern', 'Изменить встречу'))}" data-tip="${esc(t('Termin ändern', 'Изменить встречу'))}">✎</button>${festE(x) ? '' : `<button type="button" class="del tm-weg" data-weg="${i}" aria-label="${esc(t('Termin löschen', 'Удалить встречу'))}" data-tip="${esc(t('Termin löschen', 'Удалить встречу'))}">✕</button>`}</span></li>`;
+    // 0.20 (Wunsch Oleksii 28.12.): alle Termine dieses Kunden oben im Fenster – ändern, verschieben, löschen (mit Rückfrage)
+    // und bei vergangenen Terminen gleich hier eintragen, ob sie stattgefunden haben
+    const PAPIERKORB = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M7.5 2.5h5a1 1 0 0 1 1 1V5h3a.9.9 0 1 1 0 1.8h-.7l-.7 9.1a2 2 0 0 1-2 1.8H6.9a2 2 0 0 1-2-1.8l-.7-9.1h-.7a.9.9 0 1 1 0-1.8h3V3.500a1 1 0 0 1 1-1zm.8 2.500h3.400V4.300H8.300zM6 6.800l.7 9a.2.2 0 0 0 .2.200h6.200a.2.2 0 0 0 .2-.200l.7-9zm2.300 1.700c.5 0 .9.4.9.900v4.200a.9.9 0 1 1-1.800 0V9.400c0-.5.4-.9.9-.9zm3.400 0c.5 0 .9.4.9.900v4.200a.9.9 0 1 1-1.800 0V9.400c0-.5.4-.9.9-.9z" fill="currentColor"/></svg>';
+    const stKnopf = (i, k, lang2) => {
+      const e = T.liste[i].e, an = e.status === k;
+      const tx = lang2 ? (k === 'ok' ? t('hat stattgefunden', 'состоялась') : t('ist ausgefallen', 'сорвалась')) : t(ST_TEXT[k][0], ST_TEXT[k][1]);
+      const tip = an ? t('Noch einmal antippen: Angabe wieder entfernen', 'Нажми ещё раз: убрать отметку') : k === 'ok' ? t('Der Termin hat stattgefunden', 'Встреча состоялась') : t('Der Termin ist ausgefallen', 'Встреча сорвалась');
+      return `<button type="button" class="cm-st tm-stk ${k}${an ? ' on' : ''}" data-st="${k}" data-sti="${i}" aria-pressed="${an}" data-tip="${esc(tip)}">${k === 'ok' ? '✓' : '✕'} ${esc(tx)}</button>`;
     };
+    const zeileHtml = i => {
+      const x = T.liste[i], e = x.e, vb = istVorbei(e);
+      return `<li class="${i === T.akt ? 'tm-akt' : ''}${vb ? ' tm-vorbei' : ''}"><span class="tm-z-text">${vb ? '' : '<span class="tm-stern">★</span>'}${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}${geaendert(x) ? ` <span class="tm-geaendert">${esc(t('geändert', 'изменено'))}</span>` : ''}</span>${vb ? `<span class="tm-st-wahl${e.status ? '' : ' offen'}" role="group" aria-label="${esc(t('Hat der Termin stattgefunden?', 'Состоялась ли встреча?'))}">${stKnopf(i, 'ok')}${stKnopf(i, 'aus')}</span>` : ''} <span class="tm-knoepfe"><button type="button" class="btn small tm-edit" data-edit="${i}" aria-label="${esc(festE(x) ? t('Termin ansehen', 'Посмотреть встречу') : t('Termin ändern', 'Изменить встречу'))}" data-tip="${esc(festE(x) ? t('Termin ansehen', 'Посмотреть встречу') : t('Termin ändern oder verschieben: Datum, Uhrzeit, Art, Notiz', 'Изменить или перенести встречу: дата, время, вид, заметка'))}">${festE(x) ? esc(t('Ansehen', 'Смотреть')) : `✎ ${esc(t('Ändern / verschieben', 'Изменить / перенести'))}`}</button>${festE(x) ? '' : `<button type="button" class="del tm-weg" data-weg="${i}" aria-label="${esc(t('Termin löschen', 'Удалить встречу'))}" data-tip="${esc(t('Termin löschen', 'Удалить встречу'))}">${PAPIERKORB}</button>`}</span></li>`;
+    };
+    const VG_KURZ = 3; // so viele vergangene Termine stehen sofort da; die übrigen mit einem Klick
     const listeHtml = () => {
       const kf = T.liste.map((x, i) => i).filter(i => T.liste[i].e && !istVorbei(T.liste[i].e));
-      const vg = T.liste.map((x, i) => i).filter(i => T.liste[i].e && istVorbei(T.liste[i].e)).slice(-3).reverse();
-      return `<div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}${T.akt !== NEU() ? ` <button type="button" class="btn small tm-neu" data-neu>+ ${esc(t('Neuer Termin', 'Новая встреча'))}</button>` : ''}</div>${kf.length ? `<ul>${kf.map(zeileHtml).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}
-          ${vg.length ? `<div class="muted small" style="margin-top:6px">${esc(t('Letzte Termine', 'Прошедшие встречи'))}</div><ul>${vg.map(zeileHtml).join('')}</ul>` : ''}`;
+      const vgAlle = T.liste.map((x, i) => i).filter(i => T.liste[i].e && istVorbei(T.liste[i].e)).reverse();
+      if (!kf.length && !vgAlle.length) return '';
+      const vg = T.alleVg ? vgAlle : vgAlle.slice(0, VG_KURZ);
+      const offen = vgAlle.filter(i => !T.liste[i].e.status).length;
+      return `<div class="tm-alle-kopf"><b>${esc(t(`Alle Termine mit ${name}`, `Все встречи: ${name}`))}</b><span class="muted">${esc(t(`${kf.length} geplant · ${vgAlle.length} vergangen`, `запланировано: ${kf.length} · прошло: ${vgAlle.length}`))}</span>${T.akt !== NEU() ? `<button type="button" class="btn small tm-neu" data-neu>+ ${esc(t('Neuer Termin', 'Новая встреча'))}</button>` : ''}</div>
+          <div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}</div>${kf.length ? `<ul>${kf.map(zeileHtml).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}
+          ${vgAlle.length ? `<div class="muted small tm-vg-kopf">${esc(t('Vergangene Termine', 'Прошедшие встречи'))}${offen ? ` <span class="tm-offen">${esc(t(`${offen} ohne Angabe – stattgefunden oder ausgefallen?`, `без отметки: ${offen} – состоялась или сорвалась?`))}</span>` : ''}</div><ul>${vg.map(zeileHtml).join('')}</ul>${vgAlle.length > VG_KURZ ? `<button type="button" class="btn small tm-mehr" data-allevg>${esc(T.alleVg ? t('Nur die letzten zeigen', 'Показать только последние') : t(`Alle ${vgAlle.length} vergangenen Termine zeigen`, `Показать все прошедшие встречи (${vgAlle.length})`))}</button>` : ''}` : ''}`;
+    };
+    /** Zeile „Der Termin … hat stattgefunden / ist ausgefallen“ unter den Feldern des gewählten vergangenen Termins */
+    const ergebnisHtml = () => {
+      const x = akt(); if (!x.e || !istVorbei(x.e)) return '';
+      return `<span class="cm-lbl">${L('Der Termin …', 'Встреча …')}</span><div class="cm-st-liste">${stKnopf(T.akt, 'ok', true)}${stKnopf(T.akt, 'aus', true)}</div>`;
     };
 
     let box = null, form = null, err = null, btn = null, stand = null, zugEnde = 0;
@@ -1300,7 +1438,9 @@
       sanft(box.querySelector('.tm-info'), festE(x) ? '' : `${esc(x.e ? t('Neu im Wochenplan:', 'Новое время в Wochenplan:') : t('Wird im Wochenplan als „Termin“ eingetragen:', 'Запишется в Wochenplan как «Встреча»:'))} <b>${esc(zeit)}</b>${x.e ? ` <span class="muted">(${esc(t('bisher', 'было'))} ${esc(terminZeit(x.e))})</span>` : ''}${geaendert(x) ? ` <button type="button" class="btn small tm-zurueck" data-zurueck>↺ ${esc(x.e ? t('Änderung verwerfen', 'Отменить изменение') : t('Entwurf verwerfen', 'Сбросить черновик'))}</button>` : ''}<br>${esc(t('Kommentar:', 'Комментарий:'))} <b>${esc(kommentarVon(x)).replace(/\n/g, ' · ')}</b>${x.d.optionen ? `<br>${esc(t('Art:', 'Вид:'))} <b>${esc(optText({ kind: 'termine', optionen: x.d.optionen }))}</b>` : ''}`);
       // Leiste, Liste, weitere Termine in der Woche, Knopf „Speichern“
       sanft(box.querySelector('.tm-tabs-box'), tabsHtml());
-      sanft(box.querySelector('.tm-liste'), listeHtml());
+      { const li = box.querySelector('.tm-liste'), h2 = listeHtml(); sanft(li, h2); li.hidden = !h2; }
+      { const eg = box.querySelector('.tm-ergebnis'), h2 = ergebnisHtml(); sanft(eg, h2); eg.hidden = !h2; }
+      { const wk = box.querySelector('[data-akt-weg]'); if (wk) wk.hidden = !(x.e && !festE(x)); }
       const andere = new Set(Object.values(tabs)).size;
       const hw = box.querySelector('.tm-kunde-hinweis');
       sanft(hw, andere ? `<i class="tm-kunde-farbe"></i>${esc(andere === 1 ? t(`Weiterer Termin mit ${name} in dieser Woche`, `Ещё одна встреча с ${name} на этой неделе`) : t(`Weitere Termine mit ${name} in dieser Woche`, `Другие встречи с ${name} на этой неделе`))}: ${esc(TOUCH ? t('antippen = ändern, Finger halten und ziehen = verschieben, unten am Griff = Dauer.', 'нажми = изменить, задержи палец и тяни = перенести, ручка внизу = длительность.') : t('anklicken = ändern, ziehen = verschieben, unten am Griff = Dauer.', 'клик = изменить, перетащить = перенести, ручка внизу = длительность.'))}` : '');
@@ -1317,7 +1457,7 @@
       const x = T.liste[i], e = x && x.e; if (!e) return;
       if (festE(x)) { toast(sperrText()); return; }
       const sc = scrollStand();
-      const ok = await bestaetigen(t('Termin löschen?', 'Удалить встречу?'), t(`${name}: ${terminZeit(e)}${e.notiz ? ` – ${e.notiz}` : ''}\nDer Termin wird aus dem Wochenplan gelöscht.`, `${name}: ${terminZeit(e)}${e.notiz ? ` – ${e.notiz}` : ''}\nВстреча будет удалена из Wochenplan.`), t('Löschen', 'Удалить'), true);
+      const ok = await bestaetigen(t('Termin löschen?', 'Удалить встречу?'), t(`${name}: ${terminZeit(e)}${terminArt(e) ? ` · ${terminArt(e)}` : ''}${e.notiz ? ` – ${e.notiz}` : ''}\nDer Termin wird aus dem Wochenplan gelöscht. Das lässt sich nicht rückgängig machen.`, `${name}: ${terminZeit(e)}${terminArt(e) ? ` · ${terminArt(e)}` : ''}${e.notiz ? ` – ${e.notiz}` : ''}\nВстреча будет удалена из Wochenplan. Отменить это нельзя.`), t('Termin löschen', 'Удалить встречу'), true);
       if (ok) {
         const us = []; for (let u = e.von; u <= e.bis; u++) us.push(u);
         await call('setUnits', e.year, e.week, us.map(u => ({ day: e.day, u, kind: '', text: '', comment: '' })));
@@ -1328,6 +1468,22 @@
         const war = akt(); T.liste.splice(i, 1); T.akt = T.liste.indexOf(war); if (T.akt < 0) T.akt = NEU(); // die übrigen Entwürfe bleiben
       }
       zeigen(sc);
+    }
+
+    /** 0.20: „stattgefunden / ausgefallen“ gleich hier eintragen – wird sofort gespeichert (auch bei Terminen, die älter als 7 Tage sind) */
+    async function statusSetzen(i, st) {
+      formLesen();
+      const x = T.liste[i], e = x && x.e; if (!e || !istVorbei(e)) return;
+      const neu = e.status === st ? '' : st; // noch einmal antippen = Angabe wieder wegnehmen
+      const tage = await call('getWeekUnits', e.year, e.week), cells = [];
+      for (let u = e.von; u <= e.bis; u++) { const z = tage[e.day][u]; if (z && z.kind === 'termine' && z.contact_uid === c.uid) cells.push(Object.assign({ day: e.day, u }, z, { status: neu })); }
+      if (!cells.length) { toast(t('Dieser Termin steht nicht mehr im Wochenplan.', 'Этой встречи уже нет в Wochenplan.')); return; }
+      await call('setUnits', e.year, e.week, cells);
+      e.status = neu; delete wochen[`${e.year}-${e.week}`];
+      toast(neu === 'ok' ? t('Gespeichert: Termin hat stattgefunden', 'Сохранено: встреча состоялась') : neu === 'aus' ? t('Gespeichert: Termin ist ausgefallen', 'Сохранено: встреча сорвалась') : t('Angabe entfernt', 'Отметка убрана'));
+      await naechsterAbgleichen([c.uid], {}); // ein ausgefallener Termin zählt nicht als letzter Service
+      nachTermin();
+      if (box && box.isConnected) vorschau();
     }
 
     async function speichern(ev) {
@@ -1378,7 +1534,8 @@
       <form class="body form tm-form" id="tmForm">
         ${c.fremd ? `<p class="muted small tm-vm">${esc(t(`Kunde von ${c.fremd.name} (VM). Der Termin kommt in deinen Wochenplan.`, `Клиент ${c.fremd.name} (VM). Встреча записывается в твой Wochenplan.`))}</p>` : ''}
         <div class="tm-tabs-box">${tabsHtml()}</div>
-        ${festE(x) ? `<p class="tm-sperre">${esc(t('Dieser Termin liegt mehr als 7 Tage zurück: er lässt sich nicht mehr ändern oder löschen. Ob er stattgefunden hat, trägst du im Wochenplan ein.', 'Эта встреча была больше 7 дней назад: её уже нельзя изменить или удалить. Состоялась ли она, отмечается в Wochenplan.'))}</p>` : ''}
+        <div class="tm-liste tm-alle" hidden></div>
+        ${festE(x) ? `<p class="tm-sperre">${esc(t('Dieser Termin liegt mehr als 7 Tage zurück: er lässt sich nicht mehr ändern oder löschen – nur noch, ob er stattgefunden hat.', 'Эта встреча была больше 7 дней назад: её уже нельзя изменить или удалить, можно только отметить, состоялась ли она.'))}</p>` : ''}
         ${optHaken(optKeys({ kind: 'termine', optionen: d.optionen }), 'tm-opt-form')}
         <div class="tm-felder">
           <label>${L('Datum', 'Дата')}<input class="inp" type="date" name="datum" value="${esc(d.datum)}" ${zurueck ? `min="${grenze}"${x.letzter ? ` max="${heute}"` : ''}` : `min="${heute}"`} required></label>
@@ -1386,13 +1543,13 @@
           <label>${L('Dauer', 'Длительность')}<select class="inp" name="dauer">${dauern.map(m => `<option value="${m}" ${m === +d.dauer ? 'selected' : ''}>${esc(dauerText(m))}</option>`).join('')}</select></label>
           <label class="tm-notiz">${x.service ? L('Grund (Service)', 'Причина (сервис)') : L('Notiz (optional)', 'Заметка (необязательно)')}<input class="inp" name="notiz" maxlength="200" value="${esc(d.notiz)}" placeholder="${esc(x.service ? t('z. B. Jahresgespräch', 'например: ежегодная встреча') : t('z. B. Baufi-Angebot', 'например: Baufi'))}"></label>
         </div>
+        <div class="tm-ergebnis cm-status" hidden></div>
         <div class="tm-info"></div>
         <div class="err tm-belegt" hidden></div>
         <div class="tm-woche"><div class="tm-woche-kopf"><button type="button" class="btn small" data-kw="-1" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b class="tm-kw"></b><button type="button" class="btn small" data-kw="1" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button><span class="muted small">${esc(TOUCH ? t('Tippe auf eine freie Stelle, um Tag und Uhrzeit zu wählen. Termin verschieben: Finger kurz halten und ziehen; Dauer: unten am Griff ziehen.', 'Нажми на свободное место, чтобы выбрать день и время. Перенести встречу: задержи палец и тяни; длительность: тяни за ручку внизу.') : t('Klick auf eine freie Stelle wählt Tag und Uhrzeit. Termin mit der Maus verschieben; unten am Griff die Dauer ändern.', 'Клик по свободному месту выбирает день и время. Встречу можно перетащить мышью; за ручку внизу меняется длительность.'))}</span></div><div class="tm-woche-grid"></div><div class="tm-kunde-hinweis" hidden></div></div>
-        <div class="tm-liste"></div>
         <div class="err" hidden></div>
       </form>
-      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="tmForm"></button></footer>`, 'wide');
+      <footer><button type="button" class="btn danger tm-akt-weg" data-akt-weg hidden>${PAPIERKORB} ${L('Termin löschen', 'Удалить встречу')}</button><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="tmForm"></button></footer>`, 'wide');
       box.classList.add('tm-box');
       form = box.querySelector('#tmForm'); err = box.querySelector('.err:not(.tm-belegt)'); btn = box.querySelector('button[type=submit]');
       if (festE(x)) form.querySelectorAll('input, select').forEach(el => { el.disabled = true; }); // 0.19: nur ansehen
@@ -1412,8 +1569,11 @@
         const ed = ev.target.closest('[data-edit]'); if (ed) { ev.preventDefault(); wechseln(+ed.dataset.edit); return; }
         if (ev.target.closest('[data-neu]')) { ev.preventDefault(); wechseln(NEU()); return; }
         if (ev.target.closest('[data-zurueck]')) { ev.preventDefault(); akt().d = Object.assign({}, akt().orig); zeigen(scrollStand()); return; }
-        const wg = ev.target.closest('[data-weg]'); if (wg) { ev.preventDefault(); loeschen(+wg.dataset.weg); }
+        const wg = ev.target.closest('[data-weg]'); if (wg) { ev.preventDefault(); loeschen(+wg.dataset.weg); return; }
+        const sb = ev.target.closest('[data-st]'); if (sb) { ev.preventDefault(); statusSetzen(+sb.dataset.sti, sb.dataset.st); return; }
+        if (ev.target.closest('[data-allevg]')) { ev.preventDefault(); T.alleVg = !T.alleVg; vorschau(); }
       });
+      { const wk = box.querySelector('[data-akt-weg]'); if (wk) wk.onclick = () => { if (akt().e) loeschen(T.akt); }; }
       box.querySelectorAll('[data-kw]').forEach(b => b.onclick = () => {
         const [y, mo, d] = form.datum.value.split('-').map(Number); if (!y) return;
         const z = new Date(y, mo - 1, d + 7 * +b.dataset.kw); let k2 = lokalKey(z);
@@ -1701,12 +1861,16 @@
       <div class="ct-fuss">${esc(t(`${f.anzahl} ${f.anzahl === 1 ? 'Nachricht' : 'Nachrichten'}`, `Сообщений: ${f.anzahl}`))}${mehr > 0 ? esc(t(` (${verlauf.length} neueste gezeigt)`, ` (показаны ${verlauf.length} последних)`)) : ''} · ${esc(t('Klick öffnet den Chat', 'Клик открывает чат'))}</div>`;
   };
   /** Rotes Dreieck, Zähler und Vorschau an den Namen setzen (ohne die Tabelle neu zu zeichnen) */
-  function chatDeko() {
+  function chatDeko(zeilen) {
     if (!chatAn() || !CHAT_VIEWS.includes(state.view)) return;
-    document.querySelectorAll(DEKO_ZEILEN).forEach(tr => {
+    (zeilen || document.querySelectorAll(DEKO_ZEILEN)).forEach(tr => {
       const c = zeileKontakt(tr), td = tr.querySelector('td.name-td'); if (!c || !td) return;
       if (!c.fremd && chat.owner !== chatOwner()) return;
       const f = chatEintrag(c), st = chatStatus(f);
+      // 0.20: nur schreiben, was sich geändert hat (bei langen Listen läuft das bei jedem Nachzeichnen)
+      const merk = f ? `${st}|${f.ungelesen || 0}|${f.anzahl || 0}|${f.letzte || ''}|${f.offen == null ? '' : f.offen}` : '';
+      if ((td.dataset.cst || '') === merk) return;
+      td.dataset.cst = merk;
       td.classList.toggle('hat-chat', !!f);
       td.classList.toggle('chat-neu', st === 'neu'); td.classList.toggle('chat-offen', st === 'offen'); td.classList.toggle('chat-ok', st === 'ok');
       if (f) { td.dataset.tip = chatTip(f); td.dataset.note = '1'; } else { delete td.dataset.tip; delete td.dataset.note; }
@@ -1825,7 +1989,7 @@
       await render();
       const c = state.contacts.find(k => k.uid === x.kontakt_uid);
       if (!c) { toast(t('Kontakt nicht gefunden', 'Контакт не найден')); return; }
-      const tr = $(`#ct tr[data-id="${c.id}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600); }
+      const tr = zeileHolen(c.id) || $(`#ct tr[data-id="${c.id}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600); }
       openChat(c);
     } catch (ex) { toast(errText(ex)); }
     finally { busy(b, false); }
@@ -1838,6 +2002,10 @@
   async function viewKunden() {
     const groups = window.Core.PRODUCT_GROUPS;
     const products = groups.flatMap(g => g.items);
+    // 0.20: Tabelle bleibt beim Neuzeichnen (Sortieren, Suchen, Synchronisation) an derselben Stelle stehen – wie im Kontakt-Potenzial
+    const tabKey = 'kunden:' + (ansicht ? ansicht.id : 'ich');
+    const altW = $('#main .tablewrap');
+    const halt = altW && altW.dataset.v === tabKey ? { l: altW.scrollLeft, t: altW.scrollTop, m: $('#main').scrollTop } : null;
     const eigene = await call('listKunden');
     await terminMapLaden(); // Service = Termine im Wochenplan
     const kontaktVon = k => (k.fremd ? vm.kontakte.find(x => x.fid === k.fid) || { uid: k.uid, name: k.name, kunde: 1, fremd: k.fremd, fid: k.fid } : state.contacts.find(x => x.id === k.id));
@@ -1932,6 +2100,15 @@
     const wem = k => t(`Kunde von ${k.fremd.name} (VM) – nur ansehen`, `Клиент ${k.fremd.name} (VM) – только просмотр`);
     const vmnTip = k => [k.fremd ? t(`Kunde von ${k.fremd.name} (VM)`, `Клиент ${k.fremd.name} (VM)`) : t('Wessen Kunde – wird automatisch eingetragen', 'Чей клиент – заполняется автоматически'),
       !k.fremd && k.vm_name && k.vm_name !== k.vmn ? t(`Früher eingetragen: ${k.vm_name}`, `Раньше было вписано: ${k.vm_name}`) : ''].filter(Boolean).join('\n');
+    const kbZeile = (k, i) => `<tr${k.fremd ? ` class="fremd" data-fid="${esc(k.fid)}"` : ` data-id="${k.id}"`}><td class="nr">${i + 1}</td><td class="sl name-td kb-name${chatAn() ? ' zwei' : ''}${k.fremd ? ' mit-vm' : ''}"><b${k.fremd ? ` data-tip="${esc(wem(k))}"` : ''}>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
+          <td><input class="cell vmn" value="${esc(k.vmn)}" readonly tabindex="-1" style="width:100px" data-tip="${esc(vmnTip(k))}"></td>
+          ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
+        </tr>`;
+    // 0.20: lange Liste – nur die Zeilen um den sichtbaren Bereich zeichnen; die drei längsten Namen halten die Namensspalte gleich breit
+    const lang3 = kunden.slice().sort((a, b) => String(b.name || '').length - String(a.name || '').length).slice(0, 3);
+    const vt = zeilenFenster(kunden.length, i => kbZeile(kunden[i], i), 3 + SECT.reduce((a, g) => a + g.cols.length, 0), { puffer: 30, massSpalten: 1,
+      mass: `<td class="name-td kb-name${chatAn() ? ' zwei' : ''}${kunden.some(k => k.fremd) ? ' mit-vm' : ''}"><i>${lang3.map(k => `<b>${esc(k.name)}</b>`).join('<br>')}</i></td>` });
+    state.vt = { view: 'kunden', vt, id: i => kunden.findIndex(k => !k.fremd && k.id === i) };
     $('#main').innerHTML = `
       <div class="head kb-kopf"><div><h1>${L('Kundenbestand', 'Клиентская база')}</h1>${hzu ? '' : `<p class="sub kb-hinweis" style="margin:0">${esc(t('Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.'))}<br><span class="kb-hinweis-zahl">${esc(t('Zahl in der Zeile „Abdeckung“ anklicken: zeigt nur die Kunden ohne dieses Produkt. Noch einmal anklicken: wieder alle.', 'Нажми на число в строке «Покрытие»: покажутся только клиенты без этого продукта. Нажми ещё раз: снова все.'))}</span></p>`}</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small kb-hinw-tgl" id="kbHinw" aria-expanded="${!hzu}"${tipA(hzu ? 'Erklärungen einblenden' : 'Erklärungen ausblenden', hzu ? 'Показать описания' : 'Скрыть описания')}>${esc(hzu ? t('Erklärungen zeigen', 'Показать описания') : t('Erklärungen ausblenden', 'Скрыть описания'))} ${hzu ? '▾' : '▴'}</button></div></div>
@@ -1939,7 +2116,7 @@
         ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
         ${kb.ohne ? `<button class="chip on kb-ohne" id="kbOhne"${tipA('Filter aufheben: wieder alle Kunden zeigen', 'Снять фильтр: снова показать всех клиентов')}>${esc(t(`Ohne ${kb.ohne}`, `Без ${kb.ohne}`))}<span class="n">${kunden.length}</span> ✕</button>` : ''}
         <span class="count">${lang === 'ru' ? `<b>${kunden.length}</b> из ${all.length} клиентов` : `<b>${kunden.length}</b> von ${all.length} Kunden`}</span></div></div>
-      <div class="tablewrap"><table class="grid kb"><thead>
+      <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid kb"><thead>
         <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl kb-name-th" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}${sortKnoepfe(kb, { vm: !!vmKundenZeilen().length, chat: chatAn() })}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
           ${SECT.map((g, si) => g.solo ? `<th rowspan="2" class="sortable v solo ${cc(si, 0)}" data-sort="${esc(g.cols[0].key)}"><span class="vt">${esc(g.cols[0].de)}${sortMark(kb, g.cols[0].key)}</span></th>` : `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
         <tr>${SECT.map((g, si) => g.solo ? '' : g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
@@ -1947,13 +2124,13 @@
         ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
         </tr>
       </thead><tbody>
-        ${kunden.map((k, i) => `<tr${k.fremd ? ` class="fremd" data-fid="${esc(k.fid)}"` : ` data-id="${k.id}"`}><td class="nr">${i + 1}</td><td class="sl name-td kb-name${chatAn() ? ' zwei' : ''}${k.fremd ? ' mit-vm' : ''}"><b${k.fremd ? ` data-tip="${esc(wem(k))}"` : ''}>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
-          <td><input class="cell vmn" value="${esc(k.vmn)}" readonly tabindex="-1" style="width:100px" data-tip="${esc(vmnTip(k))}"></td>
-          ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
-        </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t(kb.ohne && !kb.q ? `Alle Kunden haben ${kb.ohne}.` : 'Keine Kunden für diesen Filter.', kb.ohne && !kb.q ? `${kb.ohne} есть у всех клиентов.` : 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
+        ${vt.html || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t(kb.ohne && !kb.q ? `Alle Kunden haben ${kb.ohne}.` : 'Keine Kunden für diesen Filter.', kb.ohne && !kb.q ? `${kb.ohne} есть у всех клиентов.` : 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
       </tbody></table></div>`;
     const m = $('#main');
-    stickCols(m); stickHead(m); fitTable(m);
+    fitTable(m);
+    vt.start(m.querySelector('table.kb tbody'), neu => { stickNeu(m, neu); chatDeko(neu); terminDekoZeilen(neu); if (ansicht && !ansicht.edit) nurLesenMarkieren(); });
+    stickCols(m); stickHead(m);
+    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; vt.pruefen(); }
     bindSort(m, kb, viewKunden, k => (k.startsWith('p:') || k === 'vip' || /^empf/.test(k) ? -1 : 1));
     sortKnoepfeBinden(m, kb, viewKunden);
     sucheBinden('#kbQ', kb, viewKunden);
@@ -2913,12 +3090,42 @@
       const m = weekMonday(year, week); m.setUTCDate(m.getUTCDate() - 7); const pw = isoWeek(new Date(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate()));
       const prev = await call('getWeekUnits', pw.year, pw.week);
       if (!wochenStunden(prev)) { toast(t('Die Vorwoche ist leer.', 'Прошлая неделя пустая.')); return; }
-      // ohne Kommentare und ohne Kunden. 0.19: auch ohne Art des Termins – BIS_G, Analyse, Beratung, Service gehören zu einem
-      // bestimmten Kunden (Pflicht); der kopierte Termin ist ein freier Platz, Kunde und Art kommen beim Planen dazu
-      const ohne = prev.map(tag => tag.map(z => (wpLeer(z) ? null : { kind: z.kind, text: z.kind === 'termine' && z.contact_uid ? '' : z.text, comment: '', optionen: '' })));
-      if (wocheFest(ohne)) { toast(wocheFestText()); return; }
-      if (!(await ueberschreibenFragen(t(`die Vorwoche (${kwText(pw.year, pw.week)})`, `прошлая неделя (${kwText(pw.year, pw.week)})`)))) return;
-      await call('setWeekReplace', year, week, ohne); toast(t('Vorwoche kopiert (ohne Kommentare, Kunden und Art der Termine)', 'Прошлая неделя скопирована (без комментариев, клиентов и вида встреч)')); nachWochenAenderung();
+      // 0.20 (Wunsch Oleksii 28.12.): alles kommt mit (auch Kommentare) – außer Terminen mit Kunden; das wird vorher gesagt.
+      // Termine mit Kunden, die in dieser Woche schon stehen, bleiben stehen. Ein Termin ohne Kunden kommt als freier Platz mit
+      // (ohne Art: BIS_G, Analyse, Beratung, Service gehören zu einem bestimmten Kunden).
+      const kp = window.Core.wpKopie(prev, tage);
+      const vw = kwText(pw.year, pw.week), zw = kwText(year, week), n = kp.ohne.length, nb = kp.bleiben.length;
+      if (!kp.kopiert) {
+        toast(t(`In der Vorwoche stehen nur Termine mit Kunden (${n}). Die werden nicht kopiert – es gibt nichts zu kopieren.`, `В прошлой неделе только встречи с клиентами (${n}). Они не копируются, поэтому копировать нечего.`));
+        return;
+      }
+      if (wocheFest(kp.tage)) { toast(wocheFestText()); return; }
+      if (n || kp.ersetzt) {
+        const WT = lang === 'ru' ? WT_RU : WT_DE;
+        const zeile = x => { const k2 = tagKey(pw.year, pw.week, x.day), art = optText({ kind: 'termine', optionen: x.optionen }); return `• ${WT[x.day]} ${k2.slice(8, 10)}.${k2.slice(5, 7)}. · ${uSpanne(x.von, x.bis)} · ${x.text || t('Kunde', 'клиент')}${art ? ` · ${art}` : ''}`; };
+        const MAX = 8, liste = kp.ohne.slice(0, MAX).map(zeile).join('\n') + (n > MAX ? `\n${t(`… und ${n - MAX} weitere`, `… и ещё ${n - MAX}`)}` : '');
+        const stdAlt = tage.reduce((a2, tag) => a2 + tag.reduce((b2, z, u) => b2 + (wpLeer(z) || (z.kind === 'termine' && z.contact_uid) ? 0 : uStd(u)), 0), 0);
+        const de = [`Alles aus der ${vw} wird in die ${zw} kopiert – außer Terminen mit Kunden.`], ru = [`Откуда: ${vw}. Куда: ${zw}.\nКопируется всё, кроме встреч с клиентами.`];
+        if (n) {
+          de.push(`${n === 1 ? 'Nicht kopiert wird 1 Termin mit Kunden' : `Nicht kopiert werden ${n} Termine mit Kunden`}:\n${liste}`, 'Termine mit Kunden trägst du für die neue Woche neu ein.');
+          ru.push(`Не копируются встречи с клиентами (${n}):\n${liste}`, 'Встречи с клиентами для новой недели записываются заново.');
+        }
+        if (kp.ersetzt) {
+          de.push(`In der ${zw} ist schon ${stdText(stdAlt)} geplant: diese Einträge werden durch die Vorwoche ersetzt.${nb ? ` Die Termine mit Kunden dort (${nb}) bleiben stehen.` : ''}`);
+          ru.push(`В этой неделе уже запланировано ${stdText(stdAlt)}: эти записи будут заменены прошлой неделей.${nb ? ` Встречи с клиентами в этой неделе (${nb}) остаются.` : ''}`);
+        }
+        const ok1 = await bestaetigen(t('Vorwoche kopieren?', 'Скопировать прошлую неделю?'), t(de.join('\n\n'), ru.join('\n\n')), kp.ersetzt ? t('Weiter', 'Дальше') : t('Kopieren', 'Скопировать'), !!kp.ersetzt);
+        if (!ok1) return;
+        if (kp.ersetzt) {
+          const ok2 = await bestaetigen(t('Wirklich überschreiben?', 'Точно перезаписать?'),
+            t('Die jetzigen Einträge dieser Woche gehen verloren – auch ihre Kommentare. Nur Termine mit Kunden bleiben stehen. Das lässt sich nicht rückgängig machen.', 'Текущие записи этой недели будут утрачены вместе с комментариями. Остаются только встречи с клиентами. Отменить это нельзя.'),
+            t('Ja, überschreiben', 'Да, перезаписать'), true, 900);
+          if (!ok2) return;
+        }
+      }
+      await call('setWeekReplace', year, week, kp.tage);
+      toast(n ? t(`Vorwoche kopiert – ohne Termine mit Kunden (${n} nicht kopiert)`, `Прошлая неделя скопирована без встреч с клиентами (не скопировано: ${n})`) : t('Vorwoche kopiert', 'Прошлая неделя скопирована'));
+      nachWochenAenderung();
     };
     $('#wClear').onclick = async () => {
       if (!stunden) { toast(t('Die Woche ist schon leer.', 'Неделя уже пустая.')); return; }
@@ -3081,7 +3288,7 @@
           <div class="cm-fest-info"><b>${esc(cellLabel(c0))}</b>${art ? ` <span class="tm-art">${esc(art)}</span>` : ''}${kd && kd.name !== cellLabel(c0) ? ` · ${esc(kd.name)}` : ''}</div>
           ${c0.comment ? `<div class="cm-fest-komm">${esc(c0.comment)}</div>` : ''}
           <div class="cm-status"><span class="cm-lbl">${L('Der Termin …', 'Встреча …')}</span><div class="cm-st-liste"></div></div>
-          <div class="cm-foot"><span></span><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
+          <div class="cm-foot"><span>${kd ? `<button type="button" class="btn small cm-alle" data-alle>${L('Alle Termine dieses Kunden …', 'Все встречи этого клиента …')}</button>` : ''}</span><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
         document.body.appendChild(menu); zeichne();
         const rb = rahmen(d, a0, b0), mw = menu.offsetWidth, mh = menu.offsetHeight;
         let x = rb.left + rb.width + 6, y = rb.top;
@@ -3101,6 +3308,7 @@
             if (c0.contact_uid) naechsterAbgleichen([c0.contact_uid], {});
             return;
           }
+          if (ev.target.closest('[data-alle]') && kd) { closeCellMenu(); openTermin(kd, { termin: { key: tagKey(year, week, d), von: a0 } }); return; } // 0.20: alle Termine dieses Kunden
           if (ev.target.closest('[data-done]')) closeCellMenu();
         });
         cellMenuCommit = async () => {};
@@ -3112,7 +3320,7 @@
         const pflicht = optKeys(cur).length > 0;
         return `<div class="cm-kunde${pflicht && !cur.contact_uid ? ' fehlt' : ''}"><span class="cm-lbl">${L('Kunde', 'Клиент')}${pflicht ? ` <em>${esc(t('Pflicht', 'обязательно'))}</em>` : ''}</span>
           <div class="cm-kunde-z"><button type="button" class="btn small cm-kunde-btn${cur.contact_uid ? ' hat' : ''}" data-kunde${tipA(cur.contact_uid ? 'Anderen Kunden wählen' : 'Kunden aus dem Kontakt-Potenzial wählen', cur.contact_uid ? 'Выбрать другого клиента' : 'Выбрать клиента из Kontakt-Potenzial')}>${cur.contact_uid ? esc(name) : esc(t('Kunden wählen …', 'Выбрать клиента …'))}</button>${cur.contact_uid && !pflicht ? `<button type="button" class="btn small cm-kunde-weg" data-kunde-weg aria-label="${esc(t('Kunde entfernen', 'Убрать клиента'))}"${tipA('Kunde entfernen', 'Убрать клиента')}>✕</button>` : ''}</div>
-          ${cur.contact_uid ? '' : `<small class="muted">${esc(t('Bei BIS_G, Analyse, Beratung und Service muss ein Kunde gewählt sein.', 'Для BIS_G, Analyse, Beratung и Service клиент обязателен.'))}</small>`}</div>`;
+          ${cur.contact_uid ? (kd && c0 && c0.kind === 'termine' && c0.contact_uid === cur.contact_uid ? `<button type="button" class="btn small cm-alle" data-alle>${L('Alle Termine dieses Kunden …', 'Все встречи этого клиента …')}</button>` : '') : `<small class="muted">${esc(t('Bei BIS_G, Analyse, Beratung und Service muss ein Kunde gewählt sein.', 'Для BIS_G, Analyse, Beratung и Service клиент обязателен.'))}</small>`}</div>`;
       };
       const terminZusatz = () => optHaken(optKeys(cur)) + kundeHtml();
       // 0.18: bei einem vergangenen Termin – hat er stattgefunden oder ist er ausgefallen?
@@ -3236,6 +3444,12 @@
           cur.status = cur.status === sb.dataset.st ? '' : sb.dataset.st;
           menu.querySelector('.cm-status').innerHTML = stHtml();
           await commit(); return;
+        }
+        if (ev.target.closest('[data-alle]')) { // 0.20: Fenster mit allen Terminen dieses Kunden (ändern, verschieben, löschen, Ergebnis)
+          const kd = kontaktZuUid(cur.contact_uid); if (!kd) return;
+          await commit(); closeCellMenu();
+          openTermin(kd, { termin: { key: tagKey(year, week, d), von: a } });
+          return;
         }
         if (ev.target.closest('[data-teil]')) { await commit(); openCellMenu(d, r, teil.a, teil.b); return; }
         if (ev.target.closest('[data-clear]')) {
@@ -3654,7 +3868,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.19.1', 'Прототип 0.19.1'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.20.0', 'Прототип 0.20.0'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">

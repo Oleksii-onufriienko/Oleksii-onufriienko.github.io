@@ -733,6 +733,45 @@
     finally { this._umsatzPause = pause; this.run('ROLLBACK TO wp_probe'); this.run('RELEASE wp_probe'); }
     return this._umsatzWechsel(vorher, nachher).map(w => { const o = Object.assign({}, w); delete o.ids; return o; });
   };
+  /** 0.20 (Wunsch Oleksii 28.12.): eine Woche in eine andere kopieren – alles außer Terminen mit Kunden.
+   *  quelle, ziel: 7 × 46 Einheiten (getWeekUnits). Kopiert werden alle Einträge mit Text und Kommentar; ein Termin ohne Kunden
+   *  kommt als freier „Termin“ mit (ohne Art – BIS_G, Analyse, Beratung, Service gehören zu einem Kunden – und ohne Ergebnis).
+   *  Termine mit Kunden der Quelle bleiben weg; Termine mit Kunden, die in der Zielwoche schon stehen, bleiben, wie sie sind.
+   *  Ergebnis: { tage (für setWeekReplace), ohne: nicht kopierte Termine, bleiben: Termine der Zielwoche, die stehen bleiben
+   *  (je { day, von, bis, text, contact_uid, optionen }), kopiert: Zahl der kopierten Einheiten, ersetzt: Zahl der Einheiten
+   *  der Zielwoche, die dabei verschwinden oder überschrieben werden } */
+  Core.wpKopie = function (quelle, ziel) {
+    const leer = z => !z || (!z.kind && !z.text && !z.comment);
+    const mitKunde = z => !!z && z.kind === 'termine' && !!z.contact_uid;
+    const bloecke = (tage, d, liste) => {
+      let l = null;
+      for (let u = 0; u < WP_U; u++) {
+        const z = tage[d] && tage[d][u];
+        if (!mitKunde(z)) { l = null; continue; }
+        // „Vor 09:00“ (0) und „Nach 20:00“ (45) sind eigene Felder; sonst gehören gleiche Viertelstunden hintereinander zusammen
+        if (l && u !== 45 && l.bis === u - 1 && l.von !== 0 && l.contact_uid === z.contact_uid && l.comment === (z.comment || '')) { l.bis = u; continue; }
+        l = { day: d, von: u, bis: u, text: z.text || '', contact_uid: z.contact_uid, optionen: wpOptionen(z.optionen), comment: z.comment || '' };
+        liste.push(l);
+      }
+    };
+    const tage = [], ohne = [], bleiben = [];
+    let kopiert = 0, ersetzt = 0;
+    for (let d = 0; d < 7; d++) {
+      bloecke(quelle || [], d, ohne); bloecke(ziel || [], d, bleiben);
+      const tag = [];
+      for (let u = 0; u < WP_U; u++) {
+        const q = quelle && quelle[d] && quelle[d][u], zz = ziel && ziel[d] && ziel[d][u];
+        if (mitKunde(zz)) { tag.push(wpZelle(zz)); continue; } // steht schon in der Zielwoche: bleibt
+        const neu = leer(q) || mitKunde(q) ? null : wpZelle({ kind: q.kind, text: q.text, comment: q.comment });
+        if (neu) kopiert++;
+        if (!leer(zz) && !wpGleich(wpZelle(zz), neu)) ersetzt++;
+        tag.push(neu);
+      }
+      tage.push(tag);
+    }
+    const kurz = l => l.map(x => ({ day: x.day, von: x.von, bis: x.bis, text: x.text, contact_uid: x.contact_uid, optionen: x.optionen }));
+    return { tage, ohne: kurz(ohne), bleiben: kurz(bleiben), kopiert, ersetzt };
+  };
   /** Ganze Woche ersetzen (Vorwoche kopieren, Beispielwoche): tage = 7 × 46 Einheiten */
   Core.prototype.setWeekReplace = function (year, week, tage) {
     const neu = Array.from({ length: 7 }, (_, d) => Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; }));
