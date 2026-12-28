@@ -709,6 +709,30 @@
     this._umsatzAusTerminen(vorher);
     return true;
   };
+  /** 0.19.1: mehrere Wochen in einem Schritt (Termin wandert in eine andere Woche): schritte = [[year, week, cells], …].
+   *  Ganz oder gar nicht; die Umsatzplanung wird erst am Ende angeglichen – so erkennt sie den Monatswechsel als Umzug. */
+  Core.prototype.setUnitsMehr = function (schritte) {
+    const vorher = this._terminMonate(), pause = this._umsatzPause;
+    this.run('SAVEPOINT wp_mehr');
+    this._umsatzPause = true;
+    try { for (const s of schritte || []) this.setUnits(s[0], s[1], s[2]); }
+    catch (e) { this._umsatzPause = pause; this.run('ROLLBACK TO wp_mehr'); this.run('RELEASE wp_mehr'); throw e; }
+    this._umsatzPause = pause;
+    this._umsatzAusTerminen(vorher);
+    this.run('RELEASE wp_mehr');
+    return true;
+  };
+  /** 0.19.1: Probelauf – was würden diese Schritte in der Umsatzplanung verschieben? Es wird nichts gespeichert.
+   *  Gibt die Wechsel zurück (siehe _umsatzWechsel), [] = kein Kunde wechselt den Monat. */
+  Core.prototype.umsatzWechselPruefen = function (schritte) {
+    const vorher = this._terminMonate(), pause = this._umsatzPause;
+    let nachher = vorher;
+    this.run('SAVEPOINT wp_probe');
+    this._umsatzPause = true;
+    try { for (const s of schritte || []) this.setUnits(s[0], s[1], s[2]); nachher = this._terminMonate(); }
+    finally { this._umsatzPause = pause; this.run('ROLLBACK TO wp_probe'); this.run('RELEASE wp_probe'); }
+    return this._umsatzWechsel(vorher, nachher).map(w => { const o = Object.assign({}, w); delete o.ids; return o; });
+  };
   /** Ganze Woche ersetzen (Vorwoche kopieren, Beispielwoche): tage = 7 × 46 Einheiten */
   Core.prototype.setWeekReplace = function (year, week, tage) {
     const neu = Array.from({ length: 7 }, (_, d) => Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; }));
@@ -734,23 +758,81 @@
   /** Kontakt und Monat mit mindestens einem solchen Termin: Set aus 'uid|JJJJ|M' */
   Core.prototype._terminMonate = function () {
     const out = new Set();
-    for (const r of this.all("SELECT DISTINCT year, week, day, contact_uid, optionen FROM wochenplan WHERE kind = 'termine' AND contact_uid <> '' AND optionen <> ''")) {
+    out.menge = new Map(); // 0.19.1: 'uid|JJJJ|M' → Viertelstunden solcher Termine (daran ist ein Umzug in einen Monat zu erkennen, in dem der Kunde schon einen Termin hat)
+    for (const r of this.all("SELECT year, week, day, slot, contact_uid, optionen FROM wochenplan WHERE kind = 'termine' AND contact_uid <> '' AND optionen <> ''")) {
       if (!(r.day >= 0 && r.day <= 6)) continue;
       const o = wpOptionen(r.optionen).split(',');
       if (!WP_UMSATZ_OPT.some(k => o.includes(k))) continue;
-      const d = wpDatum(r.year, r.week, r.day);
-      out.add(`${r.contact_uid}|${d.y}|${d.m}`);
+      const d = wpDatum(r.year, r.week, r.day), k = `${r.contact_uid}|${d.y}|${d.m}`;
+      out.add(k);
+      out.menge.set(k, (out.menge.get(k) || 0) + wpSlotEinheiten(r.slot).length);
     }
     return out;
+  };
+  /** 0.19.1 (Wunsch Oleksii 28.12.): Ein Termin wechselt den Monat → die Zeile des Kunden zieht mit um.
+   *  Aus „vorher / nachher“ (je _terminMonate()) die Wechsel je Kontakt: ein Monat fällt weg, in einem anderen kommt
+   *  Termin-Zeit dazu – auch wenn der Kunde dort schon einen Termin hat (mehrere: der Reihe nach gepaart).
+   *  Nur wo der Kunde im alten Monat eine Zeile hat.
+   *  [{ uid, name, vonYear, vonMonth, nachYear, nachMonth, zeilen, ids, policiert, pot, leer, zielDa }] */
+  Core.prototype._umsatzWechsel = function (vorher, nachher) {
+    const weg = {}, neu = {};
+    const teil = (k, o) => { const [uid, y, m] = k.split('|'); (o[uid] = o[uid] || []).push({ y: +y, m: +m }); };
+    const zahl = (s, k) => (s.menge ? s.menge.get(k) || 0 : s.has(k) ? 1 : 0);
+    for (const k of vorher) if (!nachher.has(k)) teil(k, weg);
+    for (const k of nachher) if (zahl(nachher, k) > zahl(vorher, k)) teil(k, neu);
+    const ord = (a, b) => a.y - b.y || a.m - b.m, out = [];
+    for (const uid of Object.keys(weg)) {
+      if (!neu[uid]) continue;
+      const c = this.one('SELECT name FROM contacts WHERE uid=?', [uid]); if (!c) continue; // nur eigene Kontakte
+      const a = weg[uid].sort(ord), b = neu[uid].sort(ord);
+      for (let i = 0; i < Math.min(a.length, b.length); i++) {
+        const rows = this.all('SELECT id, policiert, pot, produkte FROM umsatz WHERE year=? AND month=? AND contact_uid=? ORDER BY id', [a[i].y, a[i].m, uid]);
+        if (!rows.length) continue;
+        const pol = rund2(rows.reduce((s, r) => s + (r.policiert || 0), 0)), pot = rund2(rows.reduce((s, r) => s + (r.pot || 0), 0));
+        out.push({ uid, name: String(c.name || '').trim(), vonYear: a[i].y, vonMonth: a[i].m, nachYear: b[i].y, nachMonth: b[i].m, zeilen: rows.length, ids: rows.map(r => r.id),
+          policiert: pol, pot, leer: !pol && !pot && rows.every(r => !r.produkte),
+          zielDa: !!this.one('SELECT id FROM umsatz WHERE year=? AND month=? AND contact_uid=? LIMIT 1', [b[i].y, b[i].m, uid]) });
+      }
+    }
+    return out;
+  };
+  /** Zeilen eines Wechsels in den neuen Monat setzen. Steht der Kunde dort schon (gleiche Art): eine leere Zeile dort weicht,
+   *  sonst werden die Zahlen dazugerechnet – nichts geht verloren, nichts steht doppelt. */
+  Core.prototype._umsatzUmziehen = function (w) {
+    const leer = r => !(r.policiert > 0) && !(r.pot > 0) && !r.produkte;
+    for (const id of w.ids) {
+      const u = this.one('SELECT * FROM umsatz WHERE id=?', [id]); if (!u) continue;
+      const z = this.one("SELECT * FROM umsatz WHERE year=? AND month=? AND contact_uid=? AND COALESCE(art,'')=? ORDER BY id LIMIT 1", [w.nachYear, w.nachMonth, w.uid, u.art || '']);
+      if (z && !leer(z) && !leer(u)) {
+        const U = umsatzProdukte(u), Z = umsatzProdukte(z), pol = Object.assign({}, Z.pol), pot = Object.assign({}, Z.pot);
+        for (const [p, v] of Object.entries(U.pol)) pol[p] = rund2((pol[p] || 0) + v);
+        for (const [p, v] of Object.entries(U.pot)) pot[p] = rund2((pot[p] || 0) + v);
+        this.saveUmsatz({ id: z.id, policiert: rund2((z.policiert || 0) + (u.policiert || 0)), pot: rund2((z.pot || 0) + (u.pot || 0)), produkte: { pol, pot } });
+        this.run('DELETE FROM umsatz WHERE id=?', [id]);
+      } else if (z && leer(u)) this.run('DELETE FROM umsatz WHERE id=?', [id]); // dort steht er schon: die leere Zeile wird nicht gebraucht
+      else {
+        if (z) this.run('DELETE FROM umsatz WHERE id=?', [z.id]);
+        this.saveUmsatz({ id, year: w.nachYear, month: w.nachMonth });
+      }
+    }
   };
   /** Nach einer Änderung im Wochenplan: Zeilen anlegen bzw. unberührte, selbst angelegte Zeilen wieder entfernen.
    *  vorher: _terminMonate() vor der Änderung. Was angelegt wurde, merkt sich der Kern für umsatzAutoNeu(). */
   Core.prototype._umsatzAusTerminen = function (vorher) {
+    if (this._umsatzPause) return; // setUnitsMehr / Probelauf: erst am Ende
     const nachher = this._terminMonate();
+    const merk = (uid, name, y, m) => { this._umsatzZiel = { uid, name, year: +y, month: +m }; };
+    // 0.19.1: der Termin wechselt den Monat → die Zeile des Kunden zieht mit um (mit allem, was eingetragen ist)
+    for (const w of this._umsatzWechsel(vorher, nachher)) {
+      this._umsatzUmziehen(w);
+      merk(w.uid, w.name, w.nachYear, w.nachMonth);
+      (this._umsatzUmzug = this._umsatzUmzug || []).push({ name: w.name, vonYear: w.vonYear, vonMonth: w.vonMonth, year: w.nachYear, month: w.nachMonth, policiert: w.policiert, pot: w.pot });
+    }
     for (const k of nachher) {
       if (vorher.has(k)) continue;
       const [uid, y, m] = k.split('|');
       const c = this.one('SELECT id, name FROM contacts WHERE uid=?', [uid]); if (!c) continue; // nur eigene Kontakte
+      merk(uid, String(c.name || '').trim(), y, m);
       if (this.one('SELECT id FROM umsatz WHERE year=? AND month=? AND contact_uid=? LIMIT 1', [+y, +m, uid])) continue;
       // Zeile von vor 0.18 nur mit dem Namen (und der Name gehört zu genau diesem Kontakt): verknüpfen statt doppeln
       const name = String(c.name || '').trim();
@@ -768,6 +850,13 @@
   };
   /** Zeilen, die seit dem letzten Aufruf von selbst in der Umsatzplanung angelegt wurden: [{name, year, month}] (für den Hinweis) */
   Core.prototype.umsatzAutoNeu = function () { const l = this._umsatzNeu || []; this._umsatzNeu = []; return l; };
+  /** 0.19.1: dasselbe mit allem, was die Oberfläche braucht – { neu: [{name, year, month}], umzug: [{name, vonYear, vonMonth,
+   *  year, month, policiert, pot}], ziel: {uid, name, year, month} | null }. ziel = wo der Kunde des letzten Termins jetzt steht. */
+  Core.prototype.umsatzAutoStand = function () {
+    const o = { neu: this.umsatzAutoNeu(), umzug: this._umsatzUmzug || [], ziel: this._umsatzZiel || null };
+    this._umsatzUmzug = []; this._umsatzZiel = null;
+    return o;
+  };
   /** Alle Termine mit Kontakt (für „Termin planen“) als Einheiten: [{year, week, day, u, text, comment, contact_uid, optionen}] */
   Core.prototype.kontaktTermine = function () {
     const out = [], gesehen = new Set();

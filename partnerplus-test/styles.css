@@ -1086,7 +1086,27 @@ table.grid.picktbl.kwtbl { min-width: 640px; }
 .uziel-hand.ueber { color: #c92a2a; font-weight: 600; }
 .uziel-eigen { font-size: 11px; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
 .uziel-eigen.auto { color: var(--ink-3); }
-.uauto { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); line-height: 0; color: #c99a00; cursor: help; }
+i.uauto { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); line-height: 0; color: #c99a00; cursor: help; }
+/* 0.19.1: Umsatzplanung – am Kunden der Kalender (mit dem Tag des Termins im Monat) und die Nachrichten */
+.grid.utab td.ukunde.mit-k input.cell { padding-right: 44px; }
+.grid.utab td.ukunde.mit-k.mit-chat input.cell { padding-right: 66px; }
+.grid.utab td.ukunde .chat-btn { right: 20px; }
+.grid.utab td.ukunde .termin-btn.u-termin { right: 20px; display: inline-flex; align-items: center; gap: 3px; line-height: 1; font: inherit; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid.utab td.ukunde.mit-chat .termin-btn.u-termin { right: 42px; }
+.termin-btn.u-termin .ut-tag:empty { display: none; }
+.termin-btn.u-termin.mit-tag { opacity: 1; color: #8a6a00; background: #fff6cc; padding: 2px 6px 2px 4px; border-radius: 999px; }
+.termin-btn.u-termin.mit-tag:hover { background: #ffec99; color: #6b5200; }
+.termin-btn.u-termin.mit-tag.vorbei { color: var(--ink-3); background: var(--surface-2, rgba(0,0,0,.06)); }
+.termin-btn.u-termin.hat-termin::after { right: auto; left: 12px; top: 0; }
+.termin-btn.u-termin.mit-tag::after { display: none; }
+:root[data-theme="dark"] .termin-btn.u-termin.mit-tag { color: #ffe066; background: #3d3410; }
+:root[data-theme="dark"] .termin-btn.u-termin.mit-tag.vorbei { color: var(--ink-3); background: rgba(255,255,255,.08); }
+@media (pointer: coarse) {
+  .grid.utab td.ukunde .chat-btn { right: 18px; }
+  .grid.utab td.ukunde.mit-chat .termin-btn.u-termin { right: 46px; }
+  .grid.utab td.ukunde.mit-k input.cell { padding-right: 50px; } .grid.utab td.ukunde.mit-k.mit-chat input.cell { padding-right: 78px; }
+  .termin-btn.u-termin.mit-tag { padding: 5px 8px 5px 6px; }
+}
 .grid.utab td.ukunde.mit-auto input.cell { padding-right: 40px; }
 .grid.utab tr.u-neu td { background-color: var(--accent-soft); transition: background-color .4s; }
 /* Wochenplan: Kunde am Termin */
@@ -1105,3 +1125,17 @@ table.grid.picktbl.kwtbl { min-width: 640px; }
 .cm-fest-komm { font-size: 12px; color: var(--ink-2); white-space: pre-line; max-height: 90px; overflow: auto; }
 .cm-opt.gesperrt { opacity: .45; cursor: not-allowed; }
 .wp-grid.edit .wpb.wp-fest { cursor: default; }
+
+/* 0.19.1 (Wunsch Oleksii 28.12.): Suchfeld in Kontakt-Potenzial, Kundenbestand und Potenzial FFG gleich – links, direkt über der Tabelle */
+.toolbar.tab-leiste { margin-bottom: 8px; flex-wrap: nowrap; align-items: flex-end; gap: 10px; }
+.toolbar.tab-leiste .search.tab-suche { width: 200px; padding: 5px 9px; flex: 0 0 auto; }
+/* der Rest der Zeile (Filter, Zähler) darf umbrechen – die Suche bleibt unten links an der Tabelle */
+.toolbar.tab-leiste .tab-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 30px; }
+.toolbar.tab-leiste .tab-rest .count { margin-left: auto; white-space: nowrap; }
+.toolbar.tab-leiste .tab-rest .ffg-treffer { margin-left: 0; }
+.toolbar.tab-leiste .tab-rest #fVor { margin-left: auto; }
+.toolbar.ffg-stand { margin-bottom: 8px; }
+.kp-filter .kp-zeile.tab-leiste { margin-bottom: 0; gap: 10px; }
+.kp-filter .kp-zeile.tab-leiste .tab-rest { gap: 5px; }
+.kp-filter .kp-zeile.tab-leiste #reset { margin-left: 4px; }
+@media (max-width: 560px) { .toolbar.tab-leiste { flex-wrap: wrap; } .toolbar.tab-leiste .search.tab-suche { width: 100%; } }
