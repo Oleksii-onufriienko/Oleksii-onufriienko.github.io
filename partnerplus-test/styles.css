@@ -496,7 +496,8 @@ body.nurlesen #main .head .btn.primary:not(#pNew) { display: none; }
 
 /* ---------- Testsystem: deutliche Kennzeichnung (nur im Bau --ziel test) ---------- */
 .testband { display: none; }
-body.umgebung-test { --testband: calc(24px + env(safe-area-inset-top, 0px)); }
+/* flow-root: sonst rutscht der Abstand von #app aus dem body heraus und die Seite ist 24 px zu hoch (0.21) */
+body.umgebung-test { --testband: calc(24px + env(safe-area-inset-top, 0px)); display: flow-root; }
 body.umgebung-test .testband { display: flex; align-items: center; justify-content: center; position: fixed; top: 0; left: 0; right: 0; z-index: 1000; height: var(--testband); padding: env(safe-area-inset-top, 0px) 12px 0; box-sizing: border-box; background: repeating-linear-gradient(-45deg, #e8590c 0 14px, #d9480f 14px 28px); color: #fff; font: 700 12px/1 var(--font); letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 body.umgebung-test #app { margin-top: var(--testband); height: calc(100vh - var(--testband)); height: calc(100dvh - var(--testband)); }
 body.umgebung-test .brand .logo { background: #d9480f; }
@@ -1181,3 +1182,73 @@ i.uauto { position: absolute; right: 22px; top: 50%; transform: translateY(-50%)
 }
 .cm-alle { justify-self: start; align-self: start; margin-top: 4px; color: var(--accent); }
 .cm-kunde .cm-alle { display: block; }
+
+/* ---------- 0.21: „Angelegt“ und „Alter“ im Kontakt-Potenzial ---------- */
+.grid td.dat-td { padding: 0 7px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid td.alter-td { cursor: pointer; }
+.alter-btn { display: block; width: 100%; min-height: 26px; box-sizing: border-box; padding: 4px 6px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--ink); font: inherit; text-align: right; font-variant-numeric: tabular-nums; cursor: pointer; }
+span.alter-btn, .grid tr.fremd td.alter-td, body.nurlesen .alter-btn { cursor: default; }
+button.alter-btn:hover { border-color: var(--line); }
+button.alter-btn:focus-visible { outline: none; border-color: var(--accent); background: var(--field); }
+.altermenu { width: 268px; }
+.al-zeile { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
+.al-zeile #gebDatum { width: 128px; } .al-zeile #alterCa { width: 64px; }
+.al-zeile #gebErg { font-weight: 600; color: var(--ink); }
+.al-oder { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--ink-3); }
+.al-oder::before, .al-oder::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.al-err { margin: 0; font-size: 12px; color: var(--bad); }
+
+/* ---------- 0.21: Geburtstage oben, links neben „Synchronisiert“ ---------- */
+.geb { position: relative; display: flex; align-items: center; }
+.geb-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); border-radius: 999px; padding: 4px 10px; min-height: 29px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.geb-btn:hover, .geb-btn[aria-expanded="true"] { background: var(--surface-2); color: var(--ink); }
+.geb-btn svg { display: block; flex: none; }
+.geb-btn em { font-style: normal; }
+.geb-btn.heute { background: #fff0f6; border-color: #f3a6c4; color: #a61e4d; font-weight: 650; }
+.geb-menu { position: absolute; right: 0; top: calc(100% + 10px); width: 320px; max-width: calc(100vw - 24px); max-height: min(70vh, 560px); display: flex; flex-direction: column; background: var(--surface); color: var(--ink); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 14px 36px rgba(0,0,0,.18); padding: 10px 12px; z-index: 60; }
+.geb-kopf { display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px; }
+.geb-kopf b { font-size: 14px; } .geb-kopf small { color: var(--ink-3); }
+.geb-liste { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; }
+.geb-tag { padding: 6px 0; border-top: 1px solid var(--line); }
+.geb-tag.heute { background: #fff0f6; border: 1px solid #f7c6d9; border-radius: 8px; padding: 6px 8px; margin: 0 0 6px; }
+.geb-tag.vorbei + .geb-tag.heute { margin-top: 4px; }
+.geb-tag.heute + .geb-tag { border-top: 0; }
+.geb-tk { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.geb-tk span { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.geb-tag.heute .geb-tk b { color: #a61e4d; }
+.geb-z button { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 4px 0 1px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.geb-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.geb-z button:hover .geb-name, .geb-danach button:hover { text-decoration: underline; }
+.geb-z i { flex: none; font-style: normal; font-size: 9px; font-weight: 800; color: #fff; background: var(--fremd-nr); border-radius: 4px; padding: 1px 4px; align-self: center; }
+.geb-wird { margin-left: auto; flex: none; color: var(--ink-2); font-size: 12px; }
+.geb-z a { display: inline-block; padding: 0 0 3px; font-size: 12px; color: var(--accent); text-decoration: none; font-variant-numeric: tabular-nums; }
+.geb-keine { font-size: 12px; color: var(--ink-3); padding-top: 2px; }
+.geb-leer { margin: 0 0 4px; font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
+.geb-danach { border-top: 1px solid var(--line); padding: 8px 0 0; font-size: 12px; color: var(--ink-2); }
+.geb-danach button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; }
+.geb-fuss { padding-top: 6px; font-size: 11px; color: var(--ink-3); }
+:root[data-theme="dark"] .geb-btn.heute, :root[data-theme="dark"] .geb-tag.heute { background: #3a1f2b; border-color: #7a3552; }
+:root[data-theme="dark"] .geb-btn.heute, :root[data-theme="dark"] .geb-tag.heute .geb-tk b { color: #ffb3cf; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .geb-btn.heute, :root:not([data-theme="light"]) .geb-tag.heute { background: #3a1f2b; border-color: #7a3552; }
+  :root:not([data-theme="light"]) .geb-btn.heute, :root:not([data-theme="light"]) .geb-tag.heute .geb-tk b { color: #ffb3cf; }
+}
+@media (pointer: coarse) {
+  .geb-btn { padding: 6px 12px; min-height: 33px; } .alter-btn { min-height: 34px; font-size: 16px; }
+  .altermenu { width: 290px; } .al-zeile #gebDatum { width: 142px; }
+  .geb-z button { padding: 7px 0 3px; font-size: 14px; } .geb-z a { padding: 3px 0 7px; font-size: 13px; } .geb-danach button { padding: 5px 0; }
+}
+@media (max-width: 760px) {
+  .geb-btn { border-color: transparent; padding: 6px 8px; } .geb-btn em { display: none; }
+  .geb-menu { position: fixed; top: calc(var(--testband, 0px) + 58px); left: 12px; right: 12px; width: auto; }
+}
+
+/* ---------- 0.21: offenes Potenzial übertragen – Monat je Zeile ---------- */
+.ausw-alle { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px 6px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+.ausw-z { display: flex; align-items: center; gap: 10px; border-radius: 6px; padding-right: 4px; }
+.ausw-z + .ausw-z { border-top: 1px solid var(--line); border-radius: 0; }
+.ausw-z .check { flex: 1; min-width: 0; }
+.ausw-z select.inp, .ausw-alle select.inp { flex: none; width: 150px; }
+.ausw-z select.inp:disabled { opacity: .4; }
+@media (pointer: coarse) { .ausw-z select.inp, .ausw-alle select.inp { width: 172px; } }
+@media (max-width: 480px) { .ausw-z { flex-wrap: wrap; padding-bottom: 6px; } .ausw-z .check { flex-basis: 100%; } .ausw-z select.inp { margin-left: 28px; } }

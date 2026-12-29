@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.20.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.21.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -525,7 +525,7 @@
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.20.0', 'Прототип 0.20.0');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.21.0', 'Прототип 0.21.0');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀<span class="seg-t"> ${esc(t('Hell', 'Светлая'))}</span></button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾<span class="seg-t"> ${esc(t('Dunkel', 'Тёмная'))}</span></button>`;
     renderSeiteZu();
@@ -585,6 +585,7 @@
   function refreshNav() {
     const c = state.contacts;
     renderNav({ kontakte: c.length, kunden: c.filter(x => x.kunde).length });
+    renderGeb(); // 0.21: Geburtstage oben
   }
   async function render() {
     if (info.anmeldung) { renderAnmeldung(); return; }
@@ -748,10 +749,19 @@
       },
     };
   }
-  /** Zeile eines eigenen Kontakts in der gezeigten Liste – in einer langen Liste wird sie bei Bedarf erst gezeichnet (0.20) */
-  function zeileHolen(id) {
-    const v = state.vt; if (!v || v.view !== state.view || !v.vt.aktiv) return null;
-    const i = v.id(id); return i < 0 ? null : v.vt.zeige(i);
+  /** Zeile eines eigenen Kontakts in der gezeigten Liste – in einer langen Liste wird sie bei Bedarf erst gezeichnet (0.20);
+   *  fid statt id: Kunde meiner VM (0.21) */
+  function zeileHolen(id, fid) {
+    const v = state.vt; if (!v || v.view !== state.view || !v.vt.aktiv || (fid && !v.fid)) return null;
+    const i = fid ? v.fid(fid) : v.id(id); return i < 0 ? null : v.vt.zeige(i);
+  }
+  /** Zeile in die Mitte der Tabelle holen und kurz hervorheben. Gescrollt wird die Tabelle, nicht die ganze Seite (0.21) –
+   *  nur auf schmalen Bildschirmen, wo die Seite selbst scrollt, hilft scrollIntoView nach */
+  function zeileZeigen(tr) {
+    const w = tr.closest('.tablewrap');
+    if (w) { const a = tr.getBoundingClientRect(), b = w.getBoundingClientRect(); w.scrollTop += a.top - b.top - (b.height - a.height) / 2; }
+    const r = tr.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) tr.scrollIntoView({ block: 'center' });
+    tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600);
   }
   const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
   function armDelete(btn, action) {
@@ -823,8 +833,10 @@
   // =====================================================================
   const COLS = [
     { f: 'name', de: 'Name, Vorname', ru: 'Фамилия, имя', t: 'text', w: 200, ex: 'Mustermann, Max', tipDe: 'Nachname, Vorname', tipRu: 'Фамилия, имя' },
+    // 0.21 (Wunsch Oleksii 29.12.2026): wann der Kontakt ins System kam – von selbst gesetzt, nicht änderbar
+    { f: 'created_at', de: 'Angelegt', ru: 'Создан', t: 'dat', w: 84, ex: '15.01.2026', tipDe: 'An diesem Tag kam der Kontakt ins System – automatisch, nicht änderbar', tipRu: 'В этот день контакт появился в системе: ставится автоматически, изменить нельзя' },
     { f: 'selektion', de: 'Selektion', ru: 'Селекция', t: 'sel', w: 112, ex: 'dots', tipDe: 'Kreise anklicken – siehe Legende unten', tipRu: 'Нажмите на кружки, расшифровка внизу' },
-    { f: 'alter_', de: 'Alter', ru: 'Возраст', t: 'num', w: 52, ex: '25' },
+    { f: 'alter_', de: 'Alter', ru: 'Возраст', t: 'alter', w: 52, ex: '25', tipDe: 'Antippen: Geburtsdatum oder ungefähres Alter eintragen', tipRu: 'Нажми: дата рождения или примерный возраст' },
     { f: 'beruf', de: 'Beruf / Ausbildung', ru: 'Профессия / образование', t: 'text', w: 140, ex: 'Ingenieur' },
     { f: 'taetigkeit', de: 'Aktuelle Tätigkeit', ru: 'Текущая работа', t: 'text', w: 140, ex: 'Hausmeister' },
     { f: 'bezug', de: 'Bezug zur Person', ru: 'Кем приходится', t: 'text', w: 120, ex: 'Bruder', tipDe: 'Woher kennst du die Person?', tipRu: 'Откуда вы знакомы?' },
@@ -862,6 +874,14 @@
     { id: 'heissohne', de: 'Heiß ohne Termin', ru: 'Горячие без встречи', test: c => !c.fremd && (c.selektion || '').includes('R') && !(c.uid && kuenftig(terminMap[c.uid]).length),
       tipDe: 'Selektion „Heiß“ (rot) und kein kommender Termin im Wochenplan', tipRu: 'Селекция «Горячий» (красный) и нет будущей встречи в Wochenplan' },
   ];
+  /** Text einer Spalte für die Suche. Datumsangaben zählen nur, wenn nach einem Datum gesucht wird („15.03“) –
+   *  sonst fände „26“ jeden Kontakt, der 2026 angelegt wurde (0.21) */
+  const spaltenText = (c, col, q) => {
+    const datum = /\d\.|\.\d/.test(q);
+    if (col.t === 'dat') return datum ? angelegtText(c) : '';
+    if (col.t === 'alter') { const a = window.Core.kontaktAlter(c); return `${a == null ? '' : a}${datum && c.geburtsdatum ? ' ' + fmtDatum(c.geburtsdatum) : ''}`; }
+    return String(c[col.f] == null ? '' : c[col.f]);
+  };
   function filtered() {
     const f = state.f;
     const vmz = vmZeilen(), vmNur = vmz.length ? f.vmNur : '';
@@ -871,7 +891,7 @@
       for (const id of f.chips) if (!CHIPS.find(x => x.id === id).test(c)) return false;
       for (const k of f.colors) if (!(c.selektion || '').includes(k)) return false;
       if (f.ref && (c.empf_von || '').trim() !== f.ref) return false;
-      if (f.q) { const q = f.q.toLowerCase(); if (!COLS.some(col => String(c[col.f] == null ? '' : c[col.f]).toLowerCase().includes(q))) return false; }
+      if (f.q) { const q = f.q.toLowerCase(); if (!COLS.some(col => spaltenText(c, col, q).toLowerCase().includes(q))) return false; }
       return true;
     });
     if (f.sort === 'vmq') {
@@ -890,6 +910,7 @@
       const k = f.sort;
       rows = rows.slice().sort((a, b) => {
         let x = a[k], y = b[k];
+        if (k === 'alter_') { x = window.Core.kontaktAlter(a); y = window.Core.kontaktAlter(b); } // 0.21: das angezeigte Alter
         if (k === 'selektion') { x = (x || '').length; y = (y || '').length; }
         if (typeof x === 'number' || typeof y === 'number') return ((x || 0) - (y || 0)) * f.dir;
         return String(x || '').localeCompare(String(y || ''), 'de') * f.dir;
@@ -922,6 +943,20 @@
   const fmtDatum = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : (d || ''); };
   const bisText = c => [fmtDatum(c.bis_datum), BIS_ORTE.filter(o => bisOrte(c).includes(o.key)).map(o => o.label).join(', ')].filter(Boolean).join(' · ');
   const bisTd = c => `<td class="c bis-td"${c.bis && bisHatDaten(c) ? ` data-tip="${esc('BIS: ' + bisText(c))}"` : ''}>${xBtn('bis', c.bis)}${c.bis && bisHatDaten(c) ? '<i class="bis-mk"></i>' : ''}</td>`;
+  // ---------- 0.21 (Wunsch Oleksii 29.12.2026): angelegt am, Alter aus dem Geburtsdatum ----------
+  const angelegtText = c => { const d = window.Core.angelegtAm(c); return d ? fmtDatum(lokalKey(d)) : ''; };
+  function angelegtTd(c) {
+    const d = window.Core.angelegtAm(c); if (!d) return '<td class="dat-td"></td>';
+    const uhr = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    return `<td class="dat-td" data-tip="${esc(t(`Im System seit ${angelegtText(c)}, ${uhr} Uhr`, `В системе с ${angelegtText(c)}, ${uhr}`))}">${esc(angelegtText(c))}</td>`;
+  }
+  const alterTip = c => (c.geburtsdatum ? `${t('Geburtsdatum:', 'Дата рождения:')} ${fmtDatum(c.geburtsdatum)}` : t('Kein genaues Geburtsdatum', 'Нет точной даты рождения'));
+  /** Zelle „Alter“: gezeigt wird immer das Alter; Überfahren zeigt das Geburtsdatum, Antippen öffnet die Eingabe */
+  function alterTd(c) {
+    const a = window.Core.kontaktAlter(c), wert = a == null ? '' : esc(a);
+    if (c.fremd) return `<td class="alter-td" data-tip="${esc(alterTip(c))}"><span class="alter-btn">${wert}</span></td>`;
+    return `<td class="alter-td" data-tip="${esc(alterTip(c))}"><button class="alter-btn" data-alter aria-label="${esc(`${t('Alter', 'Возраст')}: ${wert || t('nicht eingetragen', 'не указан')}`)}">${wert}</button></td>`;
+  }
   const CAL_SVG = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M6 2.2a.9.9 0 0 1 .9.9V4h6.2v-.9a.9.9 0 1 1 1.8 0V4h.6A2.5 2.5 0 0 1 18 6.5v8A2.5 2.5 0 0 1 15.5 17h-11A2.5 2.5 0 0 1 2 14.5v-8A2.5 2.5 0 0 1 4.5 4h.6v-.9a.9.9 0 0 1 .9-.9zM3.8 8.5v6c0 .4.3.7.7.7h11c.4 0 .7-.3.7-.7v-6zm2.2 1.8h2.4v2.2H6z" fill="currentColor"/></svg>';
   // Termine nur in den eigenen Daten (der Wochenplan gehört mir). 0.15.2: auch mit Kunden meiner VM – sie sind auch meine Kunden
   const terminAn = () => !ansicht;
@@ -948,11 +983,13 @@
         const cb = chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '';
         return `<td class="sl name-td mit-vm${tb && cb ? ' zwei' : ''}" style="min-width:${col.w}px"><input class="cell" data-f="name" value="${esc(v)}" readonly tabindex="-1" data-tip="${esc(wem)}">${vmIc(c)}${tb}${cb}</td>`;
       }
+      if (col.t === 'dat') return angelegtTd(c);
+      if (col.t === 'alter') return alterTd(c);
       if (col.f === 'bis') return `<td class="c bis-td"${c.bis && bisHatDaten(c) ? ` data-tip="${esc('BIS: ' + bisText(c))}"` : ''}>${roX(c.bis)}${c.bis && bisHatDaten(c) ? '<i class="bis-mk"></i>' : ''}</td>`;
       if (col.t === 'x') return `<td class="c">${roX(v)}</td>`;
       if (col.t === 'sel') return `<td>${dots(c.selektion || '', false)}</td>`;
       const voll = col.f === 'bemerkungen' && v ? ` data-tip="${esc(v)}" data-note="1" data-voll="1"` : '';
-      return `<td style="min-width:${col.w}px"><input class="cell${col.t === 'num' ? ' num' : ''}" value="${esc(v == null ? '' : v)}" readonly tabindex="-1"${voll}></td>`;
+      return `<td style="min-width:${col.w}px"><input class="cell" value="${esc(v == null ? '' : v)}" readonly tabindex="-1"${voll}></td>`;
     }).join('')}<td></td></tr>`;
   }
   function contactRow(c, i) {
@@ -960,6 +997,8 @@
     return `<tr data-id="${c.id}"><td class="nr sl">${i + 1}</td>${COLS.map(col => {
       const v = c[col.f];
       if (col.f === 'bis') return bisTd(c);
+      if (col.t === 'dat') return angelegtTd(c);
+      if (col.t === 'alter') return alterTd(c);
       if (col.f === 'name') {
         // 0.15: Kalender = Termin planen (trägt in den Wochenplan ein), daneben Nachrichten
         const tb = terminKnopf();
@@ -968,11 +1007,10 @@
       }
       if (col.t === 'x') return `<td class="c">${xBtn(col.f, v)}</td>`;
       if (col.t === 'sel') return `<td>${dots(c.selektion || '', true)}</td>`;
-      const cls = col.t === 'num' ? 'cell num' : 'cell';
       const list = col.t === 'ref' ? ' list="refs"' : '';
       // Bemerkungen (0.14.6): Überfahren zeigt den ganzen Text, wenn er nicht ins Feld passt
       const voll = col.f === 'bemerkungen' && v ? ` data-tip="${esc(v)}" data-note="1" data-voll="1"` : '';
-      return `<td class="${col.f === 'name' ? 'sl' : ''}" style="min-width:${col.w}px"><input class="${cls}" data-f="${col.f}" value="${esc(v)}"${list}${col.t === 'num' ? ' inputmode="numeric"' : ''}${voll}></td>`;
+      return `<td class="${col.f === 'name' ? 'sl' : ''}" style="min-width:${col.w}px"><input class="cell" data-f="${col.f}" value="${esc(v)}"${list}${voll}></td>`;
     }).join('')}<td>${delBtn('data-delc')}</td></tr>`;
   }
   async function viewKontakte() {
@@ -996,7 +1034,7 @@
     const sub = t('Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.');
     // 0.20: lange Liste – nur die Zeilen um den sichtbaren Bereich zeichnen
     const vt = zeilenFenster(rows.length, i => contactRow(rows[i], i), COLS.length + 2);
-    state.vt = { view: 'kontakte', vt, id: i => rows.findIndex(c => !c.fremd && c.id === i) };
+    state.vt = { view: 'kontakte', vt, id: i => rows.findIndex(c => !c.fremd && c.id === i), fid: x => rows.findIndex(c => c.fid === x) };
     $('#main').innerHTML = `
       <div class="head kompakt"><div class="kp-titel"><h1>${L('Kontakt-Potenzial', 'Потенциал контактов')}</h1><span class="kp-sub" data-tip="${esc(sub)}" data-voll="1">${esc(sub)}</span></div>
         <div class="kp-knoepfe"><button class="btn kp-tgl${zu && aktiv ? ' on' : ''}" id="kpTgl" aria-expanded="${!zu}"${tipA(zu ? 'Filter einblenden' : 'Filter ausblenden', zu ? 'Показать фильтры' : 'Скрыть фильтры')}>${esc(t('Filter', 'Фильтры'))}${zu && aktiv ? ` (${aktiv})` : ''} ${zu ? '▾' : '▴'}</button><button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button></div></div>
@@ -1015,7 +1053,7 @@
         </div>
       </div>
       <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
-        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' ? sortKnoepfe(f, { vm: !!vmZeilen().length, chat: chatAn() }) : ''}</th>`).join('')}<th></th>
+        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}"${col.t === 'dat' || col.t === 'alter' ? ` style="min-width:${col.w}px"` : ''}>${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' ? sortKnoepfe(f, { vm: !!vmZeilen().length, chat: chatAn() }) : ''}</th>`).join('')}<th></th>
       </tr></thead><tbody>
         ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots(SEL.map(s => s.key).join(''), false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
         ${vt.html || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
@@ -1057,7 +1095,7 @@
     tbody.addEventListener('change', async e => {
       const inp = e.target.closest('input[data-f]'); if (!inp) return;
       const id = +inp.closest('tr').dataset.id; const fld = inp.dataset.f;
-      let val = inp.value.trim(); if (fld === 'alter_') val = val === '' ? null : parseInt(val, 10) || null;
+      const val = inp.value.trim();
       const upd = await call('saveContact', { id, [fld]: val });
       Object.assign(state.contacts.find(c => c.id === id), upd);
       refreshNav();
@@ -1077,6 +1115,7 @@
       if (ansicht && !ansicht.edit && e.target.closest('input[data-f="name"]') && chatAn()) { openChat(c); return; }
       const xb = e.target.closest('[data-x]');
       if (xb && xb.dataset.x === 'bis') { bisKlick(c, xb.closest('td')); return; }
+      if (e.target.closest('td.alter-td')) { openAlterMenu(c, e.target.closest('td.alter-td')); return; }
       if (xb) {
         const fld = xb.dataset.x; const v = c[fld] ? 0 : 1;
         if (!v) { // 0.19 (Wunsch Oleksii 27.12.): eine vorhandene Markierung nie ohne Nachfrage entfernen
@@ -1765,6 +1804,95 @@
     menu.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'bisDatum') { ev.preventDefault(); menu.querySelector('[data-bis="ok"]').click(); } });
   }
 
+  // ---------- Alter: Geburtsdatum oder ungefähres Alter (0.21, Wunsch Oleksii 29.12.2026) ----------
+  /** Zahl mit dem passenden russischen Wort: 1 год, 2 года, 5 лет */
+  const ruWort = (n, eins, zwei, fuenf) => { const a = n % 100, b = n % 10; return a > 10 && a < 20 ? fuenf : b === 1 ? eins : b > 1 && b < 5 ? zwei : fuenf; };
+  const jahreText = n => `${n} ${t(n === 1 ? 'Jahr' : 'Jahre', ruWort(n, 'год', 'года', 'лет'))}`;
+  function openAlterMenu(c, td) {
+    if (ansicht && !ansicht.edit) { toast(t(ERR.nur_lesen[0], ERR.nur_lesen[1])); return; }
+    closeCellMenu();
+    const menu = document.createElement('div'); menu.className = 'cellmenu altermenu'; menu.id = 'cellmenu';
+    menu.innerHTML = `<div class="cm-head">${esc(t('Alter', 'Возраст'))} · ${esc(c.name || t('ohne Namen', 'без имени'))}</div>
+      <label class="cm-lbl" for="gebDatum">${L('Genaues Geburtsdatum', 'Точная дата рождения')}</label>
+      <div class="al-zeile"><input class="inp" id="gebDatum" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="${esc(t('TT.MM.JJJJ', 'ДД.ММ.ГГГГ'))}" value="${esc(fmtDatum(c.geburtsdatum))}"><span id="gebErg"></span></div>
+      <div class="al-oder"><span>${L('oder', 'или')}</span></div>
+      <label class="cm-lbl" for="alterCa">${L('Nur das Alter, ungefähr', 'Только возраст, примерно')}</label>
+      <div class="al-zeile"><input class="inp" id="alterCa" inputmode="numeric" autocomplete="off" maxlength="3" value="${esc(c.geburtsdatum || c.alter_ == null ? '' : c.alter_)}"><span>${esc(t('Jahre', 'лет'))}</span></div>
+      <p class="al-err" id="alterErr" hidden></p>
+      <div class="cm-foot"><button class="btn small" data-al="abbr">${L('Abbrechen', 'Отмена')}</button><button class="btn small primary" data-al="ok">${L('Speichern', 'Сохранить')}</button></div>`;
+    document.body.appendChild(menu);
+    const rc = td.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let x = rc.right + 6, y = rc.top;
+    if (x + mw > innerWidth - 8) x = Math.max(8, rc.left - mw - 6);
+    if (y + mh > innerHeight - 8) y = Math.max(8, innerHeight - mh - 8);
+    menu.style.left = x + 'px'; menu.style.top = y + 'px';
+    const dat = menu.querySelector('#gebDatum'), ca = menu.querySelector('#alterCa'), erg = menu.querySelector('#gebErg'), err = menu.querySelector('#alterErr');
+    const fehler = txt => { err.textContent = txt; err.hidden = !txt; };
+    const zeigen = () => {
+      const iso = /\d{4}$/.test(dat.value.trim()) || /^\d{4}-/.test(dat.value.trim()) || document.activeElement !== dat ? window.Core.geburtsdatumLesen(dat.value) : '';
+      erg.textContent = iso ? jahreText(window.Core.alterAus(iso)) : '';
+    };
+    /** Eingabe lesen: { gleich } · { fehler } · { werte } (was gespeichert wird) */
+    const lesen = () => {
+      const d = dat.value.trim(), a = ca.value.trim();
+      if (d) {
+        const iso = window.Core.geburtsdatumLesen(d);
+        if (!iso) return { fehler: t('Dieses Datum gibt es nicht. Bitte so eingeben: 15.03.1985', 'Такой даты нет. Введи так: 15.03.1985') };
+        return iso === c.geburtsdatum ? { gleich: true } : { werte: { geburtsdatum: iso } };
+      }
+      if (a && !(/^\d{1,3}$/.test(a) && +a <= 120)) return { fehler: t('Bitte das Alter als Zahl eingeben, höchstens 120.', 'Введи возраст цифрой, не больше 120.') };
+      const n = a ? +a : null;
+      return !c.geburtsdatum && n === (c.alter_ == null ? null : c.alter_) ? { gleich: true } : { werte: { geburtsdatum: '', alter_: n } };
+    };
+    const speichern = async werte => {
+      Object.assign(c, await call('saveContact', Object.assign({ id: c.id }, werte)));
+      const z = $(`#ct tr[data-id="${c.id}"] td.alter-td`);
+      if (z) { const n = document.createElement('tbody'); n.innerHTML = `<tr>${alterTd(c)}</tr>`; z.replaceWith(n.querySelector('td')); }
+      refreshNav();
+    };
+    /** ein gespeichertes Geburtsdatum verschwindet nie ohne Nachfrage (wie bei allen Markierungen seit 0.19) */
+    const nimmtDatumWeg = w => !!c.geburtsdatum && w.geburtsdatum === '';
+    const fertig = async () => {
+      const r = lesen();
+      if (r.fehler) { fehler(r.fehler); return; }
+      closeCellMenu();
+      if (r.werte && nimmtDatumWeg(r.werte)) {
+        const alt = fmtDatum(c.geburtsdatum), n = r.werte.alter_;
+        if (!(await bestaetigen(t('Geburtsdatum entfernen?', 'Удалить дату рождения?'),
+          t(`${c.name || 'ohne Namen'}: Das Geburtsdatum ${alt} wird entfernt.${n == null ? '' : ` Es bleibt nur das ungefähre Alter: ${jahreText(n)}.`}`,
+            `${c.name || 'без имени'}: дата рождения ${alt} будет удалена.${n == null ? '' : ` Останется только примерный возраст: ${jahreText(n)}.`}`), t('Entfernen', 'Удалить'), true))) return;
+      }
+      if (r.werte) await speichern(r.werte);
+      const b = $(`#ct tr[data-id="${c.id}"] [data-alter]`); if (b && !TOUCH) b.focus({ preventScroll: true });
+    };
+    // Tippen neben das Fenster: ein gültiger neuer Wert wird gespeichert; ein gespeichertes Geburtsdatum bleibt dabei immer stehen
+    cellMenuCommit = async () => {
+      const r = lesen();
+      if (r.fehler) toast(t('Alter nicht gespeichert: ', 'Возраст не сохранён: ') + r.fehler);
+      else if (r.werte && !nimmtDatumWeg(r.werte)) await speichern(r.werte);
+    };
+    dat.addEventListener('input', ev => {
+      // Punkte setzen sich beim Tippen von selbst: 15031985 → 15.03.1985
+      let v = dat.value.replace(/[,/ ]/g, '.').replace(/\.{2,}/g, '.');
+      if (!/^delete/.test(ev.inputType || '') && dat.selectionStart === dat.value.length) {
+        if (/^\d{5,8}$/.test(v)) v = `${v.slice(0, 2)}.${v.slice(2, 4)}.${v.slice(4)}`;
+        else if (/^\d{2}$/.test(v) || /^\d{1,2}\.\d{2}$/.test(v)) v += '.';
+      }
+      if (v !== dat.value) dat.value = v;
+      if (v) ca.value = '';
+      fehler(''); zeigen();
+    });
+    dat.addEventListener('blur', () => { const iso = window.Core.geburtsdatumLesen(dat.value); if (iso) dat.value = fmtDatum(iso); zeigen(); });
+    ca.addEventListener('input', () => { const v = ca.value.replace(/\D/g, ''); if (v !== ca.value) ca.value = v; if (v) { dat.value = ''; zeigen(); } fehler(''); });
+    menu.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-al]'); if (!b) return;
+      if (b.dataset.al === 'ok') fertig(); else closeCellMenu();
+    });
+    menu.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); fertig(); } });
+    zeigen();
+    if (!TOUCH) { const f = !c.geburtsdatum && c.alter_ != null ? ca : dat; f.focus(); f.select(); }
+  }
+
   // ---------- Nachrichten zu Kunden (0.14) ----------
   // Ein Faden je Kunde: der Partner selbst und seine Betreuer darüber schreiben hinein. Nur mit Anmeldung (online).
   const chatAn = () => !!(cloud && api && api.mode === 'web' && window.PPCloud);
@@ -1811,6 +1939,7 @@
         if (vmBezug() !== bezug) return;
         const sig = JSON.stringify([kontakte, kunden, vm.chat]);
         vm.ids = meine.map(p => p.id); vm.kontakte = kontakte; vm.kunden = kunden; vm.zeit = Date.now();
+        renderGeb();
         if (sig !== vm.sig) {
           vm.sig = sig;
           if (['kontakte', 'kunden', 'auswertung'].includes(state.view) && !editing()) render();
@@ -1989,7 +2118,7 @@
       await render();
       const c = state.contacts.find(k => k.uid === x.kontakt_uid);
       if (!c) { toast(t('Kontakt nicht gefunden', 'Контакт не найден')); return; }
-      const tr = zeileHolen(c.id) || $(`#ct tr[data-id="${c.id}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600); }
+      const tr = zeileHolen(c.id) || $(`#ct tr[data-id="${c.id}"]`); if (tr) zeileZeigen(tr);
       openChat(c);
     } catch (ex) { toast(errText(ex)); }
     finally { busy(b, false); }
@@ -2506,20 +2635,35 @@
     if (w.bis) { const b = teil(w.bis), vm = b.m === 1 ? 12 : b.m - 1, vy = b.m === 1 ? b.y - 1 : b.y; s += t(` bis ${MONTHS_DE[vm - 1]} ${vy}`, ` по ${MONTHS_RU[vm - 1].toLowerCase()} ${vy}`); }
     return s;
   }
-  /** Liste zum Ankreuzen (alles vorgewählt): gibt die gewählten ids zurück – oder null bei „Abbrechen“ */
-  function auswahlFragen(titel, text, items, ok) {
+  /** Liste zum Ankreuzen (alles vorgewählt): gibt die gewählten ids zurück – oder null bei „Abbrechen“.
+   *  monate (0.21): [{ year, month }] – dann hat jede Zeile rechts einen Monat zur Wahl (vorgewählt der erste), oben einer für alle;
+   *  zurück kommen [{ id, year, month }] */
+  function auswahlFragen(titel, text, items, ok, monate) {
+    const mName = m => `${t(MONTHS_DE[m.month - 1], MONTHS_RU[m.month - 1])} ${m.year}`;
+    const wahl = (attr, name) => `<select class="inp" ${attr} aria-label="${esc(name)}">${monate.map((m, i) => `<option value="${i}">${esc(mName(m))}</option>`).join('')}</select>`;
     return new Promise(res => {
       const box = modal(`<header><b>${esc(titel)}</b><button class="btn small" data-close>✕</button></header>
         <div class="body form"><p style="white-space:pre-line">${esc(text)}</p>
-          <div class="ausw">${items.map(i => `<label class="check"><input type="checkbox" data-aw="${esc(i.id)}" checked><span><b>${esc(i.label)}</b>${i.sub ? ` <small class="muted">${esc(i.sub)}</small>` : ''}</span></label>`).join('')}</div></div>
+          ${monate && items.length > 1 ? `<div class="ausw-alle"><span>${L('Monat für alle', 'Месяц для всех')}</span>${wahl('data-awalle', t('Monat für alle', 'Месяц для всех'))}</div>` : ''}
+          <div class="ausw${monate ? ' mit-monat' : ''}">${items.map(i => { const h2 = `<label class="check"><input type="checkbox" data-aw="${esc(i.id)}" checked><span><b>${esc(i.label)}</b>${i.sub ? ` <small class="muted">${esc(i.sub)}</small>` : ''}</span></label>`; return monate ? `<div class="ausw-z">${h2}${wahl(`data-awm="${esc(i.id)}"`, `${t('Monat', 'Месяц')}: ${i.label}`)}</div>` : h2; }).join('')}</div></div>
         <footer><span class="muted ausw-n" style="margin-right:auto"></span><button class="btn" data-a="nein">${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="ja">${esc(ok)}</button></footer>`, 'mid');
       let fertig = false;
       const fin = v => { if (fertig) return; fertig = true; closeModal(); res(v); };
       const gewaehlt = () => [...box.querySelectorAll('input[data-aw]:checked')].map(i => i.dataset.aw);
+      const monatVon = id => [...box.querySelectorAll('select[data-awm]')].find(x => x.dataset.awm === id);
+      const alleM = box.querySelector('select[data-awalle]');
+      if (monate) {
+        box.querySelector('.body').addEventListener('change', e => {
+          if (e.target === alleM) box.querySelectorAll('select[data-awm]').forEach(x => { x.value = alleM.value; });
+          else if (e.target.matches('select[data-awm]') && alleM) { // unterschiedliche Monate: oben steht nichts
+            const w = new Set([...box.querySelectorAll('select[data-awm]')].map(x => x.value)); alleM.selectedIndex = w.size === 1 ? +[...w][0] : -1;
+          } else if (e.target.matches('input[data-aw]')) monatVon(e.target.dataset.aw).disabled = !e.target.checked;
+        });
+      }
       const ja = box.querySelector('[data-a=ja]');
       const zaehlen = () => { const n = gewaehlt().length; box.querySelector('.ausw-n').textContent = t(`${n} von ${items.length} gewählt`, `выбрано ${n} из ${items.length}`); ja.disabled = !n; };
       box.querySelector('.ausw').addEventListener('change', zaehlen); zaehlen();
-      ja.onclick = () => fin(gewaehlt());
+      ja.onclick = () => fin(monate ? gewaehlt().map(id => Object.assign({ id }, monate[+monatVon(id).value])) : gewaehlt());
       box.querySelector('[data-a=nein]').onclick = () => fin(null);
       box.querySelector('[data-close]').onclick = () => fin(null);
     });
@@ -2565,7 +2709,8 @@
     // ---- offenes Potenzial dieses Monats → nächster Monat (0.18) ----
     const offen = rows.map(u => ({ u, off: window.Core.umsatzOffen(u) })).filter(x => x.off.summe > 0);
     const offenSumme = uRund(offen.reduce((a, x) => a + x.off.summe, 0));
-    const nM = mo === 12 ? 1 : mo + 1, nJ = mo === 12 ? y + 1 : y;
+    // Zielmonate (0.21): der nächste Monat (vorgewählt) und die folgenden, bis ein Jahr voraus – aber nur Jahre, die sich hier öffnen lassen
+    const zielMonate = Array.from({ length: 12 }, (_, i) => ({ year: y + Math.floor((mo + i) / 12), month: (mo + i) % 12 + 1 })).filter((m, i) => !i || m.year <= now.getFullYear() + 1);
     const giltZeile = (key, w) => `<small class="kv-ab" data-gilt="${key}">${esc(uGiltText(w))}${w.ab ? ` · <button class="lnk" data-alle="${key}">${esc(t('für alle Monate', 'для всех месяцев'))}</button>` : ''}</small>`;
     $('#main').innerHTML = `
       ${head('Umsatzplanung', 'Планирование оборота', 'Pro Monat: Kunde, policierte Einheiten und Potenzial. Das Jahr auf einen Blick oben.', 'По месяцам: клиент, оформленные единицы (Einheiten) и потенциал. Весь год — на графике сверху.', yearSel())}
@@ -2581,7 +2726,7 @@
         <label class="uziel-m"><b>${L('Ziel', 'Цель')} ${esc(mon(mo - 1))}</b><input class="inp" id="zielMonat" inputmode="decimal" value="${zEigen ? esc(fmt(zEigen)) : ''}" placeholder="${zMonat ? esc(fmt(zMonat)) : '–'}" data-tip="${esc(t('Eigene Zahl = Ziel für diesen Monat; das Jahresziel bleibt, der Rest verteilt sich neu auf die Monate ohne eigene Zahl. Leer = dieser Monat bekommt wieder seinen Anteil am Rest.', 'Своя цифра = цель на этот месяц; цель на год остаётся, остаток заново делится между месяцами без своей цифры. Пусто = месяц снова получает свою долю остатка.'))}"> KE</label>${zEigen ? `<span class="uziel-eigen"${tipA('Von Hand eingetragen', 'Введено вручную')}>${esc(t('von Hand', 'вручную'))}</span>` : zJahr && zi.anzahlEigen ? `<span class="uziel-eigen auto"${tipA('Aus dem Jahresziel berechnet', 'Рассчитано из цели на год')}>${esc(t('berechnet', 'рассчитано'))}</span>` : ''}
         <span class="uziel-ist">${esc(t('policiert', 'оформлено'))} <b>${fmt(sp)}</b>${zMonat ? ` · ${fehltMonat ? `${esc(t('fehlt', 'не хватает'))} <b>${fmt(fehltMonat)}</b>` : `<b class="gut">${esc(t('Ziel geschafft', 'цель достигнута'))}</b>`}` : ''}</span>
         ${zMonat ? `<div class="progress" data-tip="${fmt(sp)} / ${fmt(zMonat)} KE"><div style="width:${Math.min(100, sp / zMonat * 100)}%"></div></div>` : ''}
-        ${offenSumme ? `<button class="btn small" id="uVor" style="margin-left:auto" data-tip="${esc(t(`Was geplant, aber nicht policiert ist (${fmt(offenSumme)} KE), in den ${MONTHS_DE[nM - 1]} übertragen`, `Перенести на ${MONTHS_RU[nM - 1].toLowerCase()} то, что запланировано, но не оформлено (${fmt(offenSumme)} KE)`))}">${esc(t('Offenes Potenzial', 'Открытый потенциал'))} → ${esc(mon(nM - 1))}</button>` : ''}
+        ${offenSumme ? `<button class="btn small" id="uVor" style="margin-left:auto" data-tip="${esc(t(`Was geplant, aber nicht policiert ist (${fmt(offenSumme)} KE), in einen anderen Monat übertragen – je Zeile wählbar`, `Перенести на другой месяц то, что запланировано, но не оформлено (${fmt(offenSumme)} KE); месяц выбирается для каждой сделки`))}">${esc(t('Offenes Potenzial übertragen', 'Перенести открытый потенциал'))} →</button>` : ''}
       </div>
       <div class="umsgrid" style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start">
         <div class="tablewrap"><table class="grid utab" style="min-width:0"><thead><tr><th class="nr">#</th><th><span class="tr" data-tip="${esc(t('Namen aus der Liste wählen: die Zeile ist dann mit dem Kontakt verknüpft (grüner Punkt), Policiertes wird im Kundenbestand angekreuzt.', 'Выбери имя из списка: строка связывается с контактом (зелёная точка), оформленное отмечается в Kundenbestand.'))}">${esc(t('Kunde', 'Клиент'))}</span></th><th class="c">${L('Art', 'Вид')}</th><th style="text-align:right">${L('Policiert, KE', 'Оформлено, KE')}</th><th style="text-align:right">${L('Pot., KE', 'Потенциал, KE')}</th><th></th></tr></thead>
@@ -2644,13 +2789,15 @@
     const vor = $('#uVor');
     if (vor) vor.onclick = async () => {
       const teile = x => Object.entries(x.off.produkte).map(([k, v]) => `${k} ${fmt(v)}`).concat(x.off.rest ? [`${t('ohne Produkt', 'без продукта')} ${fmt(x.off.rest)}`] : []).join(' · ');
-      const ids = await auswahlFragen(t(`Offenes Potenzial → ${MONTHS_DE[nM - 1]} ${nJ}`, `Открытый потенциал → ${MONTHS_RU[nM - 1]} ${nJ}`),
-        t(`Geplant, aber im ${MONTHS_DE[mo - 1]} nicht policiert. Der offene Rest wandert in den ${MONTHS_DE[nM - 1]}; was policiert ist, bleibt im ${MONTHS_DE[mo - 1]}. Das Potenzial wird dadurch nicht doppelt gezählt.`,
-          `Запланировано, но в месяце «${MONTHS_RU[mo - 1]}» не оформлено. Открытый остаток переходит в месяц «${MONTHS_RU[nM - 1]}»; оформленное остаётся на месте. Потенциал при этом не считается дважды.`),
-        offen.map(x => ({ id: x.u.id, label: `${x.u.kunde || t('ohne Namen', 'без имени')} – ${fmt(x.off.summe)} KE`, sub: teile(x) })), t('Übertragen', 'Перенести'));
-      if (!ids || !ids.length) return;
-      const r = await call('addUmsatzUebertrag', ids.map(Number));
-      toast(t(`Übertragen: ${r.zeilen} ${r.zeilen === 1 ? 'Zeile' : 'Zeilen'}, ${fmt(r.ke)} KE → ${MONTHS_DE[nM - 1]} ${nJ}`, `Перенесено: строк ${r.zeilen}, ${fmt(r.ke)} KE → ${MONTHS_RU[nM - 1]} ${nJ}`));
+      const mName = m => `${t(MONTHS_DE[m.month - 1], MONTHS_RU[m.month - 1])} ${m.year}`;
+      const wahl = await auswahlFragen(t('Offenes Potenzial übertragen', 'Перенести открытый потенциал'),
+        t(`Geplant, aber im ${MONTHS_DE[mo - 1]} nicht policiert. Der offene Rest wandert in den gewählten Monat; was policiert ist, bleibt im ${MONTHS_DE[mo - 1]}. Das Potenzial wird dadurch nicht doppelt gezählt.`,
+          `Запланировано, но в месяце «${MONTHS_RU[mo - 1]}» не оформлено. Открытый остаток переходит в выбранный месяц; оформленное остаётся на месте. Потенциал при этом не считается дважды.`),
+        offen.map(x => ({ id: x.u.id, label: `${x.u.kunde || t('ohne Namen', 'без имени')} – ${fmt(x.off.summe)} KE`, sub: teile(x) })), t('Übertragen', 'Перенести'), zielMonate);
+      if (!wahl || !wahl.length) return;
+      const r = await call('addUmsatzUebertrag', wahl.map(w => ({ id: +w.id, year: w.year, month: w.month })));
+      const wohin = r.ziele.map(z => mName(z) + (r.ziele.length > 1 ? ` (${fmt(z.ke)} KE)` : '')).join(', ');
+      toast(t(`Übertragen: ${r.zeilen} ${r.zeilen === 1 ? 'Zeile' : 'Zeilen'}, ${fmt(r.ke)} KE → ${wohin}`, `Перенесено: строк ${r.zeilen}, ${fmt(r.ke)} KE → ${wohin}`));
       viewUmsatz();
     };
     const tb = $('#main .utab tbody');
@@ -3768,6 +3915,72 @@
       default: return t('Verbinde …', 'Подключение …');
     }
   }
+  // ---------- Geburtstage oben, links neben „Synchronisiert“ (0.21, Wunsch Oleksii 29.12.2026) ----------
+  // Knopf mit Torte: „Heute: n“, wenn heute jemand Geburtstag hat. Antippen zeigt gestern, heute, morgen und die zwei Tage danach
+  // (montags auch den Samstag) und den nächsten Geburtstag danach. Dabei sind die Kontakte, die gerade zu sehen sind:
+  // meine eigenen und die Kunden meiner VM – in den Daten eines Partners seine.
+  const GEB_SVG = '<svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 1.6c1 1.2 1 2.3 0 2.8-1-.5-1-1.6 0-2.8z" fill="currentColor" stroke-width="1"/><path d="M10 6v2.4M4.9 8.4h10.2a1.7 1.7 0 0 1 1.7 1.7v6.7H3.2v-6.7a1.7 1.7 0 0 1 1.7-1.7zM3.2 12.2c1.1 1.3 2.3 1.3 3.4 0 1.1 1.3 2.3 1.3 3.4 0 1.1 1.3 2.3 1.3 3.4 0 1.1 1.3 2.3 1.3 3.4 0M2 16.8h16"/></svg>';
+  const GEB_VOR = 3;
+  const geb = { offen: false, html: '' };
+  const gebTagName = x => (x.in === 0 ? t('Heute', 'Сегодня') : x.in === 1 ? t('Morgen', 'Завтра') : x.in === -1 ? t('Gestern', 'Вчера') : new Date(x.tag + 'T12:00:00').toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'de-DE', { weekday: 'long' }).replace(/^./, z => z.toUpperCase()));
+  const gebDatum = tag => `${(lang === 'ru' ? WT_RU : WT_DE)[(new Date(tag + 'T12:00:00').getDay() + 6) % 7]} ${tag.slice(8, 10)}.${tag.slice(5, 7)}.`;
+  const gebName = c => String(c.name || '').trim() || t('ohne Namen', 'без имени');
+  const gebKey = c => (c.fremd ? 'f:' + c.fid : 'k:' + c.id);
+  function gebZeile(x) {
+    const c = x.c, tel = String(c.telefon || '').trim(), wahl = tel.replace(/[^\d+]/g, '');
+    const wird = x.in < 0 ? t(`wurde ${x.wird}`, `исполнилось ${x.wird}`) : x.in ? t(`wird ${x.wird}`, `исполнится ${x.wird}`) : t(`wird ${x.wird}`, `исполняется ${x.wird}`);
+    return `<div class="geb-z"><button data-geb="${esc(gebKey(c))}"${c.fremd ? ` title="${esc(t(`Kunde von ${c.fremd.name} (VM)`, `Клиент ${c.fremd.name} (VM)`))}"` : ''}><span class="geb-name">${esc(gebName(c))}</span>${c.fremd ? '<i>VM</i>' : ''}<span class="geb-wird">${esc(wird)}</span></button>${wahl.length > 4 ? `<a href="tel:${esc(wahl)}">${esc(tel)}</a>` : ''}</div>`;
+  }
+  function gebMenue(g, alle, heute) {
+    const kopf = `<div class="geb-kopf"><b>${esc(t('Geburtstage', 'Дни рождения'))}</b>${ansicht ? `<small>${esc(ansicht.name)}</small>` : ''}</div>`;
+    if (!g.mitDatum) return `<div class="geb-menu" role="dialog" aria-label="${esc(t('Geburtstage', 'Дни рождения'))}">${kopf}<p class="geb-leer">${esc(t('Noch kein Geburtsdatum eingetragen. Im Kontakt-Potenzial auf das Alter tippen und das genaue Geburtsdatum eingeben – dann erscheint der Geburtstag hier.', 'Пока нет ни одной даты рождения. В «Потенциале контактов» нажми на возраст и введи точную дату: тогда день рождения появится здесь.'))}</p></div>`;
+    const gruppen = new Map([[0, []]]); // „Heute“ steht immer da, auch wenn niemand Geburtstag hat
+    for (const x of g.tage) { if (!gruppen.has(x.in)) gruppen.set(x.in, []); gruppen.get(x.in).push(x); }
+    const teile = [...gruppen.entries()].sort((a, b) => a[0] - b[0]).map(([n, l]) => {
+      const x = l[0] || { in: 0, tag: heute };
+      return `<div class="geb-tag${n === 0 ? ' heute' : n < 0 ? ' vorbei' : ''}"><div class="geb-tk"><b>${esc(gebTagName(x))}</b><span>${esc(gebDatum(x.tag))}</span></div>${l.map(gebZeile).join('') || `<div class="geb-keine">${esc(t('niemand', 'никого'))}</div>`}</div>`;
+    });
+    const n0 = g.naechste[0];
+    const danach = n0 ? `<div class="geb-danach">${esc(t('Danach:', 'Дальше:'))} ${esc(gebDatum(n0.tag))} ${g.naechste.slice(0, 2).map(x => `<button data-geb="${esc(gebKey(x.c))}">${esc(gebName(x.c))}</button> (${x.wird})`).join(', ')}${g.naechste.length > 2 ? ` +${g.naechste.length - 2}` : ''}</div>` : '';
+    return `<div class="geb-menu" role="dialog" aria-label="${esc(t('Geburtstage', 'Дни рождения'))}">${kopf}<div class="geb-liste">${teile.join('')}</div>${danach}
+      <div class="geb-fuss">${esc(t(`Geburtsdatum eingetragen: ${g.mitDatum} von ${alle.length}`, `Дата рождения указана: ${g.mitDatum} из ${alle.length}`))}</div></div>`;
+  }
+  function renderGeb() {
+    const el = $('#geb'); if (!el) return;
+    let html = '';
+    if (api && api.mode === 'web' && !info.anmeldung && viewAn('kontakte')) {
+      const alle = state.contacts.concat(vmZeilen()), heute = heuteKey();
+      const g = window.Core.geburtstage(alle, heute, new Date().getDay() === 1 ? 2 : 1, GEB_VOR);
+      const n = g.tage.filter(x => x.in === 0).length;
+      const kurz = [...new Set(g.tage.map(x => x.in))].map(k => { const l = g.tage.filter(x => x.in === k); return `${gebTagName(l[0])}: ${l.map(x => gebName(x.c)).join('; ')}`; });
+      const tipp = [t('Geburtstage', 'Дни рождения'), ...(kurz.length ? kurz : [g.mitDatum ? t('in den nächsten Tagen niemand', 'в ближайшие дни никого') : t('noch kein Geburtsdatum eingetragen', 'дат рождения пока нет')])].join('\n');
+      html = `<button class="geb-btn${n ? ' heute' : ''}" id="gebBtn" aria-haspopup="dialog" aria-expanded="${geb.offen}" aria-label="${esc(t('Geburtstage', 'Дни рождения'))}"${geb.offen ? '' : ` data-tip="${esc(tipp)}" data-note="1"`}>${GEB_SVG}${n ? `<span><em>${esc(t('Heute:', 'Сегодня:'))} </em>${n}</span>` : g.tage.length ? `<span>${g.tage.length}</span>` : ''}</button>${geb.offen ? gebMenue(g, alle, heute) : ''}`;
+    }
+    if (html === geb.html && el.firstChild) return;
+    const fokus = el.contains(document.activeElement);
+    geb.html = html; el.innerHTML = html;
+    if (fokus && $('#gebBtn')) $('#gebBtn').focus({ preventScroll: true });
+  }
+  const gebZu = () => { if (!geb.offen) return; geb.offen = false; renderGeb(); };
+  /** Kontakt im Kontakt-Potenzial zeigen (Filter weg, Zeile in die Mitte, kurz hervorgehoben) */
+  async function zuKontakt(key) {
+    const f = state.f; f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = '';
+    await go('kontakte');
+    const fid = key.startsWith('f:') ? key.slice(2) : '', id = fid ? null : +key.slice(2);
+    const tr = zeileHolen(id, fid) || [...document.querySelectorAll('#ct tbody tr')].find(x => (fid ? x.dataset.fid === fid : +x.dataset.id === id));
+    if (!tr) { toast(t('Kontakt nicht gefunden', 'Контакт не найден')); return; }
+    zeileZeigen(tr);
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest('#gebBtn')) { geb.offen = !geb.offen; renderGeb(); if (geb.offen) vmLaden(); return; }
+    const z = e.target.closest('[data-geb]');
+    if (z) { gebZu(); zuKontakt(z.dataset.geb); return; }
+    if (geb.offen && !e.target.closest('.geb-menu')) gebZu();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') gebZu(); });
+  setInterval(() => { if (!document.hidden) renderGeb(); }, 60000); // nach Mitternacht gilt der neue Tag
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderGeb(); });
+
   // ---------- Konto oben rechts: wer angemeldet ist, Synchronisation, Menü ----------
   const lokalNotiz = () => (window.PP_PWA ? t('Daten nur auf diesem Gerät', 'Данные только на этом устройстве') : t('Browser-Vorschau · Beispieldaten', 'Онлайн-превью · примеры'));
   const syncKlasse = s => (s.status === 'ok' && s.pending ? 'pend' : (s.status || 'start'));
@@ -3868,7 +4081,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.20.0', 'Прототип 0.20.0'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.21.0', 'Прототип 0.21.0'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">

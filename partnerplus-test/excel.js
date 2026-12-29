@@ -8,9 +8,11 @@
     const selTxt = s => Core.SELEKTION.filter(o => (s || '').includes(o.key)).map(o => o.label).join(', ');
 
     let ws = wb.addWorksheet('Kontakt-Potenzial');
-    ws.columns = ['Name, Vorname', 'Selektion', 'Alter', 'Beruf / Ausbildung', 'Aktuelle Tätigkeit', 'Bezug zur Person', 'Eigenkontakt', 'Empf. von', 'LP', 'Kinder (Alter)', 'Telefon', 'Kund. Seminar', 'Potenzial BIS', 'BIS', 'EFS', 'Kunde', 'VM', 'VIP', 'Bemerkungen', 'BIS Datum', 'BIS Ort'].map(h => ({ header: h, width: Math.max(10, h.length + 4) }));
+    ws.columns = ['Name, Vorname', 'Selektion', 'Alter', 'Beruf / Ausbildung', 'Aktuelle Tätigkeit', 'Bezug zur Person', 'Eigenkontakt', 'Empf. von', 'LP', 'Kinder (Alter)', 'Telefon', 'Kund. Seminar', 'Potenzial BIS', 'BIS', 'EFS', 'Kunde', 'VM', 'VIP', 'Bemerkungen', 'BIS Datum', 'BIS Ort', 'Geburtsdatum', 'Angelegt am'].map(h => ({ header: h, width: Math.max(10, h.length + 4) }));
+    const datumTxt = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : ''; };
+    const tagTxt = d => (d ? [d.getDate(), d.getMonth() + 1, d.getFullYear()].map(n => String(n).padStart(2, '0')).join('.') : '');
     const ortTxt = s => (Core.BIS_ORTE || []).filter(o => String(s || '').split(',').includes(o.key)).map(o => o.label).join(', ');
-    for (const c of core.listContacts()) ws.addRow([c.name, selTxt(c.selektion), c.alter_, c.beruf, c.taetigkeit, c.bezug, x(c.eigenkontakt), c.empf_von, x(c.lp), c.kinder, c.telefon, x(c.kundenseminar), x(c.pot_bis), x(c.bis), x(c.efs), x(c.kunde), x(c.vm), x(c.vip), c.bemerkungen, c.bis_datum || '', ortTxt(c.bis_ort)]);
+    for (const c of core.listContacts()) ws.addRow([c.name, selTxt(c.selektion), Core.kontaktAlter(c), c.beruf, c.taetigkeit, c.bezug, x(c.eigenkontakt), c.empf_von, x(c.lp), c.kinder, c.telefon, x(c.kundenseminar), x(c.pot_bis), x(c.bis), x(c.efs), x(c.kunde), x(c.vm), x(c.vip), c.bemerkungen, c.bis_datum || '', ortTxt(c.bis_ort), datumTxt(c.geburtsdatum), tagTxt(Core.angelegtAm(c))]); // 0.21
     head(ws);
 
     ws = wb.addWorksheet('Kundenbestand');
@@ -55,7 +57,7 @@
     const map = {
       name: col(/^name/), alter_: col(/^alter/), beruf: col(/^beruf/), taetigkeit: col(/tätigkeit/), bezug: col(/bezug/), eigenkontakt: col(/eigenkontakt/),
       empf_von: col(/^empf/), lp: col(/^lp$/), kinder: col(/kinder/), telefon: col(/^tel/), kundenseminar: col(/seminar/), pot_bis: col(/^potenzial bis/), bis: col(/^bis/), efs: col(/^efs/),
-      kunde: col(/^kunde$/), vm: col(/^vm$/), vip: col(/^vip/), bemerkungen: col(/bemerk/), selektion: col(/selektion/),
+      kunde: col(/^kunde$/), vm: col(/^vm$/), vip: col(/^vip/), bemerkungen: col(/bemerk/), selektion: col(/selektion/), geburtsdatum: col(/^geburts(datum|tag)/),
     };
     const flags = ['eigenkontakt', 'lp', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip'];
     const val = c => (c && typeof c === 'object' ? (c.text || c.result || '') : c);
@@ -72,6 +74,8 @@
         if (flags.includes(k)) v = v && String(v).trim() ? 1 : 0;
         else if (k === 'selektion') { const parts = String(v || '').split(/[,;]/).map(t => t.trim().toLowerCase()); v = Core.SELEKTION.filter(s => [s.label, ...(s.alt || [])].some(l => parts.includes(l.toLowerCase()))).map(s => s.key).join(''); }
         else if (k === 'alter_') v = parseInt(v, 10) || null;
+        // 0.21: als Text (15.03.1985) oder als Datumszelle; leer oder unlesbar → ein vorhandenes Geburtsdatum bleibt
+        else if (k === 'geburtsdatum') { v = Core.geburtsdatumLesen(row.getCell(idx).value instanceof Date ? row.getCell(idx).value.toISOString().slice(0, 10) : v); if (!v) continue; }
         else v = v == null ? '' : String(v);
         c[k] = v;
       }

@@ -256,10 +256,13 @@
     // von selbst angelegt hat, bekommt quelle = 'termin'. Nur so eine Zeile darf wieder verschwinden, wenn der Termin
     // wegfällt und noch nichts eingetragen ist. Neue Spalte mit Standardwert – vorhandene Zeilen bleiben, wie sie sind.
     `ALTER TABLE umsatz ADD COLUMN quelle TEXT NOT NULL DEFAULT '';`,
-    // v13, v14 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v13 – 0.21 (Wunsch Oleksii 29.12.2026): genaues Geburtsdatum am Kontakt ('JJJJ-MM-TT', '' = nicht bekannt). Das Alter wird
+    // daraus gerechnet; alter_ bleibt für das ungefähre Alter. Neue Spalte mit Standardwert – vorhandene Zeilen bleiben, wie sie sind.
+    `ALTER TABLE contacts ADD COLUMN geburtsdatum TEXT NOT NULL DEFAULT '';`,
+    // v14, v15 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
-  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort'];
+  const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort', 'geburtsdatum'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
@@ -273,6 +276,68 @@
     return { pol: clean(o && o.pol), pot: clean(o && o.pot) };
   }
 
+  // ---------- 0.21 (Wunsch Oleksii 29.12.2026): Geburtsdatum, Alter, Geburtstage ----------
+  const zwei = n => String(n).padStart(2, '0');
+  const heuteIso = () => { const d = new Date(); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
+  const isoTeile = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? { y: +m[1], m: +m[2], d: +m[3] } : null; };
+  const isoTag = iso => { const x = isoTeile(iso); return x ? Math.round(Date.UTC(x.y, x.m - 1, x.d) / 864e5) : null; }; // fortlaufende Tagesnummer
+  /** Eingabe eines Geburtsdatums lesen: 15.03.1985 · 15.3.85 · 15031985 · 1985-03-15 → 'JJJJ-MM-TT'; '' = kein gültiges Datum.
+   *  Gültig: ein echter Tag, nicht in der Zukunft und höchstens 120 Jahre her. Zweistelliges Jahr: das letzte passende Jahrhundert. */
+  function geburtsdatumLesen(text, heute) {
+    heute = heute || heuteIso();
+    const s = String(text == null ? '' : text).trim(), H = isoTeile(heute);
+    let y, m, d, x;
+    if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) { y = +x[1]; m = +x[2]; d = +x[3]; }
+    else if ((x = /^(\d{1,2})[.\/\-\s]+(\d{1,2})[.\/\-\s]+(\d{4}|\d{2})$/.exec(s)) || (x = /^(\d{2})(\d{2})(\d{4}|\d{2})$/.exec(s))) {
+      d = +x[1]; m = +x[2]; y = +x[3];
+      if (x[3].length === 2) { y += Math.floor(H.y / 100) * 100; if (`${y}-${zwei(m)}-${zwei(d)}` > heute) y -= 100; }
+    } else return '';
+    const t = new Date(Date.UTC(y, m - 1, d));
+    if (m < 1 || t.getUTCFullYear() !== y || t.getUTCMonth() !== m - 1 || t.getUTCDate() !== d) return '';
+    const iso = `${y}-${zwei(m)}-${zwei(d)}`;
+    return iso > heute || H.y - y > 120 ? '' : iso;
+  }
+  /** Alter in vollen Jahren am Tag „heute“ (null = kein gültiges Geburtsdatum). 29.02.: in Jahren ohne Schalttag ab dem 01.03. */
+  function alterAus(geburtsdatum, heute) {
+    const g = isoTeile(geburtsdatum), h = isoTeile(heute || heuteIso()); if (!g || !h) return null;
+    const n = h.y - g.y - (h.m < g.m || (h.m === g.m && h.d < g.d) ? 1 : 0);
+    return n >= 0 ? n : null;
+  }
+  /** angezeigtes Alter eines Kontakts: aus dem Geburtsdatum gerechnet, sonst das eingetragene (ungefähre) Alter, sonst null */
+  function kontaktAlter(c, heute) {
+    const a = c && c.geburtsdatum ? alterAus(c.geburtsdatum, heute) : null;
+    return a != null ? a : c && c.alter_ != null && c.alter_ !== '' ? c.alter_ : null;
+  }
+  /** Geburtstage rund um heute. liste: Zeilen mit geburtsdatum · zurueck / vor: so viele Tage zurück und voraus.
+   *  { tage: [{ c, tag: 'JJJJ-MM-TT', in: Tage bis dahin (−1 = gestern), wird: Alter an dem Tag }] nach Tag und Name,
+   *    naechste: dasselbe für den ersten Tag danach (alle, die an ihm Geburtstag haben), mitDatum: Kontakte mit Geburtsdatum } */
+  function geburtstage(liste, heute, zurueck, vor) {
+    heute = heute || heuteIso();
+    const H = isoTeile(heute), h0 = isoTag(heute), tage = [];
+    let naechste = [], mitDatum = 0;
+    const ord = (a, b) => a.in - b.in || String(a.c.name || '').localeCompare(String(b.c.name || ''), 'de');
+    for (const c of liste || []) {
+      const g = isoTeile(c.geburtsdatum); if (!g) continue;
+      mitDatum++;
+      const alle = [];
+      for (const y of [H.y - 1, H.y, H.y + 1]) {
+        if (y <= g.y) continue; // der Tag der Geburt selbst ist kein Geburtstag
+        const t = new Date(Date.UTC(y, g.m - 1, g.d)); // 29.02. ohne Schalttag → 01.03. (wie alterAus)
+        alle.push({ c, tag: t.toISOString().slice(0, 10), in: Math.round(t.getTime() / 864e5) - h0, wird: y - g.y });
+      }
+      const drin = alle.find(x => x.in >= -zurueck && x.in <= vor);
+      if (drin) { tage.push(drin); continue; }
+      const n = alle.find(x => x.in > vor); if (!n) continue;
+      if (!naechste.length || n.in < naechste[0].in) naechste = [n]; else if (n.in === naechste[0].in) naechste.push(n);
+    }
+    return { tage: tage.sort(ord), naechste: naechste.sort(ord), mitDatum };
+  }
+  /** Tag, an dem ein Datensatz angelegt wurde: created_at (UTC, 'JJJJ-MM-TT HH:MM:SS') → Date (null = unbekannt) */
+  function angelegtAm(c) {
+    const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/.exec(String((c && c.created_at) || '')); if (!m) return null;
+    const d = new Date(`${m[1]}T${m[2]}Z`); return isNaN(d) ? null : d;
+  }
+
   function Core(db) {
     this.db = db;
     db.run('PRAGMA foreign_keys = ON');
@@ -284,6 +349,7 @@
   Core.SELEKTION = SELEKTION;
   Core.BIS_ORTE = BIS_ORTE;
   Core.umsatzProdukte = umsatzProdukte;
+  Object.assign(Core, { geburtsdatumLesen, alterAus, kontaktAlter, geburtstage, angelegtAm });
 
   Core.prototype.all = function (sql, params) {
     const st = this.db.prepare(sql);
@@ -336,6 +402,8 @@
   };
   Core.prototype.saveContact = function (c) {
     if (c.alter_ === '') c.alter_ = null;
+    // 0.21: mit genauem Geburtsdatum wird das Alter gerechnet; gespeichert wird es mit, damit ältere Programmversionen es auch zeigen
+    if (c.geburtsdatum) c = Object.assign({}, c, { alter_: alterAus(c.geburtsdatum) });
     // 0.19 (Wunsch Oleksii 27.12.): wer ein Produkt hat, ist Kunde – das Kreuz bei „Kunde“ lässt sich dann nicht entfernen
     if (c.id && c.kunde !== undefined && !c.kunde && this.kontaktProdukte(c.id).length) { c = Object.assign({}, c); delete c.kunde; }
     const id = upsert(this, 'contacts', CONTACT_FIELDS, c);
@@ -502,23 +570,30 @@
   /** 0.18 (Wunsch Oleksii 27.12.): offenes Potenzial der Zeilen ids in den nächsten Monat übertragen.
    *  Die Zeile behält, was policiert ist; ihr offener Rest wandert in den Folgemonat (Dezember → Januar des nächsten Jahres) –
    *  dort zur Zeile desselben Kunden (gleiche Verknüpfung oder gleicher Name, gleiche Art), sonst als neue Zeile.
-   *  Die Summe des Potenzials bleibt gleich; nichts wird doppelt gezählt. Gibt { zeilen, ke, year, month } zurück. */
+   *  0.21 (Wunsch Oleksii 29.12.2026): der Zielmonat ist je Zeile wählbar – ids: Zahl (= Folgemonat) oder { id, year, month }.
+   *  Die Summe des Potenzials bleibt gleich; nichts wird doppelt gezählt. Gibt { zeilen, ke, ziele: [{ year, month, zeilen, ke }] }
+   *  zurück (nach Monat), dazu year und month des letzten Zielmonats. */
   Core.prototype.addUmsatzUebertrag = function (ids) {
-    let zeilen = 0, ke = 0, ziel = null;
+    let zeilen = 0, ke = 0;
+    const ziele = [];
     this.db.exec('BEGIN');
     try {
-      for (const id of ids || []) {
+      for (const e of ids || []) {
+        const wahl = e && typeof e === 'object' ? e : { id: e }, id = wahl.id;
         const u = this.one('SELECT * FROM umsatz WHERE id=?', [id]); if (!u) continue;
         const off = umsatzOffen(u); if (!(off.summe > 0)) continue;
-        const ty = u.month === 12 ? u.year + 1 : u.year, tm = u.month === 12 ? 1 : u.month + 1;
-        ziel = { year: ty, month: tm };
+        const frei = Number.isInteger(wahl.year) && wahl.month >= 1 && wahl.month <= 12;
+        const ty = frei ? wahl.year : u.month === 12 ? u.year + 1 : u.year, tm = frei ? wahl.month : u.month === 12 ? 1 : u.month + 1;
+        if (ty === u.year && tm === u.month) continue; // steht schon dort
+        let ziel = ziele.find(x => x.year === ty && x.month === tm);
+        if (!ziel) ziele.push(ziel = { year: ty, month: tm, zeilen: 0, ke: 0 });
         // Quelle: geplante Produkte um den übertragenen Teil kürzen
         const P = umsatzProdukte(u), pot = Object.assign({}, P.pot);
         for (const [p, v] of Object.entries(off.produkte)) { const r = rund2(pot[p] - v); if (r > 0) pot[p] = r; else delete pot[p]; }
         const neuPot = Math.max(0, rund2((u.pot || 0) - off.summe));
         if (!(neuPot > 0) && !(u.policiert > 0)) this.run('DELETE FROM umsatz WHERE id=?', [id]); // nichts policiert: die Zeile wandert ganz
         else this.saveUmsatz({ id, pot: neuPot, produkte: { pol: P.pol, pot } });
-        // Ziel: Zeile desselben Kunden im Folgemonat – sonst neu
+        // Ziel: Zeile desselben Kunden im Zielmonat – sonst neu
         const name = String(u.kunde || '').trim();
         const z = (u.contact_uid ? this.one("SELECT * FROM umsatz WHERE year=? AND month=? AND contact_uid=? AND COALESCE(art,'')=? ORDER BY id LIMIT 1", [ty, tm, u.contact_uid, u.art || ''])
           : name ? this.one("SELECT * FROM umsatz WHERE year=? AND month=? AND COALESCE(contact_uid,'')='' AND lower(trim(kunde))=lower(?) AND COALESCE(art,'')=? ORDER BY id LIMIT 1", [ty, tm, name, u.art || '']) : null);
@@ -530,10 +605,13 @@
           this.saveUmsatz({ year: ty, month: tm, kunde: u.kunde || '', contact_uid: u.contact_uid || '', art: u.art || '', policiert: 0, pot: off.summe, produkte: { pol: {}, pot: off.produkte } });
         }
         zeilen++; ke = rund2(ke + off.summe);
+        ziel.zeilen++; ziel.ke = rund2(ziel.ke + off.summe);
       }
       this.db.exec('COMMIT');
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
-    return Object.assign({ zeilen, ke }, ziel || {});
+    ziele.sort((a, b) => a.year - b.year || a.month - b.month);
+    const letzter = ziele[ziele.length - 1];
+    return Object.assign({ zeilen, ke, ziele }, letzter ? { year: letzter.year, month: letzter.month } : {});
   };
   /** 0.18 (Wunsch Oleksii 27.12.): Umsatz-Zeile ist mit einem Kontakt verknüpft → was policiert ist, steht auch im Kundenbestand:
    *  der Kontakt wird „Kunde“, die policierten Produkte werden angekreuzt. Es wird nur ergänzt, nie etwas entfernt.
