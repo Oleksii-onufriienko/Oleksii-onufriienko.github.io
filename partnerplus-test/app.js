@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.21.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.21.1' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -520,12 +520,12 @@
   const canPartners = () => !!(cloud && cloud.partner && (cloud.partner.is_admin || cloud.partner.stufe !== 'VM') && viewAn('partner'));
   const state = {
     view: 'kontakte', contacts: [],
-    f: { chips: new Set(), colors: new Set(), ref: '', q: '', vmNur: '', sort: null, dir: 1, example: true },
+    f: { chips: new Set(), colors: new Set(), ref: '', q: '', vmNur: '', neu: '', von: '', bis: '', sort: null, dir: 1, example: true },
     kb: { last: '', ohne: '', q: '', sort: null, dir: 1 }, ffgS: { q: '', sort: null, dir: 1 },
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.21.0', 'Прототип 0.21.0');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.21.1', 'Прототип 0.21.1');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀<span class="seg-t"> ${esc(t('Hell', 'Светлая'))}</span></button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾<span class="seg-t"> ${esc(t('Dunkel', 'Тёмная'))}</span></button>`;
     renderSeiteZu();
@@ -885,12 +885,14 @@
   function filtered() {
     const f = state.f;
     const vmz = vmZeilen(), vmNur = vmz.length ? f.vmNur : '';
+    const nz = neuZeitraum();
     let rows = state.contacts.concat(vmz).filter(c => {
       // 0.16 (Wunsch Oleksii 21.12.): nur die Kunden eines bestimmten VM – oder nur die eigenen Kontakte
       if (vmNur === 'eigen' ? !!c.fremd : vmNur && !(c.fremd && c.fremd.id === vmNur)) return false;
       for (const id of f.chips) if (!CHIPS.find(x => x.id === id).test(c)) return false;
       for (const k of f.colors) if (!(c.selektion || '').includes(k)) return false;
       if (f.ref && (c.empf_von || '').trim() !== f.ref) return false;
+      if (nz && !neuDrin(c, nz)) return false; // 0.21.1: angelegt in diesem Zeitraum
       if (f.q) { const q = f.q.toLowerCase(); if (!COLS.some(col => spaltenText(c, col, q).toLowerCase().includes(q))) return false; }
       return true;
     });
@@ -917,6 +919,77 @@
       });
     }
     return rows;
+  }
+  /** alle Filter im Kontakt-Potenzial aus (Sortierung bleibt) */
+  function filterLeer() { const f = state.f; f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = ''; f.neu = ''; f.von = ''; f.bis = ''; }
+  // ---------- 0.21.1 (Wunsch Oleksii 29.12.2026): Filter „Angelegt“ – wer in dieser / letzter Woche, in diesem / letztem Monat dazukam ----------
+  const NEU_PFEIL = '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
+  const NEU_ARTEN = [['heute', 'Heute', 'Сегодня'], ['woche', 'Diese Woche', 'Эта неделя'], ['vwoche', 'Letzte Woche', 'Прошлая неделя'], ['monat', 'Dieser Monat', 'Этот месяц'], ['vmonat', 'Letzter Monat', 'Прошлый месяц']];
+  /** gewählter Zeitraum { von, bis } (einschließlich, '' = offen) oder null = alle */
+  function neuZeitraum() {
+    const f = state.f; if (!f.neu) return null;
+    if (f.neu !== 'zeit') return window.Core.angelegtZeitraum(f.neu);
+    return f.von && f.bis && f.von > f.bis ? { von: f.bis, bis: f.von } : { von: f.von, bis: f.bis };
+  }
+  const neuDrin = (c, z) => { const d = window.Core.angelegtAm(c), k = d ? lokalKey(d) : ''; return !!k && (!z.von || k >= z.von) && (!z.bis || k <= z.bis); };
+  /** nur die Zeilen aus dem gewählten Zeitraum (ohne Zeitraum: alle) */
+  const imZeitraum = l => { const z = neuZeitraum(); return z ? l.filter(c => neuDrin(c, z)) : l; };
+  const kurzTag = k => `${k.slice(8, 10)}.${k.slice(5, 7)}.`;
+  /** Beschriftung der Auswahl: „diese Woche“, „01.12.–15.12.2026“, „ab 01.12.2026“ */
+  function neuText() {
+    const f = state.f, a = NEU_ARTEN.find(x => x[0] === f.neu);
+    if (a) return t(a[1], a[2]).replace(/^./, x => x.toLowerCase());
+    const z = neuZeitraum(); if (!z) return t('alle', 'все');
+    if (!z.bis) return t('ab ', 'с ') + fmtDatum(z.von);
+    if (!z.von) return t('bis ', 'по ') + fmtDatum(z.bis);
+    return z.von === z.bis ? fmtDatum(z.von) : `${z.von.slice(0, 4) === z.bis.slice(0, 4) ? kurzTag(z.von) : fmtDatum(z.von)}–${fmtDatum(z.bis)}`;
+  }
+  /** so viele Kontakte kamen in dem Zeitraum dazu: eigene, dahinter die Kunden der VM (die Auswahl „Kunden von VM“ gilt auch hier) */
+  function neuZahl(z) {
+    const vmz = vmZeilen(), nur = vmz.length ? state.f.vmNur : '', n = l => (z ? l.filter(c => neuDrin(c, z)) : l).length;
+    const e = n(state.contacts), v = nur === 'eigen' ? 0 : n(nur ? vmz.filter(c => c.fremd.id === nur) : vmz);
+    return nur && nur !== 'eigen' ? `<b>${v}</b>` : `<b>${e}</b>${v ? `<small>+ ${v} VM</small>` : ''}`;
+  }
+  /** Fenster unter der Auswahl: Zeiträume mit Tagen und Anzahl, darunter ein eigener Zeitraum von / bis (die Liste folgt sofort) */
+  function openNeuMenu(btn) {
+    closeCellMenu();
+    const f = state.f, menu = document.createElement('div'); menu.className = 'cellmenu neumenu'; menu.id = 'cellmenu';
+    menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', t('Wann angelegt?', 'Когда создан контакт?'));
+    const wann = (a, z) => (a === 'heute' ? kurzTag(z.von) : /monat/.test(a) ? `${mon(+z.von.slice(5, 7) - 1)} ${z.von.slice(0, 4)}` : `${kurzTag(z.von)} – ${kurzTag(z.bis)}`);
+    const zeile = (a, text, tage, z) => `<button class="neu-z" data-neu="${a}"><span>${esc(text)}</span><i>${esc(tage)}</i><em>${neuZahl(z)}</em></button>`;
+    menu.innerHTML = `<div class="cm-head">${esc(t('Wann angelegt?', 'Когда создан контакт?'))}</div>
+      <div class="neu-liste">${zeile('', t('Alle', 'Все'), '', null)}${NEU_ARTEN.map(([a, d, r]) => { const z = window.Core.angelegtZeitraum(a); return zeile(a, t(d, r), wann(a, z), z); }).join('')}</div>
+      <div class="neu-zeit"><div class="neu-zk"><span>${esc(t('Eigener Zeitraum', 'Свой период'))}</span><em id="neuN"></em></div>
+        <div class="neu-vb"><label>${esc(t('von', 'с'))}<input type="date" class="inp" id="neuVon"></label><label>${esc(t('bis', 'по'))}<input type="date" class="inp" id="neuBis"></label></div></div>
+      <div class="cm-foot"><button class="btn small" data-neu-zu>${esc(t('Fertig', 'Готово'))}</button></div>`;
+    document.body.appendChild(menu);
+    const von = menu.querySelector('#neuVon'), bis = menu.querySelector('#neuBis');
+    const stand = () => {
+      menu.querySelectorAll('[data-neu]').forEach(b => { const an = b.dataset.neu === f.neu; b.classList.toggle('on', an); b.setAttribute('aria-pressed', an); });
+      const eigen = f.neu === 'zeit';
+      menu.querySelector('.neu-zeit').classList.toggle('on', eigen);
+      menu.querySelector('#neuN').innerHTML = eigen ? neuZahl(neuZeitraum()) : '';
+    };
+    { const z = neuZeitraum(); if (z) { von.value = f.neu === 'zeit' ? f.von : z.von; bis.value = f.neu === 'zeit' ? f.bis : z.bis; } }
+    stand();
+    const rc = btn.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(rc.left, innerWidth - mw - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(rc.bottom + 6, innerHeight - mh - 8)) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+    menu.addEventListener('click', ev => {
+      if (ev.target.closest('[data-neu-zu]')) { closeCellMenu(); return; }
+      const b = ev.target.closest('[data-neu]'); if (!b) return;
+      f.neu = b.dataset.neu; f.von = ''; f.bis = '';
+      closeCellMenu(); viewKontakte();
+    });
+    menu.addEventListener('change', async () => {
+      const gut = i => (!i.value || +i.value.slice(0, 4) >= 1900) && !i.validity.badInput; // beim Tippen des Jahres (0002 …) noch warten
+      if (!gut(von) || !gut(bis)) return;
+      f.von = von.value; f.bis = bis.value; f.neu = f.von || f.bis ? 'zeit' : '';
+      stand(); await viewKontakte();
+    });
+    menu.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); closeCellMenu(); } });
+    if (!TOUCH) (menu.querySelector('[data-neu].on') || von).focus({ preventScroll: true });
   }
   /** 0.16.2: Filter im Kontakt-Potenzial ein-/ausgeblendet (auf dem Gerät gemerkt) */
   function kpFilterZu(v) {
@@ -1019,18 +1092,21 @@
     const tabKey = 'kontakte:' + (ansicht ? ansicht.id : 'ich');
     const altW = $('#main .tablewrap');
     const halt = altW && altW.dataset.v === tabKey ? { l: altW.scrollLeft, t: altW.scrollTop, m: $('#main').scrollTop } : null;
-    const refs = {};
-    state.contacts.forEach(c => { const r = (c.empf_von || '').trim(); if (r) refs[r] = (refs[r] || 0) + 1; });
+    // 0.21.1: ist unter „Angelegt“ ein Zeitraum gewählt, zählen auch die Knöpfe und „Empfohlen von“ nur diesen Zeitraum
+    const basis = imZeitraum(state.contacts.concat(vmZeilen()));
+    const refs = {}; if (f.ref) refs[f.ref] = 0;
+    imZeitraum(state.contacts).forEach(c => { const r = (c.empf_von || '').trim(); if (r) refs[r] = (refs[r] || 0) + 1; });
     const refOpts = Object.entries(refs).sort((a, b) => b[1] - a[1]);
     if (!terminMapDa || f.chips.has('heissohne') || f.sort === 'tnext') await terminMapLaden(); // 0.18: Filter „Heiß ohne Termin“ braucht die Termine (0.19: auch die Sortierung nach Terminen)
     const rows = filtered();
     // 0.16.2 (Wunsch Oleksii 21.12.): Kopf und Filter kompakter – Titel, Hinweis und Knöpfe in einer Zeile,
     // Filter in zwei schmalen Bereichen (Kontakte + Auswahlfelder, Selektion); Knopf „Filter“ oben blendet sie aus –
     // dann bleibt nur die Suche (Zustand bleibt auf dem Gerät gespeichert)
-    const aktiv = f.chips.size + f.colors.size + (f.ref ? 1 : 0) + (f.vmNur && vmZeilen().length ? 1 : 0);
+    const aktiv = f.chips.size + f.colors.size + (f.ref ? 1 : 0) + (f.vmNur && vmZeilen().length ? 1 : 0) + (f.neu ? 1 : 0);
     const zu = kpFilterZu();
     const resetBtn = aktiv || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : '';
-    const zaehler = `<span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length + vmZeilen().length}` : `<b>${rows.length}</b> von ${state.contacts.length + vmZeilen().length}`}</span>`;
+    const nVm = f.neu ? rows.filter(c => c.fremd).length : 0; // eigene neue Kontakte und Kunden der VM auseinanderhalten
+    const zaehler = `<span class="count"><b>${rows.length}</b> ${t('von', 'из')} ${state.contacts.length + vmZeilen().length}${nVm ? esc(t(`, davon ${nVm} von VM`, `, из них ${nVm} от VM`)) : ''}</span>`;
     const sub = t('Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.');
     // 0.20: lange Liste – nur die Zeilen um den sichtbaren Bereich zeichnen
     const vt = zeilenFenster(rows.length, i => contactRow(rows[i], i), COLS.length + 2);
@@ -1040,7 +1116,8 @@
         <div class="kp-knoepfe"><button class="btn kp-tgl${zu && aktiv ? ' on' : ''}" id="kpTgl" aria-expanded="${!zu}"${tipA(zu ? 'Filter einblenden' : 'Filter ausblenden', zu ? 'Показать фильтры' : 'Скрыть фильтры')}>${esc(t('Filter', 'Фильтры'))}${zu && aktiv ? ` (${aktiv})` : ''} ${zu ? '▾' : '▴'}</button><button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button></div></div>
       <div class="kp-filter${zu ? ' zu' : ''}">
         ${zu ? '' : `<div class="toolbar kp-zeile">
-          ${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.tipDe || ch.de, ch.tipRu || ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.concat(vmZeilen()).filter(ch.test).length}</span></button>`).join('')}
+          ${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.tipDe || ch.de, ch.tipRu || ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${basis.filter(ch.test).length}</span></button>`).join('')}
+          <button class="kp-feld kp-neu${f.neu ? ' on' : ''}" id="neuBtn" aria-haspopup="dialog" aria-expanded="${!!$('#cellmenu.neumenu')}"${tipA('Wann der Kontakt angelegt wurde: Woche, Monat oder eigener Zeitraum', 'Когда создан контакт: неделя, месяц или свой период')}><span>${L('Angelegt', 'Создан')}</span><b>${esc(neuText())}</b>${NEU_PFEIL}</button>
           <label class="kp-feld${f.ref ? ' on' : ''}"><span>${L('Empfohlen von', 'Рекомендовал')}</span><select class="inp" id="ref"><option value="">${esc(t('alle', 'все'))}</option>${refOpts.map(([n, k]) => `<option value="${esc(n)}" ${f.ref === n ? 'selected' : ''}>${esc(n)} (${k})</option>`).join('')}</select></label>
           ${vmAuswahl()}
         </div>`}
@@ -1070,14 +1147,19 @@
     $('#kpTgl').onclick = () => { kpFilterZu(!kpFilterZu()); viewKontakte(); };
     if ($('#vmNur')) $('#vmNur').addEventListener('change', e => { f.vmNur = e.target.value; viewKontakte(); });
     $('#addC').onclick = async () => {
-      f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = ''; f.sort = null;
+      filterLeer(); f.sort = null;
       await call('saveContact', { name: '' });
       { const w0 = $('#main .tablewrap'); if (w0) w0.scrollTop = 0; } // der neue Kontakt steht ganz oben: Tabelle an den Anfang (0.20)
       await render();
       const inp = m.querySelector('#ct tbody tr[data-id] input[data-f="name"]'); if (inp) inp.focus();
     };
     $('#tglEx').onclick = () => { f.example = !f.example; viewKontakte(); };
-    if ($('#reset')) $('#reset').onclick = () => { f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = ''; viewKontakte(); };
+    if ($('#reset')) $('#reset').onclick = () => { filterLeer(); viewKontakte(); };
+    if ($('#neuBtn')) {
+      let offen = false; // der Klick neben das Fenster schließt es schon vorher (mousedown) – dann nicht gleich wieder öffnen
+      $('#neuBtn').addEventListener('pointerdown', () => { offen = !!$('#cellmenu.neumenu'); });
+      $('#neuBtn').onclick = e => { const war = offen; offen = false; if (!war) openNeuMenu(e.currentTarget); };
+    }
     m.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { const id = b.dataset.chip; f.chips.has(id) ? f.chips.delete(id) : f.chips.add(id); viewKontakte(); });
     m.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { const k = b.dataset.color; f.colors.has(k) ? f.colors.delete(k) : f.colors.add(k); viewKontakte(); });
     m.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => {
@@ -1149,7 +1231,8 @@
     });
   }
   function updateChipCounts() {
-    document.querySelectorAll('[data-chip]').forEach(b => { const ch = CHIPS.find(x => x.id === b.dataset.chip); b.querySelector('.n').textContent = state.contacts.concat(vmZeilen()).filter(ch.test).length; });
+    const basis = imZeitraum(state.contacts.concat(vmZeilen()));
+    document.querySelectorAll('[data-chip]').forEach(b => { const ch = CHIPS.find(x => x.id === b.dataset.chip); b.querySelector('.n').textContent = basis.filter(ch.test).length; });
   }
   function rerenderKeepFocus(sel) {
     const el = $(sel); const pos = el ? el.selectionStart : 0;
@@ -3742,6 +3825,7 @@
   function closeCellMenu() {
     const m = $('#cellmenu'); if (!m) return;
     m.remove(); cellMenuCommit = null;
+    if ($('#neuBtn')) $('#neuBtn').setAttribute('aria-expanded', 'false');
     document.querySelectorAll('.wp-wahl').forEach(x => x.remove());
     document.querySelectorAll('.wpb.sel').forEach(x => x.classList.remove('sel'));
   }
@@ -3964,7 +4048,7 @@
   const gebZu = () => { if (!geb.offen) return; geb.offen = false; renderGeb(); };
   /** Kontakt im Kontakt-Potenzial zeigen (Filter weg, Zeile in die Mitte, kurz hervorgehoben) */
   async function zuKontakt(key) {
-    const f = state.f; f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = '';
+    filterLeer();
     await go('kontakte');
     const fid = key.startsWith('f:') ? key.slice(2) : '', id = fid ? null : +key.slice(2);
     const tr = zeileHolen(id, fid) || [...document.querySelectorAll('#ct tbody tr')].find(x => (fid ? x.dataset.fid === fid : +x.dataset.id === id));
@@ -4081,7 +4165,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.21.0', 'Прототип 0.21.0'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.21.1', 'Прототип 0.21.1'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">

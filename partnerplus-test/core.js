@@ -337,6 +337,20 @@
     const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/.exec(String((c && c.created_at) || '')); if (!m) return null;
     const d = new Date(`${m[1]}T${m[2]}Z`); return isNaN(d) ? null : d;
   }
+  /** Zeitraum für den Filter „Angelegt“ (0.21.1): heute · woche · vwoche (letzte) · monat · vmonat (letzter) → { von, bis } als 'JJJJ-MM-TT',
+   *  beide Tage gehören dazu. Eine Woche geht von Montag bis Sonntag wie im Wochenplan. Sonst null. */
+  function angelegtZeitraum(art, heute) {
+    const H = isoTeile(heute || heuteIso()), tag = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+    const mo = H.d - (new Date(Date.UTC(H.y, H.m - 1, H.d)).getUTCDay() + 6) % 7; // Montag dieser Woche
+    switch (art) {
+      case 'heute': return { von: tag(H.y, H.m - 1, H.d), bis: tag(H.y, H.m - 1, H.d) };
+      case 'woche': return { von: tag(H.y, H.m - 1, mo), bis: tag(H.y, H.m - 1, mo + 6) };
+      case 'vwoche': return { von: tag(H.y, H.m - 1, mo - 7), bis: tag(H.y, H.m - 1, mo - 1) };
+      case 'monat': return { von: tag(H.y, H.m - 1, 1), bis: tag(H.y, H.m, 0) };
+      case 'vmonat': return { von: tag(H.y, H.m - 2, 1), bis: tag(H.y, H.m - 1, 0) };
+      default: return null;
+    }
+  }
 
   function Core(db) {
     this.db = db;
@@ -349,7 +363,7 @@
   Core.SELEKTION = SELEKTION;
   Core.BIS_ORTE = BIS_ORTE;
   Core.umsatzProdukte = umsatzProdukte;
-  Object.assign(Core, { geburtsdatumLesen, alterAus, kontaktAlter, geburtstage, angelegtAm });
+  Object.assign(Core, { geburtsdatumLesen, alterAus, kontaktAlter, geburtstage, angelegtAm, angelegtZeitraum });
 
   Core.prototype.all = function (sql, params) {
     const st = this.db.prepare(sql);
