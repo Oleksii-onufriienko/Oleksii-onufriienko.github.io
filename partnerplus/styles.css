@@ -21,8 +21,8 @@
   --field: #15171b; --note-ink: #bcd3f5; --danger-soft: #3a2224; --x-on: #eceae6; --x-on-ink: #15171b; --side-bg: #1d2430; --side-ink: #c7ccd5; --side-strong: #ffffff; --side-mute: #8f98a8; --side-hover: #2a3342; --side-active: #334058; --side-line: #2e3746; --side-seg-line: #3a4456; --side-on: #e8edf5; --side-on-ink: #1d2430; --grp-tint: rgba(120,160,230,.07); --grp-sep: #555b65; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font); }
-#app { display: grid; grid-template-columns: 216px 1fr; height: 100vh; height: 100dvh; }
-.side { background: var(--side-bg); color: var(--side-ink); border-right: 1px solid var(--side-line); display: flex; flex-direction: column; padding: 14px 10px; }
+#app { display: grid; grid-template-columns: 224px 1fr; height: 100vh; height: 100dvh; }
+.side { background: var(--side-bg); color: var(--side-ink); border-right: 1px solid var(--side-line); display: flex; flex-direction: column; padding: 14px 8px; }
 .brand { display: flex; gap: 10px; align-items: center; padding: 4px 8px 18px; }
 .brand b { display: block; color: var(--side-strong); font-size: 14px; }
 .brand small { color: var(--side-mute); }
@@ -915,3 +915,269 @@ select.inp.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--a
 .tm-geaendert { font-size: 11px; color: #e8590c; font-weight: 600; }
 .tm-zurueck { margin-left: 6px; }
 @media (pointer: coarse) { .tm-tab { padding: 8px 13px; font-size: 14px; } }
+
+/* ---------- 0.17.0: Seitenleiste einklappbar, Bereiche mit Zeichen; Kundenbestand: Kooperationspartner ---------- */
+/* Kopf der Leiste: Logo | „Partner+“ | Knopf, darunter die Versionszeile über die ganze Breite (im Testsystem ist sie länger: „TEST · Prototyp …“) */
+.brand { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 10px; align-items: center; }
+.brand .logo { grid-column: 1; grid-row: 1 / 3; }
+.brand-t { display: contents; }
+.brand-t b { grid-column: 2; grid-row: 1; align-self: end; }
+.brand-t small { grid-column: 2 / 4; grid-row: 2; align-self: start; white-space: nowrap; }
+.side-zu { grid-column: 3; grid-row: 1; margin: -5px 0; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--side-mute); cursor: pointer; }
+.side-zu:hover { background: var(--side-hover); color: var(--side-strong); }
+.side-zu:focus-visible { outline: 2px solid #8fb6ff; outline-offset: -2px; }
+/* Die Leiste ist 8 px breiter als bis 0.16 (224 statt 216, oben bei #app) und innen etwas enger, damit neben dem Zeichen auch die langen russischen Namen ganz Platz haben */
+nav a { justify-content: flex-start; gap: 8px; padding-left: 8px; padding-right: 8px; }
+nav a .nav-ic { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--side-mute); }
+nav a:hover .nav-ic { color: var(--side-strong); }
+nav a.active .nav-ic { color: var(--accent); }
+nav a .nav-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse) { .side-zu { width: 38px; height: 38px; margin: -9px 0; } }
+@media (max-width: 760px) { .side-zu, nav a .nav-ic { display: none; } nav a .nav-t { flex: none; } nav a { padding-left: 10px; padding-right: 10px; } }
+@media (min-width: 761px) {
+  body.seite-zu:not(.anmeldeseite) #app { grid-template-columns: 58px 1fr; }
+  body.seite-zu .side { padding: 14px 8px; }
+  body.seite-zu .brand { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0 12px; }
+  body.seite-zu .side-zu { margin: 0; }
+  body.seite-zu .brand-t { display: none; }
+  body.seite-zu nav a { justify-content: center; gap: 0; padding: 10px 0; }
+  body.seite-zu nav a .nav-t, body.seite-zu nav a .cnt { display: none; }
+  body.seite-zu nav .sep { margin: 8px 6px; }
+  body.seite-zu .msgbox { margin: 8px 0 0; padding: 0; border: 0; }
+  body.seite-zu .msgbox .mb-head { position: relative; justify-content: center; margin: 0; padding: 10px 0; border-radius: 7px; cursor: pointer; }
+  body.seite-zu .msgbox .mb-head:hover { background: var(--side-hover); }
+  body.seite-zu .msgbox .mb-head svg { width: 20px; height: 20px; }
+  body.seite-zu .msgbox .mb-head > span:not(.mb-n), body.seite-zu .mb-item, body.seite-zu .mb-leer, body.seite-zu .mb-mehr { display: none; }
+  body.seite-zu .msgbox .mb-n { position: absolute; top: 1px; right: 2px; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  body.seite-zu .prefs { padding: 8px 0 4px; }
+  body.seite-zu .seg { flex-direction: column; }
+  body.seite-zu .seg button { padding: 7px 0; }
+  body.seite-zu .seg button + button { border-left: 0; border-top: 1px solid var(--side-seg-line); }
+  body.seite-zu .seg .seg-t, body.seite-zu .side-foot { display: none; }
+}
+@media (min-width: 761px) and (pointer: coarse) { body.seite-zu nav a { padding: 12px 0; } body.seite-zu .seg button { padding: 10px 0; } }
+/* einzelne Produktspalte (PlanetHome Immobilie, FK - BKV): Kopf über beide Kopfzeilen, langer Name in zwei Zeilen */
+.grid.kb th.v.solo { border-left: 1px solid var(--grp-sep); border-bottom: 1px solid var(--grp-sep); }
+.grid.kb th.v.solo .vt { white-space: normal; max-height: 108px; line-height: 1.15; }
+/* Umsatzplanung: Fenster nach Produkten mit der Karte „Kooperationspartner“ – vier Spalten */
+.modal .box.mid.upbox.breit { width: min(940px, 94vw); }
+
+/* ===== 0.18 (Wünsche Oleksii 27.12.2026) ===== */
+/* Umsatzplanung: Ziel in KE – Linie im Jahresbild, Eingabe in der Karte und über der Monatstabelle */
+.vchart .col { position: relative; }
+.vchart .zl { position: absolute; left: -3px; right: -3px; height: 0; border-top: 2px dashed var(--good); pointer-events: none; }
+.series-legend .zl-leg i { width: 16px; height: 0; border-top: 2px dashed var(--good); border-radius: 0; vertical-align: 3px; background: none; }
+.card.uziel-card .v { margin: 0; }
+.card.uziel-card input.inp.uziel-inp { display: block; width: 100%; height: auto; min-height: 0; margin: 0; font: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; line-height: 1.2; color: var(--ink); background: transparent; border: 0; border-bottom: 1px dashed var(--line-2); border-radius: 0; padding: 0; box-shadow: none; }
+.card.uziel-card input.inp.uziel-inp::placeholder { color: var(--ink-3); font-weight: 400; }
+.card.uziel-card input.inp.uziel-inp:focus { outline: none; border-bottom: 1px solid var(--accent); }
+.toolbar.uziel { gap: 8px 12px; }
+.uziel-m { display: inline-flex; align-items: center; gap: 6px; }
+.uziel-m input.inp { width: 76px; text-align: right; }
+.uziel-ist { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.uziel-ist b { color: var(--ink); }
+.uziel-ist b.gut { color: var(--good); }
+.toolbar.uziel .progress { width: 160px; }
+/* Zeile: verknüpft mit einem Kontakt (grüner Punkt), Art Neu / Service */
+.grid.utab td.ukunde { position: relative; }
+.grid.utab td.ukunde input.cell { padding-right: 20px; }
+.ulink { position: absolute; right: 8px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--surface); }
+.uart { min-width: 62px; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface); color: var(--ink-3); font: inherit; font-size: 12px; cursor: pointer; }
+.uart.neu { background: #e6f4ea; border-color: #8fca9f; color: #1d6b31; font-weight: 600; }
+.uart.service { background: var(--accent-soft); border-color: #9dbcec; color: var(--accent); font-weight: 600; }
+:root[data-theme="dark"] .uart.neu { background: #1f3626; border-color: #3d6b49; color: #8fd9a3; }
+:root[data-theme="dark"] .uart.service { border-color: #3a5788; }
+.uspalte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.kv .kv-ab { grid-column: 1 / -1; margin-top: -4px; color: var(--ink-3); font-size: 11px; text-align: right; }
+.lnk { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.kv .res.plan { color: var(--s2); }
+.grid.uarttab td, .grid.uarttab th { font-variant-numeric: tabular-nums; }
+.grid.uarttab td { height: 28px; padding: 0 6px; }
+/* Auswahl-Liste (Übertrag in den nächsten Monat) */
+.ausw { display: grid; gap: 2px; margin: 4px 0 10px; }
+.ausw .check { align-items: flex-start; margin: 0; padding: 6px 4px; border-radius: 6px; }
+.ausw .check:hover { background: var(--row-hover); }
+.ausw .check input { margin-top: 2px; flex: none; }
+.ausw .check small { display: block; }
+@media (pointer: coarse) { .uart { min-height: 34px; min-width: 70px; } .ausw .check { padding: 9px 4px; } .ausw .check input { width: 20px; height: 20px; } }
+/* Wochenplan: Ergebnis eines vergangenen Termins – ✓ stattgefunden, ✕ ausgefallen, ? noch ohne Angabe */
+.wp-st { position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 700; line-height: 1; color: #fff; pointer-events: none; }
+.wpb.kurz .wp-st { bottom: auto; top: 50%; margin-top: -6px; width: 12px; height: 12px; font-size: 9px; }
+.wpb.wp-st-ok .wp-st { background: #2b8a3e; }
+.wpb.wp-st-aus .wp-st { background: #c92a2a; }
+.wpb.wp-st-offen .wp-st { background: #fff; color: #5c4b00; box-shadow: inset 0 0 0 1px #b08900; }
+.wpb.wp-st-aus .wpb-l { text-decoration: line-through; text-decoration-color: rgba(201,42,42,.8); }
+.wp-grid td.cell.vorbei .wpb.wp-st-ok, .wp-grid td.cell.vorbei .wpb.wp-st-aus, .wp-grid td.cell.vorbei .wpb.wp-st-offen { opacity: .72; }
+.wp-sum-st { align-items: center; margin-top: -8px; }
+.wp-sum-st .wp-sum-kopf { padding: 5px 2px; font-weight: 600; color: var(--ink-2); }
+.wp-sum-st .wp-sum-z { display: contents; }
+.wp-sum-st .wp-st-v { background: #ffe600; border: 1px solid #ffe600; }
+.wp-sum-st .wp-st-ok { background: #e6f4ea; border: 1px solid #8fca9f; color: #1d6b31; }
+.wp-sum-st .wp-st-aus { background: #fdecec; border: 1px solid #f0a8a8; color: #a51d1d; }
+.wp-sum-st .wp-st-offen { background: #fff; border: 1px dashed #b08900; color: #5c4b00; cursor: help; }
+.wp-sum-st .null { opacity: .55; }
+.cm-status { display: grid; gap: 4px; margin: 2px 0; }
+.cm-status[hidden] { display: none; }
+.cm-st-liste { display: flex; gap: 6px; }
+.cm-st { flex: 1; padding: 7px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
+.cm-st.ok.on { background: #2b8a3e; border-color: #2b8a3e; color: #fff; font-weight: 600; }
+.cm-st.aus.on { background: #c92a2a; border-color: #c92a2a; color: #fff; font-weight: 600; }
+.tm-st { display: inline-block; font-size: 11px; padding: 0 5px; border-radius: 4px; }
+.tm-st.ok { background: #e6f4ea; color: #1d6b31; }
+.tm-st.aus { background: #fdecec; color: #a51d1d; }
+@media (pointer: coarse) { .cm-st { padding: 10px 8px; font-size: 14px; } }
+/* Kundenbestand: Zahl in „Abdeckung“ anklicken = nur Kunden ohne dieses Produkt */
+.cov[data-cov] { cursor: pointer; }
+.cov[data-cov]:hover, .cov[data-cov]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cov.on { outline: 2px solid #e8590c; outline-offset: 1px; box-shadow: 0 0 0 4px rgba(232,89,12,.25); }
+.chip.kb-ohne { background: #e8590c; border-color: #e8590c; color: #fff; }
+.chip.kb-ohne .n { color: #fff; opacity: .85; }
+@media (pointer: coarse) { .grid.kb tr.covrow th.p .cov { padding: 7px 0; } }
+.hbar.hhead.luecke-koop { margin-top: 10px; font-weight: 600; color: var(--ink-2); }
+/* Partner: Wochenplan der laufenden Woche – Zahl der Termine, leere Woche fällt auf */
+.pn-anz.kz.wo.leer { border-color: #e8a15c; background: #fff4e6; }
+.pn-anz.kz.wo.leer b, .pn-anz.kz.wo.leer small { color: #b45309; }
+:root[data-theme="dark"] .pn-anz.kz.wo.leer { background: #3a2a17; border-color: #8a5a22; }
+:root[data-theme="dark"] .pn-anz.kz.wo.leer b, :root[data-theme="dark"] .pn-anz.kz.wo.leer small { color: #f0b774; }
+.pp-facts dd.pp-woche-leer { color: #b45309; font-weight: 600; }
+.grid.uarttab td:first-child { white-space: nowrap; }
+.ausw .check { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+.ausw .check > span { flex: 1; min-width: 0; }
+.grid.uarttab { width: 100%; table-layout: fixed; }
+.grid.uarttab th { white-space: normal; padding: 6px 4px; line-height: 1.2; vertical-align: bottom; }
+.grid.uarttab th:first-child { width: 32%; }
+.grid.uarttab td { padding: 0 4px; }
+
+/* ---------- 0.18.1: Potenzial FFG – Häkchen, das aus dem Wochenplan kommt ---------- */
+.x.on.auto { position: relative; cursor: help; }
+.x.on.auto::before { content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px; border-radius: 50%; background: #f2c200; box-shadow: 0 0 0 1.5px var(--surface); }
+
+/* ---------- 0.19: Schnell-Sortierung am Namen, Suche, Kundenauswahl, Kunde am Termin, feste Termine ---------- */
+.termin-sort { margin-left: 6px; vertical-align: -2px; display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-3); border-radius: 6px; padding: 2px 5px; line-height: 0; cursor: pointer; }
+.termin-sort span { line-height: 1; font-size: 10px; }
+.termin-sort:hover { color: #c99a00; border-color: #c99a00; }
+.termin-sort.on { background: #c99a00; border-color: #c99a00; color: #fff; }
+@media (pointer: coarse) { .termin-sort, .chat-sort, .vm-sort { padding: 5px 7px; } }
+.grid.kb th.kb-name-th { white-space: nowrap; }
+.head.kb-kopf { align-items: flex-start; }
+.kb-hinweis-zahl { color: var(--ink-2); }
+.kb-hinw-tgl { white-space: nowrap; }
+.search.ffg-suche { width: 180px; }
+.grid.ffg td.ffg-name.mit-vm { padding-right: 56px; }
+.grid.ffg td.ffg-name.mit-vm.zwei { padding-right: 80px; }
+@media (pointer: coarse) { .grid.ffg td.ffg-name.mit-vm { padding-right: 66px; } .grid.ffg td.ffg-name.mit-vm.zwei { padding-right: 96px; } }
+.count.ffg-treffer { margin-left: 0; color: var(--accent); }
+/* Kundenauswahl */
+.modal .box.kw-box { width: min(880px, 96vw); }
+.modal .box header.kw-kopf { flex-wrap: wrap; justify-content: flex-start; gap: 8px 10px; }
+.kw-kopf b { margin-right: auto; }
+.kw-kopf .search { width: 200px; }
+.kw-kopf .kw-farben { flex-wrap: nowrap; gap: 4px; }
+.kw-hinweis { margin: 0; padding: 8px 16px; font-size: 12px; color: var(--ink-2); border-bottom: 1px solid var(--line); }
+.modal .box .kw-body { min-height: 180px; }
+.kwtbl td { white-space: nowrap; }
+.kwtbl tbody tr:hover td { background-color: var(--accent-soft); }
+.kwtbl .vm-ic { position: static; transform: none; display: inline-block; margin-left: 4px; }
+.kw-schon { color: var(--ink-3); font-weight: 400; margin-left: 6px; }
+table.grid.picktbl.kwtbl { min-width: 640px; }
+@media (pointer: coarse) { .kwtbl td { padding: 11px 8px; } }
+/* Umsatzplanung */
+.uziel-hand { color: var(--ink-2); }
+.uziel-hand.ueber { color: #c92a2a; font-weight: 600; }
+.uziel-eigen { font-size: 11px; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+.uziel-eigen.auto { color: var(--ink-3); }
+i.uauto { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); line-height: 0; color: #c99a00; cursor: help; }
+/* 0.19.1: Umsatzplanung – am Kunden der Kalender (mit dem Tag des Termins im Monat) und die Nachrichten */
+.grid.utab td.ukunde.mit-k input.cell { padding-right: 44px; }
+.grid.utab td.ukunde.mit-k.mit-chat input.cell { padding-right: 66px; }
+.grid.utab td.ukunde .chat-btn { right: 20px; }
+.grid.utab td.ukunde .termin-btn.u-termin { right: 20px; display: inline-flex; align-items: center; gap: 3px; line-height: 1; font: inherit; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.grid.utab td.ukunde.mit-chat .termin-btn.u-termin { right: 42px; }
+.termin-btn.u-termin .ut-tag:empty { display: none; }
+.termin-btn.u-termin.mit-tag { opacity: 1; color: #8a6a00; background: #fff6cc; padding: 2px 6px 2px 4px; border-radius: 999px; }
+.termin-btn.u-termin.mit-tag:hover { background: #ffec99; color: #6b5200; }
+.termin-btn.u-termin.mit-tag.vorbei { color: var(--ink-3); background: var(--surface-2, rgba(0,0,0,.06)); }
+.termin-btn.u-termin.hat-termin::after { right: auto; left: 12px; top: 0; }
+.termin-btn.u-termin.mit-tag::after { display: none; }
+:root[data-theme="dark"] .termin-btn.u-termin.mit-tag { color: #ffe066; background: #3d3410; }
+:root[data-theme="dark"] .termin-btn.u-termin.mit-tag.vorbei { color: var(--ink-3); background: rgba(255,255,255,.08); }
+@media (pointer: coarse) {
+  .grid.utab td.ukunde .chat-btn { right: 18px; }
+  .grid.utab td.ukunde.mit-chat .termin-btn.u-termin { right: 46px; }
+  .grid.utab td.ukunde.mit-k input.cell { padding-right: 50px; } .grid.utab td.ukunde.mit-k.mit-chat input.cell { padding-right: 78px; }
+  .termin-btn.u-termin.mit-tag { padding: 5px 8px 5px 6px; }
+}
+.grid.utab td.ukunde.mit-auto input.cell { padding-right: 40px; }
+.grid.utab tr.u-neu td { background-color: var(--accent-soft); transition: background-color .4s; }
+/* Wochenplan: Kunde am Termin */
+.cm-kunde { display: grid; gap: 4px; margin-top: 6px; }
+.cm-kunde .cm-lbl em { font-style: normal; font-size: 10px; color: #c92a2a; border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; margin-left: 4px; }
+.cm-kunde-z { display: flex; gap: 6px; }
+.cm-kunde-btn { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-kunde-btn.hat { font-weight: 600; }
+.cm-kunde.fehlt .cm-kunde-btn { border-color: #c92a2a; color: #c92a2a; }
+.cm-kunde small { font-size: 11px; }
+@media (pointer: coarse) { .cm-kunde-btn, .cm-kunde-weg { padding: 9px 10px; font-size: 14px; } }
+/* Termine, die mehr als 7 Tage zurückliegen */
+.cm-sperre, .tm-sperre { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2, rgba(0,0,0,.05)); border: 1px solid var(--line-2); font-size: 12px; line-height: 1.35; color: var(--ink); }
+.tm-sperre { margin-bottom: 8px; }
+.cm-fest-info { font-size: 13px; }
+.cm-fest-komm { font-size: 12px; color: var(--ink-2); white-space: pre-line; max-height: 90px; overflow: auto; }
+.cm-opt.gesperrt { opacity: .45; cursor: not-allowed; }
+.wp-grid.edit .wpb.wp-fest { cursor: default; }
+
+/* 0.19.1 (Wunsch Oleksii 28.12.): Suchfeld in Kontakt-Potenzial, Kundenbestand und Potenzial FFG gleich – links, direkt über der Tabelle */
+.toolbar.tab-leiste { margin-bottom: 8px; flex-wrap: nowrap; align-items: flex-end; gap: 10px; }
+.toolbar.tab-leiste .search.tab-suche { width: 200px; padding: 5px 9px; flex: 0 0 auto; }
+/* der Rest der Zeile (Filter, Zähler) darf umbrechen – die Suche bleibt unten links an der Tabelle */
+.toolbar.tab-leiste .tab-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 30px; }
+.toolbar.tab-leiste .tab-rest .count { margin-left: auto; white-space: nowrap; }
+.toolbar.tab-leiste .tab-rest .ffg-treffer { margin-left: 0; }
+.toolbar.tab-leiste .tab-rest #fVor { margin-left: auto; }
+.toolbar.ffg-stand { margin-bottom: 8px; }
+.kp-filter .kp-zeile.tab-leiste { margin-bottom: 0; gap: 10px; }
+.kp-filter .kp-zeile.tab-leiste .tab-rest { gap: 5px; }
+.kp-filter .kp-zeile.tab-leiste #reset { margin-left: 4px; }
+@media (max-width: 560px) { .toolbar.tab-leiste { flex-wrap: wrap; } .toolbar.tab-leiste .search.tab-suche { width: 100%; } }
+
+/* ---------- 0.20: lange Listen – Platzhalter über und unter den gezeichneten Zeilen ---------- */
+.grid tr.vt-platz td { height: 0; padding-top: 0; padding-bottom: 0; border: 0; background: none !important; line-height: 0; }
+.grid tr.vt-platz td i { display: block; height: 0; overflow: hidden; visibility: hidden; font-style: normal; line-height: normal; white-space: nowrap; }
+.grid.kb tr.vt-platz td { height: 0; }
+/* Jede Zelle für sich: ändert sich eine Zeile oder wird gescrollt, rechnet der Browser nicht alle Eingabefelder der Tabelle neu
+   (vorher ruckelte das Scrollen im Kontakt-Potenzial schon bei einigen hundert Zeilen) */
+#ct tbody td, .grid.kb tbody td { contain: layout; }
+
+/* ---------- 0.20: Fenster „Termin“ – alle Termine des Kunden oben, mit Ergebnis (stattgefunden / ausgefallen) und Löschen ---------- */
+.tm-alle { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); padding: 8px 10px; margin: 0 0 10px; max-height: min(42vh, 330px); overflow-y: auto; -webkit-overflow-scrolling: touch; flex: none; }
+.tm-alle[hidden], .tm-ergebnis[hidden], .modal .box footer .tm-akt-weg[hidden] { display: none; }
+.tm-alle-kopf { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
+.tm-alle-kopf b { font-size: 13px; }
+.tm-alle-kopf .tm-neu { margin-left: auto; }
+.tm-alle ul { list-style: none; padding-left: 0; margin: 2px 0 6px; }
+.tm-alle li { flex-wrap: wrap; padding: 3px 6px; border-radius: 6px; min-height: 30px; }
+.tm-alle li + li { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
+.tm-alle li.tm-akt { background: var(--accent-soft); }
+.tm-alle li .tm-z-text { flex: 1 1 220px; min-width: 0; }
+.tm-alle li .tm-stern { color: #d9480f; margin-right: 3px; }
+.tm-alle li.tm-vorbei .tm-z-text { color: var(--ink-2); }
+.tm-alle li.tm-vorbei.tm-akt .tm-z-text { color: var(--ink); }
+.tm-st-wahl { display: inline-flex; gap: 4px; flex: none; }
+.cm-st.tm-stk { flex: none; padding: 3px 9px; font-size: 12px; white-space: nowrap; }
+.tm-st-wahl.offen .cm-st.tm-stk { border-style: dashed; border-color: #e8590c; }
+.tm-ergebnis .cm-st.tm-stk { flex: 1; padding: 7px 8px; }
+.tm-ergebnis { margin: 0 0 8px; }
+.tm-vg-kopf { margin-top: 4px; }
+.tm-offen { color: #e8590c; font-weight: 600; margin-left: 6px; }
+.tm-alle .tm-weg { display: inline-flex; align-items: center; padding: 4px 6px; }
+.tm-alle .tm-weg svg, .tm-akt-weg svg { display: block; }
+.tm-alle .tm-mehr { margin: 0 0 2px; }
+.modal .box footer .tm-akt-weg { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; }
+@media (pointer: coarse) {
+  .tm-alle li { min-height: 40px; }
+  .cm-st.tm-stk { padding: 7px 10px; font-size: 13px; }
+  .tm-alle .tm-weg, .tm-alle .tm-edit { padding: 7px 10px; }
+  .tm-alle { max-height: min(46vh, 380px); }
+}
+.cm-alle { justify-self: start; align-self: start; margin-top: 4px; color: var(--accent); }
+.cm-kunde .cm-alle { display: block; }

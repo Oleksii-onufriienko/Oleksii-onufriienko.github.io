@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.16.4' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.20.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -301,6 +301,7 @@
       partnerAdmin: (id, wert) => Cloud.rpc('partner_admin', { p_id: id, p_wert: !!wert }),
       partnerDeaktivieren: id => Cloud.rpc('partner_deaktivieren', { p_id: id }),
       partnerKennzahlen: () => Cloud.rpc('partner_kennzahlen'), // 0.15 / Migration 0006: Kontakte und Kunden je Partner in meiner Sicht
+      partnerWoche: (jahr, woche) => Cloud.rpc('partner_woche', { p_jahr: jahr, p_woche: woche }), // 0.18 / Migration 0008: Wochenplan der Woche je Partner in meiner Sicht
       partnerZugang: (id, gesperrt) => Cloud.rpc('partner_zugang', { p_id: id, p_gesperrt: !!gesperrt }),
       geloeschteKunden: id => Cloud.rpc('geloeschte_kunden', { p_owner: id }),
       kundenWiederherstellen: (id, uids) => Cloud.rpc('kunden_wiederherstellen', { p_owner: id, p_uids: uids }),
@@ -449,6 +450,7 @@
     bereich_unbekannt: ['Unbekannter Bereich', 'Неизвестный раздел'],
     schon_dort: ['Ist schon in diesem Team', 'Уже в этой команде'],
     nur_lesen: ['Nur ansehen: diese Daten kannst du nicht ändern', 'Только просмотр: эти данные менять нельзя'],
+    wp_gesperrt: ['Termine, die mehr als 7 Tage zurückliegen, lassen sich nicht mehr ändern – nur noch „stattgefunden / ausgefallen“.', 'Встречи старше 7 дней менять нельзя, можно только отметить, состоялась встреча или нет.'],
     nicht_gesendet: ['Änderungen sind noch nicht gesendet (keine Verbindung)', 'Изменения ещё не отправлены (нет связи)'],
     otp_expired: ['Der Code ist falsch oder abgelaufen. Fordere einen neuen an.', 'Код неверный или устарел. Запроси новый.'],
     same_password: ['Das ist dein bisheriges Passwort. Bitte wähle ein neues.', 'Это твой прежний пароль. Выбери новый.'],
@@ -490,6 +492,25 @@
     { id: 'partner', de: 'Partner', ru: 'Партнёры', cloud: true },
     { id: 'daten', de: 'Daten & Backup', ru: 'Данные и бэкап' },
   ];
+  // 0.17: Zeichen je Bereich – eingeklappt zeigt die Seitenleiste nur sie (Wunsch Oleksii 27.12.2026)
+  const navIc = d => `<svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const NAV_IC = {
+    kontakte: navIc('<circle cx="7.5" cy="6.5" r="2.7"/><path d="M2.5 16.5c0-2.8 2.2-4.8 5-4.8s5 2 5 4.8"/><circle cx="14.3" cy="7.3" r="2.1"/><path d="M13.7 11.9c2.2.2 3.8 1.9 3.8 4.2"/>'),
+    kunden: navIc('<path d="M10 2.3 16 4.6v4.6c0 3.9-2.5 6.9-6 8.5-3.5-1.6-6-4.6-6-8.5V4.6z"/><path d="m7.2 9.9 2 2 3.6-3.9"/>'),
+    ffg: navIc('<circle cx="8" cy="6.5" r="2.9"/><path d="M2.5 16.8c0-3 2.4-5.1 5.5-5.1 1.2 0 2.3.3 3.2.9"/><path d="M15 11.5V17M12.2 14.2h5.6"/>'),
+    umsatz: navIc('<path d="M3 3.5v13h14"/><path d="m5.8 12.8 3.4-3.6 2.6 2.4 4.4-5"/><path d="M13.4 6.4h2.9v2.9"/>'),
+    woche: navIc('<rect x="3" y="4.2" width="14" height="12.6" rx="2"/><path d="M3 8.3h14M6.8 2.6v3M13.2 2.6v3M6.6 11.4h2M11.4 11.4h2M6.6 14h2"/>'),
+    auswertung: navIc('<path d="M3 16.8h14"/><rect x="4.4" y="10" width="2.6" height="6.8" rx=".6"/><rect x="8.7" y="6" width="2.6" height="10.8" rx=".6"/><rect x="13" y="3.2" width="2.6" height="13.6" rx=".6"/>'),
+    partner: navIc('<rect x="7.5" y="2.5" width="5" height="4" rx="1"/><rect x="2.5" y="13.5" width="5" height="4" rx="1"/><rect x="12.5" y="13.5" width="5" height="4" rx="1"/><path d="M10 6.5V10M5 13.5V10h10v3.5"/>'),
+    daten: navIc('<ellipse cx="10" cy="5" rx="6" ry="2.5"/><path d="M4 5v10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5V5"/><path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"/>'),
+    konto: navIc('<circle cx="10" cy="10" r="7.5"/><circle cx="10" cy="8.2" r="2.5"/><path d="M5.3 15.6c.9-1.9 2.6-3 4.7-3s3.8 1.1 4.7 3"/>'),
+    zu: navIc('<rect x="2.5" y="3.5" width="15" height="13" rx="2.2"/><path d="M7.5 3.5v13M13.4 8l-2 2 2 2"/>'),
+    auf: navIc('<rect x="2.5" y="3.5" width="15" height="13" rx="2.2"/><path d="M7.5 3.5v13M11.4 8l2 2-2 2"/>'),
+  };
+  // Seitenleiste eingeklappt? Je Gerät gemerkt; gilt nicht auf schmalen Bildschirmen (dort liegt die Leiste oben)
+  const seiteZu = v => {
+    try { if (v !== undefined) localStorage.setItem(LS('seiteZu'), v ? '1' : ''); return localStorage.getItem(LS('seiteZu')) === '1'; } catch (e) { return document.body.classList.contains('seite-zu'); }
+  };
   let cloud = null; // { partner, email, sync } wenn angemeldet
   let ansicht = null; // { id, name, edit } wenn die Daten eines Partners aus meinem Team geöffnet sind
   // Vom Betreuer ausgeschaltete Bereiche (nur Oberfläche; „daten“ wird zu „Konto“, damit Abmelden immer geht)
@@ -500,13 +521,14 @@
   const state = {
     view: 'kontakte', contacts: [],
     f: { chips: new Set(), colors: new Set(), ref: '', q: '', vmNur: '', sort: null, dir: 1, example: true },
-    kb: { last: '', sort: null, dir: 1 }, ffgS: { sort: null, dir: 1 },
+    kb: { last: '', ohne: '', q: '', sort: null, dir: 1 }, ffgS: { q: '', sort: null, dir: 1 },
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.16.4', 'Прототип 0.16.4');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.20.0', 'Прототип 0.20.0');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
-    $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀ ${esc(t('Hell', 'Светлая'))}</button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾ ${esc(t('Dunkel', 'Тёмная'))}</button>`;
+    $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀<span class="seg-t"> ${esc(t('Hell', 'Светлая'))}</span></button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾<span class="seg-t"> ${esc(t('Dunkel', 'Тёмная'))}</span></button>`;
+    renderSeiteZu();
     renderMsgBox();
     $('#sideFoot').textContent = cloud ? '' : api.mode === 'web' ? (window.PPCloud ? '' : lokalNotiz()) : t('Daten: ', 'Данные: ') + info.dbPath;
     renderCloudBox();
@@ -517,9 +539,29 @@
     const vs = VIEWS.filter(v => v.sep || ((!v.cloud || canPartners()) && viewAn(v.id) && !((ansicht || cloud) && v.id === 'daten')))
       .map(v => (v.id === 'daten' && datenAus() ? { id: 'daten', de: 'Konto', ru: 'Аккаунт' } : v))
       .filter((v, i, a) => !v.sep || (i > 0 && i < a.length - 1 && !a[i - 1].sep));
+    // eingeklappt steht der Name des Bereichs im Hinweis (mit Übersetzung), sonst wie bisher nur die Übersetzung
+    const zu = document.body.classList.contains('seite-zu');
+    const hinweis = v => (zu ? ` data-tip="${esc(v.de === v.ru ? v.de : `${t(v.de, v.ru)} · ${other(v.de, v.ru)}`)}"` : tipA(v.de, v.ru));
     $('#nav').innerHTML = vs.map(v => v.sep ? '<div class="sep"></div>' :
-      `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${tipA(v.de, v.ru)}>${esc(t(v.de, v.ru))}${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
+      `<a data-view="${v.id}" class="${state.view === v.id ? 'active' : ''}"${hinweis(v)} aria-label="${esc(t(v.de, v.ru))}"><span class="nav-ic">${NAV_IC[v.id === 'daten' && datenAus() ? 'konto' : v.id] || ''}</span><span class="nav-t">${esc(t(v.de, v.ru))}</span>${counts && counts[v.id] != null ? `<span class="cnt">${counts[v.id]}</span>` : ''}</a>`).join('');
   }
+  // Knopf oben in der Seitenleiste: ein- und ausklappen
+  function renderSeiteZu() {
+    const zu = seiteZu(), b = $('#sideZu');
+    document.body.classList.toggle('seite-zu', zu);
+    if (!b) return;
+    b.innerHTML = zu ? NAV_IC.auf : NAV_IC.zu;
+    const de = zu ? 'Menü ausklappen' : 'Menü einklappen', ru = zu ? 'Развернуть меню' : 'Свернуть меню';
+    b.dataset.tip = `${t(de, ru)} · ${other(de, ru)}`; b.setAttribute('aria-label', t(de, ru)); b.setAttribute('aria-expanded', zu ? 'false' : 'true');
+  }
+  function seiteUmschalten(zu) {
+    seiteZu(zu); tip.hidden = true; tipEl = null;
+    renderSeiteZu(); refreshNav();
+    window.dispatchEvent(new Event('resize')); // Tabellen und Fenster richten sich nach der neuen Breite
+  }
+  { const b = $('#sideZu'); if (b) b.addEventListener('click', () => seiteUmschalten(!document.body.classList.contains('seite-zu'))); }
+  // eingeklappt: ein Tipp auf „Neue Nachrichten“ klappt die Leiste auf, damit man die Liste sieht
+  $('#msgbox').addEventListener('click', e => { if (document.body.classList.contains('seite-zu') && e.target.closest('.mb-head')) seiteUmschalten(false); });
   $('#nav').addEventListener('click', e => { const a = e.target.closest('a[data-view]'); if (a) go(a.dataset.view); });
   $('#lang').addEventListener('click', async e => {
     const b = e.target.closest('[data-lang]'); if (!b || b.dataset.lang === lang) return;
@@ -539,7 +581,7 @@
     call('saveSetting', 'theme', theme).catch(() => {});
     renderSide();
   });
-  async function go(view) { closeCellMenu(); state.view = view; await render(); $('#main').scrollTop = 0; }
+  async function go(view) { closeCellMenu(); if (view === 'umsatz' && state.view !== 'umsatz') uSprungAnwenden(); state.view = view; await render(); $('#main').scrollTop = 0; }
   function refreshNav() {
     const c = state.contacts;
     renderNav({ kontakte: c.length, kunden: c.filter(x => x.kunde).length });
@@ -583,19 +625,39 @@
     });
   }
   // Feste Spalten links (Klasse "sl"): Abstand je Zeile aus den Breiten davor
+  // 0.20 (Wunsch Oleksii 28.12.: lange Listen wurden langsam): erst alle Breiten lesen, dann alle Abstände schreiben.
+  // Vorher wechselten Lesen und Schreiben je Zeile – der Browser rechnete die ganze Tabelle für jede Zeile neu aus
+  // (bei 300 Kontakten über 2 Sekunden je Neuzeichnen, bei 1000 Minuten).
   function stickCols(root) {
+    const plan = [];
     root.querySelectorAll('table').forEach(tbl => {
       for (const tr of tbl.rows) {
-        let left = 0; const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
-        cs.forEach((c, i) => { c.style.left = left + 'px'; left += c.offsetWidth; c.classList.toggle('sl-last', i === cs.length - 1); });
+        const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
+        if (cs.length) plan.push([cs, cs.map(c => c.offsetWidth)]);
       }
     });
+    for (const [cs, ws] of plan) {
+      let left = 0; const ls = [];
+      cs.forEach((c, i) => { const l = left + 'px'; ls.push(l); if (c.style.left !== l) c.style.left = l; left += ws[i]; c.classList.toggle('sl-last', i === cs.length - 1); });
+      const tr = cs[0].parentElement, tb = tr.parentElement;
+      if (tb.tagName === 'TBODY' && !tr.classList.contains('example')) tb._sl = ls; // Zeilen des Tabellenkörpers: überall gleich
+    }
+  }
+  /** Zeilen, die in einer langen Liste beim Scrollen dazukommen: dieselben Abstände wie bei den übrigen Zeilen, ohne neu zu messen (0.20) */
+  function stickNeu(root, rows) {
+    const ls = rows.length && rows[0].parentElement ? rows[0].parentElement._sl : null;
+    if (!ls) { stickCols(root); return; }
+    for (const tr of rows) {
+      const cs = [...tr.cells].filter(c => c.classList.contains('sl'));
+      cs.forEach((c, i) => { c.style.left = ls[i] || '0px'; if (i === cs.length - 1) c.classList.add('sl-last'); });
+    }
   }
   // Mehrzeiliger Tabellenkopf: jede Kopfzeile klebt unter der vorherigen
   function stickHead(root) {
     root.querySelectorAll('table').forEach(tbl => {
+      const rows = tbl.tHead ? [...tbl.tHead.rows] : [], hs = rows.map(tr => tr.offsetHeight); // erst lesen, dann schreiben (0.20)
       let top = 0;
-      for (const tr of tbl.tHead ? tbl.tHead.rows : []) { const h = tr.offsetHeight; [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === tbl.tHead.rows[0]) c.style.top = (c.parentElement === tbl.tHead.rows[0] ? 0 : top) + 'px'; }); top += h; }
+      rows.forEach((tr, i) => { [...tr.cells].forEach(c => { if (c.rowSpan === 1 || c.parentElement === rows[0]) c.style.top = (c.parentElement === rows[0] ? 0 : top) + 'px'; }); top += hs[i]; });
     });
   }
   // Tabelle bis an den unteren Rand des Fensters
@@ -604,6 +666,93 @@
     const fit = () => { if (!w.isConnected) return window.removeEventListener('resize', fit); w.style.maxHeight = Math.max(240, innerHeight - w.getBoundingClientRect().top - 16) + 'px'; };
     fit(); window.addEventListener('resize', fit);
   }
+  // ---------- 0.20 (Wunsch Oleksii 28.12.2026): lange Listen flüssig ----------
+  // Ab VT_AB Zeilen stehen nur die Zeilen rund um den sichtbaren Bereich im Dokument. Darüber und darunter hält je eine
+  // leere Zeile den Platz frei (alle Zeilen einer Tabelle sind gleich hoch); beim Scrollen kommen Zeilen dazu und fallen weg.
+  // Kurze Listen werden wie bisher ganz gezeichnet.
+  const VT_AB = 100, VT_PUFFER = 40, VT_SCHRITT = 8; // ab so vielen Zeilen · Zeilen über/unter dem Sichtbaren · nachgezeichnet wird in kleinen Schritten
+  /** n: Anzahl der Zeilen · zeile(i): HTML der Zeile i · spalten: Spalten der Tabelle
+   *  opt.mass / opt.massSpalten: weitere Zellen der Platzhalter-Zeilen (halten Spalten so breit wie ihren breitesten Inhalt) · opt.puffer
+   *  Ergebnis: html (für den Tabellenkörper) · start(tbody, nach) · pruefen() · zeige(i) → Zeile i (wird bei Bedarf gezeichnet) */
+  function zeilenFenster(n, zeile, spalten, opt) {
+    opt = opt || {};
+    const alle = (a, b) => { let h2 = ''; for (let i = a; i < b; i++) h2 += zeile(i); return h2; };
+    if (n <= VT_AB) return { aktiv: false, html: alle(0, n), start() {}, pruefen() {}, zeige() { return null; } };
+    const puffer = opt.puffer || VT_PUFFER, rand = Math.max(4, puffer - VT_SCHRITT);
+    // die Nummer der letzten Zeile hält die Spalte „#“ gleich breit, egal welche Zeilen gerade gezeichnet sind
+    const platz = cls => `<tr class="vt-platz ${cls}" aria-hidden="true"><td class="nr"><i>${n}</i></td>${opt.mass || ''}<td colspan="${Math.max(1, spalten - 1 - (opt.massSpalten || 0))}"></td></tr>`;
+    let von = 0, bis = Math.min(n, 2 * puffer + 20), h = 0, tbody = null, oben = null, unten = null, nach = null, wrap = null, ziele = [];
+    const hoehen = () => { for (const td of oben.cells) td.style.height = `${von * h}px`; for (const td of unten.cells) td.style.height = `${(n - bis) * h}px`; };
+    const messen = () => {
+      const e = oben.nextElementSibling, l = unten.previousElementSibling;
+      const x = e && l && e !== unten ? (l.getBoundingClientRect().bottom - e.getBoundingClientRect().top) / (bis - von) : 0;
+      if (x > 4) h = x;
+    };
+    const setze = (a, b) => {
+      a = Math.max(0, Math.min(a, n)); b = Math.max(a, Math.min(b, n));
+      if (a === von && b === bis) return;
+      // steht der Cursor in einer Zeile, die verschwindet: Eingabe abschließen (dabei wird gespeichert)
+      const akt = document.activeElement;
+      if (akt && akt !== document.body && tbody.contains(akt)) {
+        const tr = akt.closest('tr'); let i = von, x = oben.nextElementSibling;
+        while (x && x !== unten && x !== tr) { x = x.nextElementSibling; i++; }
+        if (x === tr && (i < a || i >= b)) akt.blur();
+      }
+      const neu = [];
+      const ab = (x, k) => { for (; k > 0 && x && x !== unten; k--, x = x.nextElementSibling) neu.push(x); };
+      if (a >= bis || b <= von) { // nichts bleibt: alle Zeilen ersetzen
+        const r = document.createRange(); r.setStartAfter(oben); r.setEndBefore(unten); r.deleteContents();
+        oben.insertAdjacentHTML('afterend', alle(a, b)); ab(oben.nextElementSibling, b - a);
+      } else { // was stehen bleibt, wird nicht angefasst (Cursor, offene Rückfrage „Löschen?“)
+        for (let i = von; i < a; i++) oben.nextElementSibling.remove();
+        if (a < von) { oben.insertAdjacentHTML('afterend', alle(a, von)); ab(oben.nextElementSibling, von - a); }
+        for (let i = b; i < bis; i++) unten.previousElementSibling.remove();
+        if (b > bis) { const letzte = unten.previousElementSibling; unten.insertAdjacentHTML('beforebegin', alle(bis, b)); ab(letzte.nextElementSibling, b - bis); }
+      }
+      von = a; bis = b; hoehen();
+      if (nach && neu.length) nach(neu);
+    };
+    const ende = () => { ziele.forEach(z => z.removeEventListener('scroll', pruefen)); window.removeEventListener('resize', groesse); ziele = []; };
+    function pruefen() {
+      if (!tbody) return;
+      if (!tbody.isConnected) { ende(); return; }
+      if (!h) { messen(); if (!h) return; hoehen(); }
+      const wr = wrap ? wrap.getBoundingClientRect() : null;
+      const o = Math.max(wr ? wr.top : 0, 0), u = Math.min(wr ? wr.bottom : innerHeight, innerHeight);
+      if (u <= o) return; // Tabelle gerade nicht zu sehen
+      const y0 = oben.getBoundingClientRect().top;
+      const a = Math.floor((o - y0) / h), b = Math.ceil((u - y0) / h);
+      if ((von === 0 || a - rand >= von) && (bis === n || b + rand <= bis)) return; // genug Zeilen um den sichtbaren Bereich
+      setze(a - puffer, b + puffer);
+    }
+    function groesse() { if (!tbody || !tbody.isConnected) { ende(); return; } messen(); hoehen(); pruefen(); }
+    return {
+      aktiv: true,
+      html: platz('vt-oben') + alle(von, bis) + platz('vt-unten'),
+      /** nach dem Einsetzen ins Dokument: Zeilenhöhe messen, Platz freihalten, aufs Scrollen hören. nach(zeilen): neue Zeilen nachbearbeiten */
+      start(tb, nachFn) {
+        tbody = tb; nach = nachFn || null;
+        oben = tbody.querySelector('tr.vt-oben'); unten = tbody.querySelector('tr.vt-unten');
+        wrap = tbody.closest('.tablewrap');
+        messen(); hoehen();
+        ziele = [wrap, $('#main'), window].filter(Boolean);
+        ziele.forEach(z => z.addEventListener('scroll', pruefen, { passive: true }));
+        window.addEventListener('resize', groesse);
+      },
+      pruefen,
+      zeige(i) {
+        if (!tbody || i < 0 || i >= n) return null;
+        if (i < von || i >= bis) setze(i - puffer, i + puffer + 1);
+        let x = oben.nextElementSibling; for (let k = von; k < i && x; k++) x = x.nextElementSibling;
+        return x && x !== unten ? x : null;
+      },
+    };
+  }
+  /** Zeile eines eigenen Kontakts in der gezeigten Liste – in einer langen Liste wird sie bei Bedarf erst gezeichnet (0.20) */
+  function zeileHolen(id) {
+    const v = state.vt; if (!v || v.view !== state.view || !v.vt.aktiv) return null;
+    const i = v.id(id); return i < 0 ? null : v.vt.zeige(i);
+  }
   const delBtn = attr => `<button class="del" ${attr} aria-label="${esc(t('Löschen', 'Удалить'))}">✕</button>`;
   function armDelete(btn, action) {
     if (btn.classList.contains('confirm')) { action(); return; }
@@ -611,6 +760,63 @@
     setTimeout(() => { if (btn.isConnected) { btn.classList.remove('confirm'); btn.textContent = '✕'; } }, 3000);
   }
   const head = (de, ru, subDe, subRu, right) => `<div class="head"><div><h1>${L(de, ru)}</h1><p class="sub" style="margin:0">${esc(t(subDe, subRu))}</p></div>${right ? `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${right}</div>` : ''}</div>`;
+
+  // ---------- 0.19 (Wünsche Oleksii 27.12.): Schnell-Sortierung am Namen – Termine, Nachrichten, VM ----------
+  // In Kontakt-Potenzial, Kundenbestand und Potenzial FFG dieselben kleinen Knöpfe im Kopf der Namensspalte.
+  /** nächster geplanter Termin eines Kontakts als Sortierschlüssel ('' = keiner) */
+  const terminSortKey = uid => { const l = uid ? kuenftig(terminMap[uid]) : []; return l.length ? `${l[0].key} ${String(l[0].von).padStart(2, '0')}` : ''; };
+  /** zuerst die Zeilen mit geplantem Termin (der nächste Termin zuerst); alle anderen bleiben in ihrer Reihenfolge darunter */
+  function nachTerminen(rows, uidVon) {
+    return rows.map((r, i) => [r, terminSortKey(uidVon(r)), i])
+      .sort((A, B) => (!A[1] || !B[1] ? (A[1] ? -1 : B[1] ? 1 : A[2] - B[2]) : A[1].localeCompare(B[1]) || A[2] - B[2])).map(x => x[0]);
+  }
+  /** Nach Nachrichten: zuerst Kunden mit ungelesenen, dann nach der neuesten Nachricht anderer (z. B. vom Betreuer),
+   *  dann nach der neuesten überhaupt; Kunden ohne Nachrichten bleiben in ihrer Reihenfolge unten */
+  function nachNachrichten(rows, kontaktVon) {
+    const key = r => { const c = kontaktVon(r), x = chatAn() && c && c.uid && chatEintrag(c); return x ? [x.ungelesen > 0 ? 1 : 0, x.letzte_fremd || '', x.letzte || ''] : null; };
+    return rows.map((r, i) => [r, key(r), i]).sort((A, B) => {
+      const a = A[1], b = B[1];
+      if (!a || !b) return a ? -1 : b ? 1 : A[2] - B[2];
+      return (b[0] - a[0]) || b[1].localeCompare(a[1]) || b[2].localeCompare(a[2]) || A[2] - B[2];
+    }).map(x => x[0]);
+  }
+  /** Nach VM: zuerst die Zeilen mit VM (gruppeVon = Name des VM, sonst ''), nach VM und Namen; die anderen in ihrer Reihenfolge */
+  function nachVm(rows, gruppeVon, nameVon) {
+    return rows.map((r, i) => [r, gruppeVon(r) || '', i]).sort((A, B) => {
+      if (!A[1] !== !B[1]) return A[1] ? -1 : 1;
+      if (A[1]) return A[1].localeCompare(B[1], 'de') || String(nameVon(A[0]) || '').localeCompare(String(nameVon(B[0]) || ''), 'de');
+      return A[2] - B[2];
+    }).map(x => x[0]);
+  }
+  const SCHNELL_SORT = ['tnext', 'chat', 'vmq']; // 'tnext' = nach geplanten Terminen
+  /** Knöpfe im Kopf der Namensspalte. s: Sortier-Zustand; opt.vm / opt.chat: Knopf zeigen; opt.vmTip: eigener Text für „VM“ */
+  function sortKnoepfe(s, opt) {
+    const kn = (key, cls, attr, an, aus, inhalt) => `<button class="${cls}${s.sort === key ? ' on' : ''}" ${attr} data-tip="${esc(s.sort === key ? aus : an)}">${inhalt}${s.sort === key ? '<span>▼</span>' : ''}</button>`;
+    return (opt.vm ? kn('vmq', 'vm-sort', 'data-vmsort', opt.vmTip || t('Nach VM sortieren: Kunden meiner VM zuerst', 'Сортировать по VM: клиенты моих VM сверху'), t('Sortierung nach VM aufheben', 'Отменить сортировку по VM'), 'VM') : '')
+      + kn('tnext', 'termin-sort', 'data-terminsort', t('Nach Terminen sortieren: wer einen geplanten Termin hat, steht oben – der nächste Termin zuerst', 'Сортировать по встречам: у кого назначена встреча, те сверху, ближайшая первой'), t('Sortierung nach Terminen aufheben', 'Отменить сортировку по встречам'), CAL_SVG)
+      + (opt.chat ? kn('chat', 'chat-sort', 'data-chatsort', t('Nach Nachrichten sortieren: neue und frische zuerst', 'Сортировать по сообщениям: новые и свежие сверху'), t('Sortierung nach Nachrichten aufheben', 'Отменить сортировку по сообщениям'), CHAT_SVG) : '');
+  }
+  /** Klicks auf die Knöpfe: noch einmal antippen hebt die Sortierung auf */
+  function sortKnoepfeBinden(root, s, rerender) {
+    [['[data-vmsort]', 'vmq'], ['[data-terminsort]', 'tnext'], ['[data-chatsort]', 'chat']].forEach(([sel, key]) => {
+      const b = root.querySelector(sel); if (!b) return;
+      b.onclick = e => { e.stopPropagation(); if (s.sort === key) s.sort = null; else { s.sort = key; s.dir = 1; } rerender(); };
+    });
+  }
+  /** Suchfeld: Tabelle beim Tippen neu zeichnen, der Cursor bleibt im Feld */
+  function sucheBinden(sel, s, view) {
+    const el = $(sel); if (!el) return;
+    el.addEventListener('input', async e => {
+      s.q = e.target.value; const pos = e.target.selectionStart;
+      await view();
+      const n = $(sel); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (err) { /* */ } }
+    });
+  }
+  /** alle Wörter der Suche kommen im Text vor */
+  const suchTreffer = (q, text) => { const w = String(q || '').toLowerCase().split(/\s+/).filter(Boolean), s = String(text || '').toLowerCase(); return w.every(x => s.includes(x)); };
+  /** 0.19 (Wunsch Oleksii 27.12.): vor dem Entfernen einer Markierung immer nachfragen */
+  const markeWegFragen = (name, was) => bestaetigen(t('Markierung entfernen?', 'Снять отметку?'),
+    t(`${name || 'ohne Namen'}: „${was}“ wird entfernt.`, `${name || 'без имени'}: отметка «${was}» будет снята.`), t('Entfernen', 'Снять'), true);
 
   // =====================================================================
   // Kontakt-Potenzial
@@ -652,6 +858,9 @@
     { id: 'vm', de: 'VM', ru: 'VM', test: c => c.vm },
     { id: 'vip', de: 'VIP', ru: 'VIP', test: c => c.vip },
     { id: 'ohnesel', de: 'Ohne Selektion', ru: 'Без селекции', test: c => !c.selektion },
+    // 0.18 (Wunsch Oleksii 27.12.): „heiß“ (Selektion Rot) und kein kommender Termin im Wochenplan
+    { id: 'heissohne', de: 'Heiß ohne Termin', ru: 'Горячие без встречи', test: c => !c.fremd && (c.selektion || '').includes('R') && !(c.uid && kuenftig(terminMap[c.uid]).length),
+      tipDe: 'Selektion „Heiß“ (rot) und kein kommender Termin im Wochenplan', tipRu: 'Селекция «Горячий» (красный) и нет будущей встречи в Wochenplan' },
   ];
   function filtered() {
     const f = state.f;
@@ -674,14 +883,9 @@
         return A[1] - B[1];
       }).map(x => x[0]);
     } else if (f.sort === 'chat') {
-      // Nach Nachrichten: zuerst Kunden mit ungelesenen, dann nach der neuesten Nachricht anderer (z. B. vom Betreuer),
-      // dann nach der neuesten überhaupt; Kunden ohne Nachrichten bleiben in ihrer Reihenfolge unten
-      const key = c => { const x = chatAn() && c.uid && chatEintrag(c); return x ? [x.ungelesen > 0 ? 1 : 0, x.letzte_fremd || '', x.letzte || ''] : null; };
-      rows = rows.map((c, i) => [c, key(c), i]).sort((A, B) => {
-        const a = A[1], b = B[1];
-        if (!a || !b) return a ? -1 : b ? 1 : A[2] - B[2];
-        return (b[0] - a[0]) || b[1].localeCompare(a[1]) || b[2].localeCompare(a[2]) || A[2] - B[2];
-      }).map(x => x[0]);
+      rows = nachNachrichten(rows, c => c);
+    } else if (f.sort === 'tnext') {
+      rows = nachTerminen(rows, c => c.uid); // 0.19: wer einen geplanten Termin hat, steht oben
     } else if (f.sort) {
       const k = f.sort;
       rows = rows.slice().sort((a, b) => {
@@ -698,6 +902,10 @@
     try { if (v !== undefined) localStorage.setItem(LS('kpFilterZu'), v ? '1' : ''); return localStorage.getItem(LS('kpFilterZu')) === '1'; } catch (e) { return !!v; }
   }
   /** 0.16: Auswahl „Kunden von VM“ (nur wenn Kunden von VM angezeigt werden) */
+  /** 0.19: Erklärungen oben im Kundenbestand ein-/ausgeblendet (auf dem Gerät gemerkt) */
+  function kbHinweisZu(v) {
+    try { if (v !== undefined) localStorage.setItem(LS('kbHinweisZu'), v ? '1' : ''); return localStorage.getItem(LS('kbHinweisZu')) === '1'; } catch (e) { return !!v; }
+  }
   function vmAuswahl() {
     const z = vmZeilen(); if (!z.length) return '';
     const f = state.f, n = {};
@@ -776,6 +984,7 @@
     const refs = {};
     state.contacts.forEach(c => { const r = (c.empf_von || '').trim(); if (r) refs[r] = (refs[r] || 0) + 1; });
     const refOpts = Object.entries(refs).sort((a, b) => b[1] - a[1]);
+    if (!terminMapDa || f.chips.has('heissohne') || f.sort === 'tnext') await terminMapLaden(); // 0.18: Filter „Heiß ohne Termin“ braucht die Termine (0.19: auch die Sortierung nach Terminen)
     const rows = filtered();
     // 0.16.2 (Wunsch Oleksii 21.12.): Kopf und Filter kompakter – Titel, Hinweis und Knöpfe in einer Zeile,
     // Filter in zwei schmalen Bereichen (Kontakte + Auswahlfelder, Selektion); Knopf „Filter“ oben blendet sie aus –
@@ -785,29 +994,31 @@
     const resetBtn = aktiv || f.q ? `<button class="btn small" id="reset">${L('Filter zurücksetzen', 'Сбросить фильтры')}</button>` : '';
     const zaehler = `<span class="count">${lang === 'ru' ? `<b>${rows.length}</b> из ${state.contacts.length + vmZeilen().length}` : `<b>${rows.length}</b> von ${state.contacts.length + vmZeilen().length}`}</span>`;
     const sub = t('Jeden Namen hier eintragen – egal wo du die Person kennengelernt hast. Danach nur noch ankreuzen.', 'Вносите сюда любое имя, где бы вы ни познакомились. Дальше только ставьте отметки.');
+    // 0.20: lange Liste – nur die Zeilen um den sichtbaren Bereich zeichnen
+    const vt = zeilenFenster(rows.length, i => contactRow(rows[i], i), COLS.length + 2);
+    state.vt = { view: 'kontakte', vt, id: i => rows.findIndex(c => !c.fremd && c.id === i) };
     $('#main').innerHTML = `
       <div class="head kompakt"><div class="kp-titel"><h1>${L('Kontakt-Potenzial', 'Потенциал контактов')}</h1><span class="kp-sub" data-tip="${esc(sub)}" data-voll="1">${esc(sub)}</span></div>
         <div class="kp-knoepfe"><button class="btn kp-tgl${zu && aktiv ? ' on' : ''}" id="kpTgl" aria-expanded="${!zu}"${tipA(zu ? 'Filter einblenden' : 'Filter ausblenden', zu ? 'Показать фильтры' : 'Скрыть фильтры')}>${esc(t('Filter', 'Фильтры'))}${zu && aktiv ? ` (${aktiv})` : ''} ${zu ? '▾' : '▴'}</button><button class="btn" id="tglEx">${f.example ? L('Beispielzeile ausblenden', 'Скрыть строку-образец') : L('Beispielzeile zeigen', 'Показать строку-образец')}</button><button class="btn primary" id="addC">+ ${L('Neuer Kontakt', 'Новый контакт')}</button></div></div>
       <div class="kp-filter${zu ? ' zu' : ''}">
-        <div class="toolbar kp-zeile">
-          <input class="search" id="q" type="search" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(f.q)}">
-          ${zu ? `${aktiv ? `<span class="kp-aktiv">${esc(t(`${aktiv} Filter aktiv`, `Активных фильтров: ${aktiv}`))}</span>` : ''}${resetBtn}${zaehler}`
-            : `${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.de, ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.concat(vmZeilen()).filter(ch.test).length}</span></button>`).join('')}
+        ${zu ? '' : `<div class="toolbar kp-zeile">
+          ${CHIPS.map(ch => `<button class="chip ${f.chips.has(ch.id) ? 'on' : ''}" data-chip="${ch.id}"${tipA(ch.tipDe || ch.de, ch.tipRu || ch.ru)}>${esc(t(ch.de, ch.ru))}<span class="n">${state.contacts.concat(vmZeilen()).filter(ch.test).length}</span></button>`).join('')}
           <label class="kp-feld${f.ref ? ' on' : ''}"><span>${L('Empfohlen von', 'Рекомендовал')}</span><select class="inp" id="ref"><option value="">${esc(t('alle', 'все'))}</option>${refOpts.map(([n, k]) => `<option value="${esc(n)}" ${f.ref === n ? 'selected' : ''}>${esc(n)} (${k})</option>`).join('')}</select></label>
           ${vmAuswahl()}
-          ${zaehler}`}
-        </div>
-        ${zu ? '' : `<div class="toolbar kp-zeile">
-          <span class="muted">${L('Selektion:', 'Селекция:')}</span>
-          ${SEL.map(s => `<button class="chip ${f.colors.has(s.key) ? 'on' : ''}" data-color="${s.key}"${tipA(s.label, s.ru)}><span class="dot on" style="--c:${s.color}"></span>${esc(selLabel(s))}</button>`).join('')}
-          ${resetBtn}
         </div>`}
+        <div class="toolbar kp-zeile tab-leiste">
+          <input class="search tab-suche" id="q" type="search" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(f.q)}"${tipA('Suche in allen Spalten', 'Поиск по всем колонкам')}>
+          <div class="tab-rest">${zu ? (aktiv ? `<span class="kp-aktiv">${esc(t(`${aktiv} Filter aktiv`, `Активных фильтров: ${aktiv}`))}</span>` : '')
+            : `<span class="muted">${L('Selektion:', 'Селекция:')}</span>
+          ${SEL.map(s => `<button class="chip ${f.colors.has(s.key) ? 'on' : ''}" data-color="${s.key}"${tipA(s.label, s.ru)}><span class="dot on" style="--c:${s.color}"></span>${esc(selLabel(s))}</button>`).join('')}`}
+          ${resetBtn}${zaehler}</div>
+        </div>
       </div>
       <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid" id="ct"><thead><tr><th class="nr sl">#</th>
-        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' && vmZeilen().length ? `<button class="vm-sort${f.sort === 'vmq' ? ' on' : ''}" data-vmsort data-tip="${esc(f.sort === 'vmq' ? t('Sortierung nach VM aufheben', 'Отменить сортировку по VM') : t('Nach VM sortieren: Kunden meiner VM zuerst', 'Сортировать по VM: клиенты моих VM сверху'))}">VM${f.sort === 'vmq' ? '<span>▼</span>' : ''}</button>` : ''}${col.f === 'name' && chatAn() ? `<button class="chat-sort${f.sort === 'chat' ? ' on' : ''}" data-chatsort data-tip="${esc(f.sort === 'chat' ? t('Sortierung nach Nachrichten aufheben', 'Отменить сортировку по сообщениям') : t('Nach Nachrichten sortieren: neue und frische zuerst', 'Сортировать по сообщениям: новые и свежие сверху'))}">${CHAT_SVG}${f.sort === 'chat' ? '<span>▼</span>' : ''}</button>` : ''}</th>`).join('')}<th></th>
+        ${COLS.map(col => `<th class="sortable ${col.t === 'x' ? 'c' : ''}${col.f === 'name' ? ' sl' : ''}" data-sort="${col.f}">${colHead(col)}${f.sort === col.f ? (f.dir > 0 ? ' ▲' : ' ▼') : ''}${col.f === 'name' ? sortKnoepfe(f, { vm: !!vmZeilen().length, chat: chatAn() }) : ''}</th>`).join('')}<th></th>
       </tr></thead><tbody>
         ${f.example ? `<tr class="example"><td class="nr sl"></td>${COLS.map((col, i) => `<td class="${col.t === 'x' ? 'c' : ''}${i === 0 ? ' lbl sl' : ''}">${i === 0 ? `<span class="tag">${L('Beispiel', 'Образец')}</span>` : ''}${col.ex === 'dots' ? dots(SEL.map(s => s.key).join(''), false) : esc(col.ex)}</td>`).join('')}<td></td></tr>` : ''}
-        ${rows.map(contactRow).join('') || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
+        ${vt.html || `<tr><td colspan="${COLS.length + 2}" style="padding:24px;text-align:center" class="muted">${esc(t('Keine Kontakte für diesen Filter.', 'Нет контактов по этому фильтру.'))}</td></tr>`}
       </tbody></table></div>
       <datalist id="refs">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>
       ${legend()}
@@ -823,6 +1034,7 @@
     $('#addC').onclick = async () => {
       f.chips.clear(); f.colors.clear(); f.ref = ''; f.q = ''; f.vmNur = ''; f.sort = null;
       await call('saveContact', { name: '' });
+      { const w0 = $('#main .tablewrap'); if (w0) w0.scrollTop = 0; } // der neue Kontakt steht ganz oben: Tabelle an den Anfang (0.20)
       await render();
       const inp = m.querySelector('#ct tbody tr[data-id] input[data-f="name"]'); if (inp) inp.focus();
     };
@@ -835,14 +1047,13 @@
       if (f.sort === k) { if (f.dir === 1) f.dir = -1; else { f.sort = null; f.dir = 1; } } else { f.sort = k; f.dir = 1; }
       viewKontakte();
     });
-    const cs = m.querySelector('[data-chatsort]');
-    if (cs) cs.onclick = e => { e.stopPropagation(); if (f.sort === 'chat') f.sort = null; else { f.sort = 'chat'; f.dir = 1; } viewKontakte(); };
-    const vs = m.querySelector('[data-vmsort]');
-    if (vs) vs.onclick = e => { e.stopPropagation(); if (f.sort === 'vmq') f.sort = null; else { f.sort = 'vmq'; f.dir = 1; } viewKontakte(); };
-    stickCols(m);
-    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; }
-    chatDeko(); chatLaden(); terminDeko();
+    sortKnoepfeBinden(m, f, viewKontakte);
     const tbody = m.querySelector('#ct tbody');
+    // 0.20: Zeilen, die beim Scrollen dazukommen, genauso herrichten wie die ersten
+    vt.start(tbody, neu => { stickNeu(m, neu); chatDeko(neu); terminDekoZeilen(neu); if (ansicht && !ansicht.edit) nurLesenMarkieren(); });
+    stickCols(m);
+    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; vt.pruefen(); }
+    chatDeko(); chatLaden(); terminDeko();
     tbody.addEventListener('change', async e => {
       const inp = e.target.closest('input[data-f]'); if (!inp) return;
       const id = +inp.closest('tr').dataset.id; const fld = inp.dataset.f;
@@ -868,12 +1079,28 @@
       if (xb && xb.dataset.x === 'bis') { bisKlick(c, xb.closest('td')); return; }
       if (xb) {
         const fld = xb.dataset.x; const v = c[fld] ? 0 : 1;
+        if (!v) { // 0.19 (Wunsch Oleksii 27.12.): eine vorhandene Markierung nie ohne Nachfrage entfernen
+          const col = COLS.find(x => x.f === fld), was = col ? t(col.de, col.ru) : fld;
+          if (fld === 'kunde') { // wer Produkte hat, bleibt Kunde
+            const pr = await call('kontaktProdukte', id);
+            if (pr.length) {
+              const hin = await bestaetigen(t('„Kunde“ bleibt angekreuzt', 'Отметка «Клиент» остаётся'),
+                t(`${c.name || 'ohne Namen'} hat im Kundenbestand ${pr.length === 1 ? 'ein Produkt' : pr.length + ' Produkte'}: ${pr.join(', ')}.\nWer ein Produkt hat, ist Kunde. Zuerst die Produkte im Kundenbestand entfernen – dann lässt sich „Kunde“ abwählen.`,
+                  `У ${c.name || 'без имени'} в Kundenbestand отмечено продуктов: ${pr.length} (${pr.join(', ')}).\nУ кого есть продукт, тот клиент. Сначала сними продукты в Kundenbestand, после этого отметку «Клиент» можно снять.`),
+                t('Kundenbestand öffnen', 'Открыть Kundenbestand'));
+              if (hin) go('kunden');
+              return;
+            }
+          }
+          if (!(await markeWegFragen(c.name, was))) return;
+        }
         Object.assign(c, await call('saveContact', { id, [fld]: v }));
         xb.classList.toggle('on', !!v); refreshNav(); updateChipCounts(); return;
       }
       const sb = e.target.closest('[data-sel]');
       if (sb) {
         const k = sb.dataset.sel; let s = c.selektion || '';
+        if (s.includes(k)) { const sl = SEL.find(x => x.key === k); if (!(await markeWegFragen(c.name, `${t('Selektion', 'Селекция')}: ${sl ? selLabel(sl) : k}`))) return; }
         s = s.includes(k) ? s.replace(k, '') : SEL.map(x => x.key).filter(x => s.includes(x) || x === k).join('');
         Object.assign(c, await call('saveContact', { id, selektion: s }));
         sb.classList.toggle('on', s.includes(k)); return;
@@ -905,9 +1132,9 @@
       const last = l[l.length - 1];
       const komm = String(r.comment || '');
       const notiz = komm.split('\n').slice(1).join(' ').trim();
-      const optionen = String(r.optionen || '');
-      if (last && last.key === key && last.bis === r.u - 1 && last.komm === komm && last.optionen === optionen) last.bis = r.u;
-      else l.push({ key, datum: d, von: r.u, bis: r.u, notiz, komm, optionen, year: r.year, week: r.week, day: r.day });
+      const optionen = String(r.optionen || ''), status = String(r.status || ''); // 0.18: 'ok' = stattgefunden, 'aus' = ausgefallen
+      if (last && last.key === key && last.bis === r.u - 1 && last.komm === komm && last.optionen === optionen && last.status === status) last.bis = r.u;
+      else l.push({ key, datum: d, von: r.u, bis: r.u, notiz, komm, optionen, status, year: r.year, week: r.week, day: r.day });
     }
     return out;
   }
@@ -923,22 +1150,33 @@
   /** Notiz eines Termins ohne „Service:“ = Grund im Kundenbestand */
   const notizGrund = e => String((e && e.notiz) || '').replace(/^Service\b:?\s*/i, '').trim();
   const terminArt = e => optText({ kind: 'termine', optionen: e && e.optionen }); // 0.16
-  const terminListeTip = (l, titel) => `${titel || t('Geplante Termine', 'Запланированные встречи')}:\n${l.slice(0, 6).map(e => terminZeit(e) + (terminArt(e) ? ` [${terminArt(e)}]` : '') + (e.notiz ? ` – ${e.notiz}` : '')).join('\n')}${l.length > 6 ? `\n… +${l.length - 6}` : ''}`;
-  let terminMap = {};
-  async function terminMapLaden() { try { terminMap = termineNachKontakt(await api.call('kontaktTermine')); } catch (e) { terminMap = {}; } return terminMap; }
+  /** 0.18: Ergebnis eines vergangenen Termins als Text („✓ stattgefunden“, „✕ ausgefallen“) */
+  const ST_TEXT = { ok: ['stattgefunden', 'состоялась'], aus: ['ausgefallen', 'сорвалась'] };
+  const terminStatus = e => (e && ST_TEXT[e.status] ? `${e.status === 'ok' ? '✓' : '✕'} ${t(ST_TEXT[e.status][0], ST_TEXT[e.status][1])}` : '');
+  const terminListeTip = (l, titel) => `${titel || t('Geplante Termine', 'Запланированные встречи')}:\n${l.slice(0, 6).map(e => terminZeit(e) + (terminArt(e) ? ` [${terminArt(e)}]` : '') + (terminStatus(e) ? ` ${terminStatus(e)}` : '') + (e.notiz ? ` – ${e.notiz}` : '')).join('\n')}${l.length > 6 ? `\n… +${l.length - 6}` : ''}`;
+  let terminMap = {}, terminMapDa = false;
+  async function terminMapLaden() { try { terminMap = termineNachKontakt(await api.call('kontaktTermine')); } catch (e) { terminMap = {}; } terminMapDa = true; return terminMap; }
   /** Kontakt zu einer Zeile: eigener (data-id) oder Kunde meiner VM (data-fid) */
   const zeileKontakt = tr => (tr.dataset.fid ? (vm.kontakte.find(x => x.fid === tr.dataset.fid) || vm.kunden.find(x => x.fid === tr.dataset.fid))
     : state.contacts.find(x => x.id === +(tr.dataset.kid || tr.dataset.id))); // data-kid: Zeile im Potenzial FFG (0.16)
   /** Zeilen mit Kalender/Nachrichten am Namen: Kontakt-Potenzial, Kundenbestand, Potenzial FFG */
   const DEKO_VIEWS = ['kontakte', 'kunden', 'ffg'];
-  const DEKO_ZEILEN = '#ct tbody tr[data-id], #ct tbody tr[data-fid], table.kb tbody tr[data-id], table.kb tbody tr[data-fid], table.ffg tbody tr[data-kid]';
+  const CHAT_VIEWS = DEKO_VIEWS.concat('umsatz'); // 0.19.1: Nachrichten auch am Kunden in der Umsatzplanung (der Kalender dort: uTerminDeko)
+  const DEKO_ZEILEN = '#ct tbody tr[data-id], #ct tbody tr[data-fid], table.kb tbody tr[data-id], table.kb tbody tr[data-fid], table.ffg tbody tr[data-kid], table.utab tbody tr[data-kid]';
   /** Kalender-Knöpfe in Kontakt-Potenzial und Kundenbestand: Punkt und Vorschau der kommenden Termine */
   async function terminDeko() {
     if (!DEKO_VIEWS.includes(state.view)) return;
     await terminMapLaden(); // in den Daten eines Partners: seine Termine (sein Wochenplan)
-    document.querySelectorAll(DEKO_ZEILEN).forEach(tr => {
+    if (state.view === 'kontakte') updateChipCounts(); // 0.18: „Heiß ohne Termin“ zählt mit den Terminen
+    terminDekoZeilen();
+  }
+  /** die gezeichneten Zeilen aus den schon geladenen Terminen schmücken (0.20: auch für Zeilen, die beim Scrollen dazukommen) */
+  function terminDekoZeilen(zeilen) {
+    if (!DEKO_VIEWS.includes(state.view) || !terminMapDa) return;
+    (zeilen || document.querySelectorAll(DEKO_ZEILEN)).forEach(tr => {
       const c = zeileKontakt(tr), b = tr.querySelector('.termin-btn'); if (!c || !c.uid || !b) return;
       const l = kuenftig(terminMap[c.uid]);
+      if (!ansicht && !l.length && !b.classList.contains('hat-termin') && !b.dataset.note) return; // ohne Termine steht schon alles richtig da (0.20)
       b.classList.toggle('hat-termin', !!l.length);
       b.dataset.tip = ansicht
         ? (l.length ? `${terminListeTip(l)}\n${t('Klicken: alle Termine ansehen (nur ansehen)', 'Нажми: все встречи (только просмотр)')}` : t('Keine geplanten Termine (nur ansehen)', 'Нет запланированных встреч (только просмотр)'))
@@ -950,7 +1188,7 @@
    *  Letzter = letzter vergangener Termin, Nächster = nächster kommender, Grund = Notiz des nächsten.
    *  k: gespeicherte Werte (kunden_info); weg: Set der Tage, deren Termine gerade entfernt/verschoben wurden. */
   function serviceSoll(k, l, weg) {
-    const vg = vergangen(l), kf = kuenftig(l);
+    const vg = vergangen(l).filter(e => e.status !== 'aus'), kf = kuenftig(l); // 0.18: ausgefallene Termine zählen nicht als letzter Service
     const alt = { letzter: (k && k.letzter) || '', naechster: (k && k.naechster) || '', grund: (k && k.grund) || '' };
     const neu = Object.assign({}, alt);
     let lz = vg.length ? vg[vg.length - 1].key : '';
@@ -985,7 +1223,7 @@
     const komm = erste + (service ? `\nService${notiz ? ': ' + notiz : ''}` : notiz ? '\n' + notiz : '');
     if (komm === e.komm) return;
     const tage = await call('getWeekUnits', e.year, e.week), cells = [];
-    for (let u = e.von; u <= e.bis; u++) { const z = tage[e.day][u]; if (z && z.kind === 'termine') cells.push({ day: e.day, u, kind: z.kind, text: z.text, comment: komm, contact_uid: z.contact_uid, optionen: z.optionen || '' }); }
+    for (let u = e.von; u <= e.bis; u++) { const z = tage[e.day][u]; if (z && z.kind === 'termine') cells.push({ day: e.day, u, kind: z.kind, text: z.text, comment: komm, contact_uid: z.contact_uid, optionen: z.optionen || '', status: z.status || '' }); }
     if (cells.length) await call('setUnits', e.year, e.week, cells);
   }
   const DAUER = [15, 30, 45, 60, 90, 120, 180, 240];
@@ -1001,7 +1239,7 @@
     const alle = terminMap[c.uid] || [], l = kuenftig(alle), vg = vergangen(alle).slice(-5).reverse();
     const name = String(c.name || '').trim() || t('ohne Namen', 'без имени');
     const wer = ansicht ? ansicht.name : '';
-    const zeile = e => `<li>${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}</li>`;
+    const zeile = e => `<li>${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${terminStatus(e) ? ` <span class="tm-st ${e.status}">${esc(terminStatus(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}</li>`;
     modal(`<header><div><b>${esc(t(`Termine: ${name}`, `Встречи: ${name}`))}</b><div class="muted small">${esc(t(`Wochenplan von ${wer} – nur ansehen`, `Wochenplan: ${wer} – только просмотр`))}</div></div><button class="btn small" data-close>✕</button></header>
       <div class="body tm-liste tm-ansehen">
         <div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}</div>${l.length ? `<ul>${l.map(zeile).join('')}</ul>` : `<div class="muted">${esc(t('Keine.', 'Нет.'))}</div>`}
@@ -1031,7 +1269,10 @@
     if (h1 > 19) { const m = new Date(jetzt); m.setDate(m.getDate() + 1); datum0 = lokalKey(m); } else if (h1 > 9) von0 = 1 + (h1 - 9) * 4;
     if (opt.datum && opt.datum >= heute) datum0 = opt.datum;
     const neuLetzter = !!opt.letzter && !offen;
-    if (neuLetzter) { datum0 = (k && k.letzter && k.letzter <= heute) ? k.letzter : heute; von0 = 1; notiz0 = ''; } // vergangener Service: Grund ist für den nächsten
+    // 0.19 (Wunsch Oleksii 27.12.): mehr als 7 Tage zurück lässt sich kein Termin mehr eintragen oder ändern
+    const grenze = window.Core.wpGrenze();
+    const festE = x => !!x && !!x.e && x.e.key < grenze;
+    if (neuLetzter) { datum0 = (k && k.letzter && k.letzter <= heute && k.letzter >= grenze) ? k.letzter : heute; von0 = 1; notiz0 = ''; } // vergangener Service: Grund ist für den nächsten
 
     // 0.16.4 (Wunsch Oleksii 22.12.): alle Termine dieses Kunden in einem Fenster. Jeder Termin hat seinen eigenen Entwurf –
     // umschalten verliert nichts; „Speichern“ schreibt alle geänderten Termine (und den neuen) auf einmal.
@@ -1040,7 +1281,7 @@
       const d = { datum: e.key, von: e.von, dauer: (e.bis - e.von + 1) * 15, optionen: optNorm(optKeys({ kind: 'termine', optionen: e.optionen })), notiz: sv ? notizGrund(e) : (e.notiz || '') };
       return { e, service: sv, letzter: !!opt.letzter && e === offen, orig: Object.assign({}, d), d };
     };
-    const T = { liste: alleT.map(eintragVon), akt: 0 };
+    const T = { liste: alleT.map(eintragVon), akt: 0, alleVg: false };
     const neuD = { datum: datum0, von: von0, dauer: 60, optionen: opt.service ? 'service' : '', notiz: notiz0 };
     T.liste.push({ e: null, service: !!opt.service, letzter: neuLetzter, orig: Object.assign({}, neuD), d: neuD });
     const NEU = () => T.liste.length - 1; // der neue Termin steht immer am Ende
@@ -1084,12 +1325,13 @@
     const WT = () => (lang === 'ru' ? WT_RU : WT_DE);
     const kurzZeit = d => { const p = lageVon(d); if (!p) return ''; return `${WT()[p.day]} ${String(p.d).padStart(2, '0')}.${String(p.mo).padStart(2, '0')}. ${p.us[0] === 0 ? t('vor 09:00', 'до 09:00') : p.us[0] === 45 ? t('nach 20:00', 'после 20:00') : uVon(p.us[0])}`; };
     const zeitVon = p => terminZeit({ datum: new Date(Date.UTC(p.y, p.mo - 1, p.d)), von: p.us[0], bis: p.us[p.us.length - 1] });
-    const titelVon = x => (x.e ? (x.service ? t(`Service-Termin ändern: ${name}`, `Изменить сервисную встречу: ${name}`) : t(`Termin ändern: ${name}`, `Изменить встречу: ${name}`))
+    const titelVon = x => (festE(x) ? (x.service ? t(`Service-Termin: ${name}`, `Сервисная встреча: ${name}`) : t(`Termin mit ${name}`, `Встреча: ${name}`)) : x.e ? (x.service ? t(`Service-Termin ändern: ${name}`, `Изменить сервисную встречу: ${name}`) : t(`Termin ändern: ${name}`, `Изменить встречу: ${name}`))
       : x.letzter ? t(`Letzter Service: ${name}`, `Последний сервис: ${name}`)
         : x.service ? t(`Service-Termin: ${name}`, `Сервисная встреча: ${name}`) : t(`Termin mit ${name}`, `Встреча: ${name}`));
     /** erlaubte Tage: neuer Termin ab heute; „Letzter Service“ bis heute; vergangener Termin beliebig */
-    const erlaubtE = (x, key) => (x.letzter ? key <= heute : x.e && istVorbei(x.e) ? true : key >= heute);
-    const vorbeiText = x => (x.letzter ? t('Der letzte Service liegt nicht in der Zukunft.', 'Последний сервис не может быть в будущем.') : t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.'));
+    const erlaubtE = (x, key) => (x.letzter ? key <= heute && key >= grenze : x.e && istVorbei(x.e) ? key >= grenze : key >= heute);
+    const vorbeiText = x => (x.letzter ? t('Der letzte Service liegt nicht in der Zukunft – und höchstens 7 Tage zurück.', 'Последний сервис не может быть в будущем и не раньше чем 7 дней назад.')
+      : x.e && istVorbei(x.e) ? sperrNeuText() : t('Dieser Tag liegt in der Vergangenheit.', 'Этот день уже прошёл.'));
     const kommentarVon = x => { const nz = String(x.d.notiz || '').trim(); return `${name}${tel ? ', ' + tel : ''}` + (x.service ? `\nService${nz ? ': ' + nz : ''}` : nz ? '\n' + nz : ''); };
     const belegtText = (tg, d, us) => {
       const teile = [];
@@ -1103,15 +1345,34 @@
       const nx = T.liste[NEU()], nG = geaendert(nx);
       return `<div class="tm-tabs" role="tablist"><span class="tm-tabs-l">${esc(t(`Termine mit ${name}:`, `Встречи с ${name}:`))}</span>${sicht.map(({ x, i }) => `<button type="button" role="tab" class="tm-tab${i === T.akt ? ' on' : ''}${geaendert(x) ? ' geaendert' : ''}" data-tab="${i}" aria-selected="${i === T.akt}"${geaendert(x) ? ` data-tip="${esc(t(`Geändert, noch nicht gespeichert – bisher ${terminZeit(x.e)}`, `Изменено, ещё не сохранено – было ${terminZeit(x.e)}`))}"` : ''}><span class="tm-stern">★</span>${esc(kurzZeit(x.d))}${x.d.optionen ? ` <small>${esc(optText({ kind: 'termine', optionen: x.d.optionen }))}</small>` : ''}${geaendert(x) ? '<b class="tm-punkt">●</b>' : ''}</button>`).join('')}<button type="button" role="tab" class="tm-tab tm-tab-neu${NEU() === T.akt ? ' on' : ''}${nG ? ' geaendert' : ''}" data-tab="${NEU()}" aria-selected="${NEU() === T.akt}">${nG ? `+ ${esc(t('Neu:', 'Новая:'))} ${esc(kurzZeit(nx.d))}<b class="tm-punkt">●</b>` : `+ ${esc(t('Neuer Termin', 'Новая встреча'))}`}</button></div>`;
     };
-    const zeileHtml = i => {
-      const x = T.liste[i], e = x.e;
-      return `<li${i === T.akt ? ' class="tm-akt"' : ''}>${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}${geaendert(x) ? ` <span class="tm-geaendert">${esc(t('geändert', 'изменено'))}</span>` : ''} <span class="tm-knoepfe"><button type="button" class="btn small tm-edit" data-edit="${i}" aria-label="${esc(t('Termin ändern', 'Изменить встречу'))}" data-tip="${esc(t('Termin ändern', 'Изменить встречу'))}">✎</button><button type="button" class="del tm-weg" data-weg="${i}" aria-label="${esc(t('Termin löschen', 'Удалить встречу'))}" data-tip="${esc(t('Termin löschen', 'Удалить встречу'))}">✕</button></span></li>`;
+    // 0.20 (Wunsch Oleksii 28.12.): alle Termine dieses Kunden oben im Fenster – ändern, verschieben, löschen (mit Rückfrage)
+    // und bei vergangenen Terminen gleich hier eintragen, ob sie stattgefunden haben
+    const PAPIERKORB = '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M7.5 2.5h5a1 1 0 0 1 1 1V5h3a.9.9 0 1 1 0 1.8h-.7l-.7 9.1a2 2 0 0 1-2 1.8H6.9a2 2 0 0 1-2-1.8l-.7-9.1h-.7a.9.9 0 1 1 0-1.8h3V3.500a1 1 0 0 1 1-1zm.8 2.500h3.400V4.300H8.300zM6 6.800l.7 9a.2.2 0 0 0 .2.200h6.200a.2.2 0 0 0 .2-.200l.7-9zm2.300 1.700c.5 0 .9.4.9.900v4.200a.9.9 0 1 1-1.800 0V9.400c0-.5.4-.9.9-.9zm3.400 0c.5 0 .9.4.9.900v4.200a.9.9 0 1 1-1.800 0V9.400c0-.5.4-.9.9-.9z" fill="currentColor"/></svg>';
+    const stKnopf = (i, k, lang2) => {
+      const e = T.liste[i].e, an = e.status === k;
+      const tx = lang2 ? (k === 'ok' ? t('hat stattgefunden', 'состоялась') : t('ist ausgefallen', 'сорвалась')) : t(ST_TEXT[k][0], ST_TEXT[k][1]);
+      const tip = an ? t('Noch einmal antippen: Angabe wieder entfernen', 'Нажми ещё раз: убрать отметку') : k === 'ok' ? t('Der Termin hat stattgefunden', 'Встреча состоялась') : t('Der Termin ist ausgefallen', 'Встреча сорвалась');
+      return `<button type="button" class="cm-st tm-stk ${k}${an ? ' on' : ''}" data-st="${k}" data-sti="${i}" aria-pressed="${an}" data-tip="${esc(tip)}">${k === 'ok' ? '✓' : '✕'} ${esc(tx)}</button>`;
     };
+    const zeileHtml = i => {
+      const x = T.liste[i], e = x.e, vb = istVorbei(e);
+      return `<li class="${i === T.akt ? 'tm-akt' : ''}${vb ? ' tm-vorbei' : ''}"><span class="tm-z-text">${vb ? '' : '<span class="tm-stern">★</span>'}${esc(terminZeit(e))}${terminArt(e) ? ` <span class="tm-art">${esc(terminArt(e))}</span>` : ''}${e.notiz ? ` <span class="muted">– ${esc(e.notiz)}</span>` : ''}${geaendert(x) ? ` <span class="tm-geaendert">${esc(t('geändert', 'изменено'))}</span>` : ''}</span>${vb ? `<span class="tm-st-wahl${e.status ? '' : ' offen'}" role="group" aria-label="${esc(t('Hat der Termin stattgefunden?', 'Состоялась ли встреча?'))}">${stKnopf(i, 'ok')}${stKnopf(i, 'aus')}</span>` : ''} <span class="tm-knoepfe"><button type="button" class="btn small tm-edit" data-edit="${i}" aria-label="${esc(festE(x) ? t('Termin ansehen', 'Посмотреть встречу') : t('Termin ändern', 'Изменить встречу'))}" data-tip="${esc(festE(x) ? t('Termin ansehen', 'Посмотреть встречу') : t('Termin ändern oder verschieben: Datum, Uhrzeit, Art, Notiz', 'Изменить или перенести встречу: дата, время, вид, заметка'))}">${festE(x) ? esc(t('Ansehen', 'Смотреть')) : `✎ ${esc(t('Ändern / verschieben', 'Изменить / перенести'))}`}</button>${festE(x) ? '' : `<button type="button" class="del tm-weg" data-weg="${i}" aria-label="${esc(t('Termin löschen', 'Удалить встречу'))}" data-tip="${esc(t('Termin löschen', 'Удалить встречу'))}">${PAPIERKORB}</button>`}</span></li>`;
+    };
+    const VG_KURZ = 3; // so viele vergangene Termine stehen sofort da; die übrigen mit einem Klick
     const listeHtml = () => {
       const kf = T.liste.map((x, i) => i).filter(i => T.liste[i].e && !istVorbei(T.liste[i].e));
-      const vg = T.liste.map((x, i) => i).filter(i => T.liste[i].e && istVorbei(T.liste[i].e)).slice(-3).reverse();
-      return `<div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}${T.akt !== NEU() ? ` <button type="button" class="btn small tm-neu" data-neu>+ ${esc(t('Neuer Termin', 'Новая встреча'))}</button>` : ''}</div>${kf.length ? `<ul>${kf.map(zeileHtml).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}
-          ${vg.length ? `<div class="muted small" style="margin-top:6px">${esc(t('Letzte Termine', 'Прошедшие встречи'))}</div><ul>${vg.map(zeileHtml).join('')}</ul>` : ''}`;
+      const vgAlle = T.liste.map((x, i) => i).filter(i => T.liste[i].e && istVorbei(T.liste[i].e)).reverse();
+      if (!kf.length && !vgAlle.length) return '';
+      const vg = T.alleVg ? vgAlle : vgAlle.slice(0, VG_KURZ);
+      const offen = vgAlle.filter(i => !T.liste[i].e.status).length;
+      return `<div class="tm-alle-kopf"><b>${esc(t(`Alle Termine mit ${name}`, `Все встречи: ${name}`))}</b><span class="muted">${esc(t(`${kf.length} geplant · ${vgAlle.length} vergangen`, `запланировано: ${kf.length} · прошло: ${vgAlle.length}`))}</span>${T.akt !== NEU() ? `<button type="button" class="btn small tm-neu" data-neu>+ ${esc(t('Neuer Termin', 'Новая встреча'))}</button>` : ''}</div>
+          <div class="muted small">${esc(t('Geplante Termine', 'Запланированные встречи'))}</div>${kf.length ? `<ul>${kf.map(zeileHtml).join('')}</ul>` : `<div class="muted">${esc(t('Noch keine.', 'Пока нет.'))}</div>`}
+          ${vgAlle.length ? `<div class="muted small tm-vg-kopf">${esc(t('Vergangene Termine', 'Прошедшие встречи'))}${offen ? ` <span class="tm-offen">${esc(t(`${offen} ohne Angabe – stattgefunden oder ausgefallen?`, `без отметки: ${offen} – состоялась или сорвалась?`))}</span>` : ''}</div><ul>${vg.map(zeileHtml).join('')}</ul>${vgAlle.length > VG_KURZ ? `<button type="button" class="btn small tm-mehr" data-allevg>${esc(T.alleVg ? t('Nur die letzten zeigen', 'Показать только последние') : t(`Alle ${vgAlle.length} vergangenen Termine zeigen`, `Показать все прошедшие встречи (${vgAlle.length})`))}</button>` : ''}` : ''}`;
+    };
+    /** Zeile „Der Termin … hat stattgefunden / ist ausgefallen“ unter den Feldern des gewählten vergangenen Termins */
+    const ergebnisHtml = () => {
+      const x = akt(); if (!x.e || !istVorbei(x.e)) return '';
+      return `<span class="cm-lbl">${L('Der Termin …', 'Встреча …')}</span><div class="cm-st-liste">${stKnopf(T.akt, 'ok', true)}${stKnopf(T.akt, 'aus', true)}</div>`;
     };
 
     let box = null, form = null, err = null, btn = null, stand = null, zugEnde = 0;
@@ -1162,7 +1423,7 @@
         // belegt: der vorhandene Eintrag bleibt lesbar (z. B. „Sport“), rot umrandet
         tage[day][u] = frei ? { kind: 'termine', text: name, comment: '', optionen: x.d.optionen || '', mark: 'neu' } : Object.assign({}, b[day][u], { mark: 'konflikt' });
       }
-      form.dauer.disabled = us.length === 1 && (us[0] === 0 || us[0] === 45);
+      form.dauer.disabled = festE(x) || (us.length === 1 && (us[0] === 0 || us[0] === 45));
       const mon = weekMonday(year, week), dd2 = i => { const z = new Date(mon); z.setUTCDate(mon.getUTCDate() + i); return `${String(z.getUTCDate()).padStart(2, '0')}.${String(z.getUTCMonth() + 1).padStart(2, '0')}.`; };
       box.querySelector('.tm-kw').textContent = `${t('KW', 'Неделя')} ${week} · ${dd2(0)}–${dd2(6)}${new Date(mon.getTime() + 6 * 864e5).getUTCFullYear()}`;
       const bisU = us[us.length - 1];
@@ -1173,17 +1434,20 @@
       bel.hidden = !konfl.length;
       btn.disabled = konfl.length > 0;
       const zeit = zeitVon(p);
-      sanft(box.querySelector('.tm-info'), `${esc(x.e ? t('Neu im Wochenplan:', 'Новое время в Wochenplan:') : t('Wird im Wochenplan als „Termin“ eingetragen:', 'Запишется в Wochenplan как «Встреча»:'))} <b>${esc(zeit)}</b>${x.e ? ` <span class="muted">(${esc(t('bisher', 'было'))} ${esc(terminZeit(x.e))})</span>` : ''}${geaendert(x) ? ` <button type="button" class="btn small tm-zurueck" data-zurueck>↺ ${esc(x.e ? t('Änderung verwerfen', 'Отменить изменение') : t('Entwurf verwerfen', 'Сбросить черновик'))}</button>` : ''}<br>${esc(t('Kommentar:', 'Комментарий:'))} <b>${esc(kommentarVon(x)).replace(/\n/g, ' · ')}</b>${x.d.optionen ? `<br>${esc(t('Art:', 'Вид:'))} <b>${esc(optText({ kind: 'termine', optionen: x.d.optionen }))}</b>` : ''}`);
+      box.querySelector('.tm-info').hidden = festE(x); // 0.19: am festen Termin gibt es nichts „Neues im Wochenplan“
+      sanft(box.querySelector('.tm-info'), festE(x) ? '' : `${esc(x.e ? t('Neu im Wochenplan:', 'Новое время в Wochenplan:') : t('Wird im Wochenplan als „Termin“ eingetragen:', 'Запишется в Wochenplan как «Встреча»:'))} <b>${esc(zeit)}</b>${x.e ? ` <span class="muted">(${esc(t('bisher', 'было'))} ${esc(terminZeit(x.e))})</span>` : ''}${geaendert(x) ? ` <button type="button" class="btn small tm-zurueck" data-zurueck>↺ ${esc(x.e ? t('Änderung verwerfen', 'Отменить изменение') : t('Entwurf verwerfen', 'Сбросить черновик'))}</button>` : ''}<br>${esc(t('Kommentar:', 'Комментарий:'))} <b>${esc(kommentarVon(x)).replace(/\n/g, ' · ')}</b>${x.d.optionen ? `<br>${esc(t('Art:', 'Вид:'))} <b>${esc(optText({ kind: 'termine', optionen: x.d.optionen }))}</b>` : ''}`);
       // Leiste, Liste, weitere Termine in der Woche, Knopf „Speichern“
       sanft(box.querySelector('.tm-tabs-box'), tabsHtml());
-      sanft(box.querySelector('.tm-liste'), listeHtml());
+      { const li = box.querySelector('.tm-liste'), h2 = listeHtml(); sanft(li, h2); li.hidden = !h2; }
+      { const eg = box.querySelector('.tm-ergebnis'), h2 = ergebnisHtml(); sanft(eg, h2); eg.hidden = !h2; }
+      { const wk = box.querySelector('[data-akt-weg]'); if (wk) wk.hidden = !(x.e && !festE(x)); }
       const andere = new Set(Object.values(tabs)).size;
       const hw = box.querySelector('.tm-kunde-hinweis');
       sanft(hw, andere ? `<i class="tm-kunde-farbe"></i>${esc(andere === 1 ? t(`Weiterer Termin mit ${name} in dieser Woche`, `Ещё одна встреча с ${name} на этой неделе`) : t(`Weitere Termine mit ${name} in dieser Woche`, `Другие встречи с ${name} на этой неделе`))}: ${esc(TOUCH ? t('antippen = ändern, Finger halten und ziehen = verschieben, unten am Griff = Dauer.', 'нажми = изменить, задержи палец и тяни = перенести, ручка внизу = длительность.') : t('anklicken = ändern, ziehen = verschieben, unten am Griff = Dauer.', 'клик = изменить, перетащить = перенести, ручка внизу = длительность.'))}` : '');
       hw.hidden = !andere;
-      const n = T.liste.filter((y, i) => dabei(y, i)).length;
+      const n = T.liste.filter((y, i) => dabei(y, i) && !festE(y)).length; // feste Termine werden nicht geschrieben
       // nur Text: ein Austausch von Elementen im Knopf ließe den Klick ins Leere gehen
-      const [kd, kr] = n > 1 ? [`Alles speichern (${n})`, `Сохранить всё (${n})`] : x.e ? ['Änderung speichern', 'Сохранить изменения'] : ['In den Wochenplan eintragen', 'Записать в Wochenplan'];
+      const [kd, kr] = n > 1 ? [`Alles speichern (${n})`, `Сохранить всё (${n})`] : festE(x) && !n ? ['Schließen', 'Закрыть'] : x.e ? ['Änderung speichern', 'Сохранить изменения'] : ['In den Wochenplan eintragen', 'Записать в Wochenplan'];
       if (btn.textContent !== t(kd, kr)) { btn.textContent = t(kd, kr); btn.dataset.tip = other(kd, kr); }
       return (stand = { year, week, day, us, konfl, zeit, y: p.y, mo: p.mo, d: p.d, key: p.key, tabs, basis: b });
     }
@@ -1191,8 +1455,9 @@
     async function loeschen(i) {
       formLesen();
       const x = T.liste[i], e = x && x.e; if (!e) return;
+      if (festE(x)) { toast(sperrText()); return; }
       const sc = scrollStand();
-      const ok = await bestaetigen(t('Termin löschen?', 'Удалить встречу?'), t(`${name}: ${terminZeit(e)}${e.notiz ? ` – ${e.notiz}` : ''}\nDer Termin wird aus dem Wochenplan gelöscht.`, `${name}: ${terminZeit(e)}${e.notiz ? ` – ${e.notiz}` : ''}\nВстреча будет удалена из Wochenplan.`), t('Löschen', 'Удалить'), true);
+      const ok = await bestaetigen(t('Termin löschen?', 'Удалить встречу?'), t(`${name}: ${terminZeit(e)}${terminArt(e) ? ` · ${terminArt(e)}` : ''}${e.notiz ? ` – ${e.notiz}` : ''}\nDer Termin wird aus dem Wochenplan gelöscht. Das lässt sich nicht rückgängig machen.`, `${name}: ${terminZeit(e)}${terminArt(e) ? ` · ${terminArt(e)}` : ''}${e.notiz ? ` – ${e.notiz}` : ''}\nВстреча будет удалена из Wochenplan. Отменить это нельзя.`), t('Termin löschen', 'Удалить встречу'), true);
       if (ok) {
         const us = []; for (let u = e.von; u <= e.bis; u++) us.push(u);
         await call('setUnits', e.year, e.week, us.map(u => ({ day: e.day, u, kind: '', text: '', comment: '' })));
@@ -1205,10 +1470,27 @@
       zeigen(sc);
     }
 
+    /** 0.20: „stattgefunden / ausgefallen“ gleich hier eintragen – wird sofort gespeichert (auch bei Terminen, die älter als 7 Tage sind) */
+    async function statusSetzen(i, st) {
+      formLesen();
+      const x = T.liste[i], e = x && x.e; if (!e || !istVorbei(e)) return;
+      const neu = e.status === st ? '' : st; // noch einmal antippen = Angabe wieder wegnehmen
+      const tage = await call('getWeekUnits', e.year, e.week), cells = [];
+      for (let u = e.von; u <= e.bis; u++) { const z = tage[e.day][u]; if (z && z.kind === 'termine' && z.contact_uid === c.uid) cells.push(Object.assign({ day: e.day, u }, z, { status: neu })); }
+      if (!cells.length) { toast(t('Dieser Termin steht nicht mehr im Wochenplan.', 'Этой встречи уже нет в Wochenplan.')); return; }
+      await call('setUnits', e.year, e.week, cells);
+      e.status = neu; delete wochen[`${e.year}-${e.week}`];
+      toast(neu === 'ok' ? t('Gespeichert: Termin hat stattgefunden', 'Сохранено: встреча состоялась') : neu === 'aus' ? t('Gespeichert: Termin ist ausgefallen', 'Сохранено: встреча сорвалась') : t('Angabe entfernt', 'Отметка убрана'));
+      await naechsterAbgleichen([c.uid], {}); // ein ausgefallener Termin zählt nicht als letzter Service
+      nachTermin();
+      if (box && box.isConnected) vorschau();
+    }
+
     async function speichern(ev) {
       ev.preventDefault();
       formLesen();
-      const mit = T.liste.map((x, i) => i).filter(i => dabei(T.liste[i], i));
+      const mit = T.liste.map((x, i) => i).filter(i => dabei(T.liste[i], i) && !festE(T.liste[i])); // 0.19: feste Termine bleiben, wie sie sind
+      if (!mit.length) { closeModal(); return; }
       for (const i of mit) { // jeden Termin prüfen; bei einem Fehler dorthin umschalten
         const x = T.liste[i], p = lageVon(x.d);
         if (!p) { if (i !== T.akt) wechseln(i); return; }
@@ -1220,8 +1502,12 @@
       const weg = {}, merk = (uid, key) => { if (uid) (weg[uid] = weg[uid] || new Set()).add(key); };
       const schreib = {}, setz = (y, w, z) => { const kk = `${y}-${w}`; (schreib[kk] = schreib[kk] || { y, w, m: new Map() }).m.set(`${z.day}-${z.u}`, z); };
       mit.forEach(i => { const e = T.liste[i].e; if (!e) return; merk(c.uid, e.key); for (let u = e.von; u <= e.bis; u++) setz(e.year, e.week, { day: e.day, u, kind: '', text: '', comment: '' }); });
-      mit.forEach(i => { const x = T.liste[i], p = lageVon(x.d), komm = kommentarVon(x); p.us.forEach(u => setz(p.year, p.week, { day: p.day, u, kind: 'termine', text: name, comment: komm, contact_uid: c.uid, optionen: x.d.optionen || '' })); });
-      for (const s of Object.values(schreib)) await call('setUnits', s.y, s.w, [...s.m.values()]);
+      mit.forEach(i => { const x = T.liste[i], p = lageVon(x.d), komm = kommentarVon(x); const st = x.e && x.e.status && istVorbei({ key: p.key, bis: p.us[p.us.length - 1] }) ? x.e.status : ''; p.us.forEach(u => setz(p.year, p.week, { day: p.day, u, kind: 'termine', text: name, comment: komm, contact_uid: c.uid, optionen: x.d.optionen || '', status: st })); });
+      // 0.19.1 (Wunsch Oleksii 28.12.): wechselt ein Termin den Monat, zieht die Zeile in der Umsatzplanung mit um – vorher fragen
+      const schritte = Object.values(schreib).map(s => [s.y, s.w, [...s.m.values()]]);
+      const sc0 = scrollStand();
+      if (!(await umsatzWechselFragen(schritte))) { zeigen(sc0); return; } // Abbrechen: das Fenster kommt mit allen Entwürfen zurück
+      await call('setUnitsMehr', schritte);
       if (k && k.letzter && mit.some(i => T.liste[i].letzter)) merk(c.uid, k.letzter); // „Letzter“ wird neu gesetzt
       // Grund gehört zum nächsten Service: vom frühesten kommenden Service-Termin übernehmen
       if (c.id && !c.fremd) {
@@ -1230,10 +1516,11 @@
         if (sv.length) await call('saveKundenInfo', { contact_id: c.id, grund: String(sv[0].x.d.notiz || '').trim() });
       }
       closeModal();
+      const um = await umsatzAutoText(), umT = um ? ` · ${um}` : ''; // 0.19: Analyse / Beratung / Service → Zeile in der Umsatzplanung
       if (mit.length === 1) {
         const x = T.liste[mit[0]], p = lageVon(x.d), zeit = zeitVon(p);
-        toast(x.e ? t(`Termin geändert: ${zeit} (KW ${p.week})`, `Встреча изменена: ${zeit} (неделя ${p.week})`) : t(`Termin eingetragen: ${zeit} (KW ${p.week})`, `Встреча записана: ${zeit} (неделя ${p.week})`));
-      } else toast(t(`${mit.length} Termine gespeichert`, `Сохранено встреч: ${mit.length}`));
+        toast((x.e ? t(`Termin geändert: ${zeit} (KW ${p.week})`, `Встреча изменена: ${zeit} (неделя ${p.week})`) : t(`Termin eingetragen: ${zeit} (KW ${p.week})`, `Встреча записана: ${zeit} (неделя ${p.week})`)) + umT);
+      } else toast(t(`${mit.length} Termine gespeichert`, `Сохранено встреч: ${mit.length}`) + umT);
       await naechsterAbgleichen([c.uid], weg);
       nachTermin();
     }
@@ -1247,22 +1534,25 @@
       <form class="body form tm-form" id="tmForm">
         ${c.fremd ? `<p class="muted small tm-vm">${esc(t(`Kunde von ${c.fremd.name} (VM). Der Termin kommt in deinen Wochenplan.`, `Клиент ${c.fremd.name} (VM). Встреча записывается в твой Wochenplan.`))}</p>` : ''}
         <div class="tm-tabs-box">${tabsHtml()}</div>
+        <div class="tm-liste tm-alle" hidden></div>
+        ${festE(x) ? `<p class="tm-sperre">${esc(t('Dieser Termin liegt mehr als 7 Tage zurück: er lässt sich nicht mehr ändern oder löschen – nur noch, ob er stattgefunden hat.', 'Эта встреча была больше 7 дней назад: её уже нельзя изменить или удалить, можно только отметить, состоялась ли она.'))}</p>` : ''}
         ${optHaken(optKeys({ kind: 'termine', optionen: d.optionen }), 'tm-opt-form')}
         <div class="tm-felder">
-          <label>${L('Datum', 'Дата')}<input class="inp" type="date" name="datum" value="${esc(d.datum)}" ${zurueck ? (x.letzter ? `max="${heute}"` : '') : `min="${heute}"`} required></label>
+          <label>${L('Datum', 'Дата')}<input class="inp" type="date" name="datum" value="${esc(d.datum)}" ${zurueck ? `min="${grenze}"${x.letzter ? ` max="${heute}"` : ''}` : `min="${heute}"`} required></label>
           <label>${L('Beginn', 'Начало')}<select class="inp" name="von">${vonOpts}</select></label>
           <label>${L('Dauer', 'Длительность')}<select class="inp" name="dauer">${dauern.map(m => `<option value="${m}" ${m === +d.dauer ? 'selected' : ''}>${esc(dauerText(m))}</option>`).join('')}</select></label>
           <label class="tm-notiz">${x.service ? L('Grund (Service)', 'Причина (сервис)') : L('Notiz (optional)', 'Заметка (необязательно)')}<input class="inp" name="notiz" maxlength="200" value="${esc(d.notiz)}" placeholder="${esc(x.service ? t('z. B. Jahresgespräch', 'например: ежегодная встреча') : t('z. B. Baufi-Angebot', 'например: Baufi'))}"></label>
         </div>
+        <div class="tm-ergebnis cm-status" hidden></div>
         <div class="tm-info"></div>
         <div class="err tm-belegt" hidden></div>
         <div class="tm-woche"><div class="tm-woche-kopf"><button type="button" class="btn small" data-kw="-1" aria-label="${esc(t('Vorige Woche', 'Предыдущая неделя'))}">‹</button><b class="tm-kw"></b><button type="button" class="btn small" data-kw="1" aria-label="${esc(t('Nächste Woche', 'Следующая неделя'))}">›</button><span class="muted small">${esc(TOUCH ? t('Tippe auf eine freie Stelle, um Tag und Uhrzeit zu wählen. Termin verschieben: Finger kurz halten und ziehen; Dauer: unten am Griff ziehen.', 'Нажми на свободное место, чтобы выбрать день и время. Перенести встречу: задержи палец и тяни; длительность: тяни за ручку внизу.') : t('Klick auf eine freie Stelle wählt Tag und Uhrzeit. Termin mit der Maus verschieben; unten am Griff die Dauer ändern.', 'Клик по свободному месту выбирает день и время. Встречу можно перетащить мышью; за ручку внизу меняется длительность.'))}</span></div><div class="tm-woche-grid"></div><div class="tm-kunde-hinweis" hidden></div></div>
-        <div class="tm-liste"></div>
         <div class="err" hidden></div>
       </form>
-      <footer><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="tmForm"></button></footer>`, 'wide');
+      <footer><button type="button" class="btn danger tm-akt-weg" data-akt-weg hidden>${PAPIERKORB} ${L('Termin löschen', 'Удалить встречу')}</button><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" type="submit" form="tmForm"></button></footer>`, 'wide');
       box.classList.add('tm-box');
       form = box.querySelector('#tmForm'); err = box.querySelector('.err:not(.tm-belegt)'); btn = box.querySelector('button[type=submit]');
+      if (festE(x)) form.querySelectorAll('input, select').forEach(el => { el.disabled = true; }); // 0.19: nur ansehen
       stand = null;
       binden();
       vorschau().then(() => { if (sc) [box, form, $('#modal')].forEach((el, i) => { if (el) el.scrollTop = sc[i] || 0; }); });
@@ -1279,13 +1569,17 @@
         const ed = ev.target.closest('[data-edit]'); if (ed) { ev.preventDefault(); wechseln(+ed.dataset.edit); return; }
         if (ev.target.closest('[data-neu]')) { ev.preventDefault(); wechseln(NEU()); return; }
         if (ev.target.closest('[data-zurueck]')) { ev.preventDefault(); akt().d = Object.assign({}, akt().orig); zeigen(scrollStand()); return; }
-        const wg = ev.target.closest('[data-weg]'); if (wg) { ev.preventDefault(); loeschen(+wg.dataset.weg); }
+        const wg = ev.target.closest('[data-weg]'); if (wg) { ev.preventDefault(); loeschen(+wg.dataset.weg); return; }
+        const sb = ev.target.closest('[data-st]'); if (sb) { ev.preventDefault(); statusSetzen(+sb.dataset.sti, sb.dataset.st); return; }
+        if (ev.target.closest('[data-allevg]')) { ev.preventDefault(); T.alleVg = !T.alleVg; vorschau(); }
       });
+      { const wk = box.querySelector('[data-akt-weg]'); if (wk) wk.onclick = () => { if (akt().e) loeschen(T.akt); }; }
       box.querySelectorAll('[data-kw]').forEach(b => b.onclick = () => {
         const [y, mo, d] = form.datum.value.split('-').map(Number); if (!y) return;
         const z = new Date(y, mo - 1, d + 7 * +b.dataset.kw); let k2 = lokalKey(z);
         const x = akt();
         if (!x.letzter && !(x.e && istVorbei(x.e)) && k2 < heute) k2 = heute;
+        if ((x.letzter || (x.e && istVorbei(x.e))) && k2 < grenze && !festE(x)) k2 = grenze; // 0.19: höchstens 7 Tage zurück
         if (x.letzter && k2 > heute) k2 = heute;
         form.datum.value = k2; neuZeichnen();
       });
@@ -1320,6 +1614,7 @@
         formLesen();
         const s0 = stand, xj = j === undefined ? akt() : T.liste[j], pj = j === undefined ? { day: s0.day, us: s0.us } : lageVon(xj.d);
         if (!pj) return;
+        if (festE(xj)) return; // 0.19: fester Termin lässt sich nicht ziehen
         const tag0 = pj.day, a0 = pj.us[0], b0 = pj.us[pj.us.length - 1];
         const nS = a0 === 0 || a0 === 45 ? Math.max(1, (j === undefined ? +form.dauer.value : 60) / 15) : b0 - a0 + 1; // Länge in Viertelstunden (09:00–20:00)
         const bFrei = j === undefined ? s0.basis : basis(wochen[`${s0.year}-${s0.week}`], s0.year, s0.week, j);
@@ -1405,7 +1700,7 @@
     zeigen();
   }
   /** Nach einer Termin-Änderung die offene Ansicht auffrischen */
-  function nachTermin() { if (state.view === 'kunden') viewKunden(); else if (state.view === 'woche') viewWoche(); else terminDeko(); }
+  function nachTermin() { if (state.view === 'kunden') viewKunden(); else if (state.view === 'woche') viewWoche(); else if (state.view === 'ffg') viewFfg(); else if (state.view === 'umsatz') { uSprung = null; viewUmsatz(); } else if (state.view === 'kontakte' && state.f.chips.has('heissohne')) terminMapLaden().then(() => viewKontakte()); else terminDeko(); }
 
   // ---------- BIS: Datum und Ort (0.14) ----------
   // Leeres Feld antippen → Fenster mit Datum und Online / Marburg / BBZ (mehrere möglich).
@@ -1423,7 +1718,7 @@
   function bisKlick(c, td) {
     if (ansicht && !ansicht.edit) { toast(t(ERR.nur_lesen[0], ERR.nur_lesen[1])); return; }
     if (!c.bis) { openBisMenu(c, td, false); return; }
-    if (!bisHatDaten(c)) { bisSpeichern(c, td, { bis: 0 }); return; }
+    if (!bisHatDaten(c)) { markeWegFragen(c.name, 'BIS').then(ok => { if (ok) bisSpeichern(c, td, { bis: 0 }); }); return; } // 0.19: immer nachfragen
     openBisMenu(c, td, true);
   }
   function openBisMenu(c, td, frage) {
@@ -1566,12 +1861,16 @@
       <div class="ct-fuss">${esc(t(`${f.anzahl} ${f.anzahl === 1 ? 'Nachricht' : 'Nachrichten'}`, `Сообщений: ${f.anzahl}`))}${mehr > 0 ? esc(t(` (${verlauf.length} neueste gezeigt)`, ` (показаны ${verlauf.length} последних)`)) : ''} · ${esc(t('Klick öffnet den Chat', 'Клик открывает чат'))}</div>`;
   };
   /** Rotes Dreieck, Zähler und Vorschau an den Namen setzen (ohne die Tabelle neu zu zeichnen) */
-  function chatDeko() {
-    if (!chatAn() || !DEKO_VIEWS.includes(state.view)) return;
-    document.querySelectorAll(DEKO_ZEILEN).forEach(tr => {
+  function chatDeko(zeilen) {
+    if (!chatAn() || !CHAT_VIEWS.includes(state.view)) return;
+    (zeilen || document.querySelectorAll(DEKO_ZEILEN)).forEach(tr => {
       const c = zeileKontakt(tr), td = tr.querySelector('td.name-td'); if (!c || !td) return;
       if (!c.fremd && chat.owner !== chatOwner()) return;
       const f = chatEintrag(c), st = chatStatus(f);
+      // 0.20: nur schreiben, was sich geändert hat (bei langen Listen läuft das bei jedem Nachzeichnen)
+      const merk = f ? `${st}|${f.ungelesen || 0}|${f.anzahl || 0}|${f.letzte || ''}|${f.offen == null ? '' : f.offen}` : '';
+      if ((td.dataset.cst || '') === merk) return;
+      td.dataset.cst = merk;
       td.classList.toggle('hat-chat', !!f);
       td.classList.toggle('chat-neu', st === 'neu'); td.classList.toggle('chat-offen', st === 'offen'); td.classList.toggle('chat-ok', st === 'ok');
       if (f) { td.dataset.tip = chatTip(f); td.dataset.note = '1'; } else { delete td.dataset.tip; delete td.dataset.note; }
@@ -1590,7 +1889,7 @@
         if (chatOwner() !== owner) return;
         chat.owner = owner; chat.zeit = Date.now();
         chat.map = Object.fromEntries((rows || []).map(r => [r.kontakt_uid, r]));
-        if (state.view === 'kontakte' && state.f.sort === 'chat') viewKontakte(); else chatDeko();
+        if (state.view === 'kontakte' && state.f.sort === 'chat') viewKontakte(); else if (state.view === 'kunden' && state.kb.sort === 'chat') viewKunden(); else if (state.view === 'ffg' && state.ffgS.sort === 'chat') viewFfg(); else chatDeko();
       } catch (e) { /* offline: ohne Nachrichten weiter */ }
       finally { chat.laedt = null; }
     })();
@@ -1679,7 +1978,7 @@
     busy(b, true);
     try {
       if (x.owner_id === cloud.partner.id) {
-        if (ansicht) { await api.call('ansichtEnde', false); ansicht = null; ansichtLeiste(); }
+        if (ansicht) { await api.call('ansichtEnde', false); ansicht = null; terminMapDa = false; ansichtLeiste(); }
       } else if (!ansicht || ansicht.id !== x.owner_id) {
         if (!pt.list.length || !pt.byId[x.owner_id]) await ptLaden();
         const p = pt.byId[x.owner_id]; if (!p) { toast(t(ERR.keine_berechtigung[0], ERR.keine_berechtigung[1])); return; }
@@ -1690,12 +1989,12 @@
       await render();
       const c = state.contacts.find(k => k.uid === x.kontakt_uid);
       if (!c) { toast(t('Kontakt nicht gefunden', 'Контакт не найден')); return; }
-      const tr = $(`#ct tr[data-id="${c.id}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600); }
+      const tr = zeileHolen(c.id) || $(`#ct tr[data-id="${c.id}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('blink'); setTimeout(() => tr.classList.remove('blink'), 1600); }
       openChat(c);
     } catch (ex) { toast(errText(ex)); }
     finally { busy(b, false); }
   });
-  setInterval(() => { if (!document.hidden && chatAn()) { ungelesenLaden(); if (DEKO_VIEWS.includes(state.view)) chatLaden(true); } }, 60000);
+  setInterval(() => { if (!document.hidden && chatAn()) { ungelesenLaden(); if (CHAT_VIEWS.includes(state.view)) chatLaden(true); } }, 60000);
 
   // =====================================================================
   // Kundenbestand
@@ -1703,6 +2002,10 @@
   async function viewKunden() {
     const groups = window.Core.PRODUCT_GROUPS;
     const products = groups.flatMap(g => g.items);
+    // 0.20: Tabelle bleibt beim Neuzeichnen (Sortieren, Suchen, Synchronisation) an derselben Stelle stehen – wie im Kontakt-Potenzial
+    const tabKey = 'kunden:' + (ansicht ? ansicht.id : 'ich');
+    const altW = $('#main .tablewrap');
+    const halt = altW && altW.dataset.v === tabKey ? { l: altW.scrollLeft, t: altW.scrollTop, m: $('#main').scrollTop } : null;
     const eigene = await call('listKunden');
     await terminMapLaden(); // Service = Termine im Wochenplan
     const kontaktVon = k => (k.fremd ? vm.kontakte.find(x => x.fid === k.fid) || { uid: k.uid, name: k.name, kunde: 1, fremd: k.fremd, fid: k.fid } : state.contacts.find(x => x.id === k.id));
@@ -1711,7 +2014,10 @@
     // Service-Spalten aus dem Wochenplan (0.15.2): Letzter = letzter vergangener Termin, Nächster = nächster, Grund = dessen Notiz
     const all = eigene.concat(vmKundenZeilen()).map(k => {
       const c = kontaktVon(k), sv = serviceSoll(k, c && c.uid ? terminMap[c.uid] : [], null);
-      return Object.assign({}, k, { lz: sv.letzter, nx: sv.naechster, gr: sv.grund, kf: sv.kf, vg: sv.vg, vmn: k.fremd ? k.fremd.name : ichName || k.vm_name || '' });
+      const vmn = k.fremd ? k.fremd.name : ichName || k.vm_name || '';
+      // 0.19: cuid = Kennung des Kontakts (Sortierung nach Terminen), such = Text für die Suche
+      return Object.assign({}, k, { lz: sv.letzter, nx: sv.naechster, gr: sv.grund, kf: sv.kf, vg: sv.vg, vmn, cuid: (c && c.uid) || '',
+        such: [k.name, vmn, sv.grund, c && c.telefon, c && c.bemerkungen].filter(Boolean).join(' ') });
     });
     const today = heuteKey();
     const ago = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return lokalKey(d); };
@@ -1725,13 +2031,24 @@
     const lf = LAST.find(x => x.id === kb.last) || LAST[0];
     const getK = (k, key) => key.startsWith('p:') ? (k.products.includes(key.slice(2)) ? 1 : 0) : key === 'vip' ? (k.vip ? 1 : 0) : /^empf/.test(key) ? (k[key] || 0)
       : key === 'letzter' ? k.lz : key === 'naechster' ? k.nx : key === 'grund' ? k.gr : key === 'vm_name' ? k.vmn : k[key];
-    const kunden = sortRows(all.filter(lf.test), kb, getK);
-    const n = kunden.length;
-    const cov = products.map(p => kunden.filter(k => k.products.includes(p)).length);
+    // 0.18 (Wunsch Oleksii 27.12.): Klick auf eine Zahl in „Abdeckung“ zeigt nur die Kunden OHNE dieses Produkt.
+    // Die Abdeckung selbst zählt weiter über alle Kunden (des Filters „Letzter Termin“).
+    if (kb.ohne && !products.includes(kb.ohne)) kb.ohne = '';
+    const basis = all.filter(lf.test);
+    const n = basis.length;
+    // 0.19 (Wünsche Oleksii 27.12.): Suche nach einem Wort; Schnell-Sortierung nach Terminen, Nachrichten, VM
+    const gefiltert = (kb.ohne ? basis.filter(k => !k.products.includes(kb.ohne)) : basis).filter(k => !kb.q || suchTreffer(kb.q, k.such));
+    const chatKontakt = k => (k.fremd ? vm.kunden.find(x => x.fid === k.fid) || kontaktVon(k) : kontaktVon(k));
+    const kunden = kb.sort === 'tnext' ? nachTerminen(gefiltert, k => k.cuid) : kb.sort === 'chat' ? nachNachrichten(gefiltert, chatKontakt)
+      : kb.sort === 'vmq' ? nachVm(gefiltert, k => (k.fremd ? k.fremd.name : ''), k => k.name) : sortRows(gefiltert, kb, getK);
+    const hzu = kbHinweisZu();
+    const cov = products.map(p => basis.filter(k => k.products.includes(p)).length);
+    const covN = {}; products.forEach((p, i) => { covN[p] = cov[i]; });
     const shade = v => { const r = n ? v / n : 0; return `background:rgba(42,120,214,${0.08 + r * 0.75});color:${r > 0.5 ? '#fff' : 'var(--ink)'}`; };
     // Abschnitte: Produktgruppen + Service + Empfehlungen + VIP; jede Gruppe bekommt Trennlinie links und abwechselnd einen leichten Farbton
     const SECT = [
-      ...groups.map(g => ({ de: g.group, ru: g.ru || g.group, cols: g.items.map(p => ({ key: 'p:' + p, de: p, ru: p, kind: 'p', p })) })),
+      // 0.17: eine Gruppe mit nur einem Produkt (PlanetHome Immobilie, FK - BKV) ist eine einzelne Spalte – ihr Kopf geht über beide Kopfzeilen
+      ...groups.map(g => ({ de: g.group, ru: g.ru || g.group, solo: g.items.length === 1, cols: g.items.map(p => ({ key: 'p:' + p, de: p, ru: p, kind: 'p', p })) })),
       { de: 'Service', ru: 'Сервис', cols: [{ key: 'letzter', de: 'Letzter', ru: 'Последний', kind: 'date' }, { key: 'naechster', de: 'Nächster', ru: 'Следующий', kind: 'date' }, { key: 'grund', de: 'Grund', ru: 'Причина', kind: 'text' }] },
       { de: 'Empfehlungen', ru: 'Рекомендации', cols: [{ key: 'empf_kunden', de: 'Kunden', ru: 'Клиенты', kind: 'num' }, { key: 'empf_partner', de: 'Partner', ru: 'Партнёры', kind: 'num' }] },
       { de: 'VIP', ru: 'VIP', cols: [{ key: 'vip', de: 'VIP-Kunde', ru: 'VIP-клиент', kind: 'vip' }] },
@@ -1771,7 +2088,8 @@
       return `<input class="cell" data-k="${c.key}" value="${esc(k[c.key])}" style="width:120px">`;
     };
     const covTip = (p, v) => (lang === 'ru' ? `${p}: ${v} из ${n} клиентов (${n ? Math.round(v / n * 100) : 0} %)` : `${p}: ${v} von ${n} Kunden (${n ? Math.round(v / n * 100) : 0} %)`);
-    const covDiv = (p, v) => `<div class="cov" data-cov="${esc(p)}" style="${shade(v)}" data-tip="${esc(covTip(p, v))}">${v}</div>`;
+    const covHilfe = p => (kb.ohne === p ? t('Klicken: wieder alle Kunden zeigen', 'Нажми: снова показать всех клиентов') : t(`Klicken: die ${n - covN[p]} Kunden ohne ${p} zeigen`, `Нажми: показать клиентов без ${p} (${n - covN[p]})`));
+    const covDiv = (p, v) => `<div class="cov${kb.ohne === p ? ' on' : ''}" data-cov="${esc(p)}" role="button" tabindex="0" style="${shade(v)}" data-tip="${esc(covTip(p, v) + '\n' + covHilfe(p))}">${v}</div>`;
     const tdCls = c => (c.kind === 'p' || c.kind === 'vip' ? 'p ' : '');
     // wie im Kontakt-Potenzial: (Zeichen VM,) Kalender (Termin planen) und Nachrichten am Namen
     const kbKnoepfe = k => {
@@ -1782,28 +2100,46 @@
     const wem = k => t(`Kunde von ${k.fremd.name} (VM) – nur ansehen`, `Клиент ${k.fremd.name} (VM) – только просмотр`);
     const vmnTip = k => [k.fremd ? t(`Kunde von ${k.fremd.name} (VM)`, `Клиент ${k.fremd.name} (VM)`) : t('Wessen Kunde – wird automatisch eingetragen', 'Чей клиент – заполняется автоматически'),
       !k.fremd && k.vm_name && k.vm_name !== k.vmn ? t(`Früher eingetragen: ${k.vm_name}`, `Раньше было вписано: ${k.vm_name}`) : ''].filter(Boolean).join('\n');
+    const kbZeile = (k, i) => `<tr${k.fremd ? ` class="fremd" data-fid="${esc(k.fid)}"` : ` data-id="${k.id}"`}><td class="nr">${i + 1}</td><td class="sl name-td kb-name${chatAn() ? ' zwei' : ''}${k.fremd ? ' mit-vm' : ''}"><b${k.fremd ? ` data-tip="${esc(wem(k))}"` : ''}>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
+          <td><input class="cell vmn" value="${esc(k.vmn)}" readonly tabindex="-1" style="width:100px" data-tip="${esc(vmnTip(k))}"></td>
+          ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
+        </tr>`;
+    // 0.20: lange Liste – nur die Zeilen um den sichtbaren Bereich zeichnen; die drei längsten Namen halten die Namensspalte gleich breit
+    const lang3 = kunden.slice().sort((a, b) => String(b.name || '').length - String(a.name || '').length).slice(0, 3);
+    const vt = zeilenFenster(kunden.length, i => kbZeile(kunden[i], i), 3 + SECT.reduce((a, g) => a + g.cols.length, 0), { puffer: 30, massSpalten: 1,
+      mass: `<td class="name-td kb-name${chatAn() ? ' zwei' : ''}${kunden.some(k => k.fremd) ? ' mit-vm' : ''}"><i>${lang3.map(k => `<b>${esc(k.name)}</b>`).join('<br>')}</i></td>` });
+    state.vt = { view: 'kunden', vt, id: i => kunden.findIndex(k => !k.fremd && k.id === i) };
     $('#main').innerHTML = `
-      ${head('Kundenbestand', 'Клиентская база', 'Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.')}
-      <div class="toolbar"><span class="muted">${L('Letzter Termin:', 'Последняя встреча:')}</span>
+      <div class="head kb-kopf"><div><h1>${L('Kundenbestand', 'Клиентская база')}</h1>${hzu ? '' : `<p class="sub kb-hinweis" style="margin:0">${esc(t('Alle Kontakte mit Kreuz bei „Kunde“. Grün = Vertrag vorhanden. Die Zeile „Abdeckung“ oben zeigt Lücken im Bestand. Spaltenkopf anklicken = sortieren.', 'Все контакты с отметкой «Клиент». Зелёный = договор есть. Строка «Покрытие» вверху показывает пробелы. Клик по заголовку колонки сортирует.'))}<br><span class="kb-hinweis-zahl">${esc(t('Zahl in der Zeile „Abdeckung“ anklicken: zeigt nur die Kunden ohne dieses Produkt. Noch einmal anklicken: wieder alle.', 'Нажми на число в строке «Покрытие»: покажутся только клиенты без этого продукта. Нажми ещё раз: снова все.'))}</span></p>`}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small kb-hinw-tgl" id="kbHinw" aria-expanded="${!hzu}"${tipA(hzu ? 'Erklärungen einblenden' : 'Erklärungen ausblenden', hzu ? 'Показать описания' : 'Скрыть описания')}>${esc(hzu ? t('Erklärungen zeigen', 'Показать описания') : t('Erklärungen ausblenden', 'Скрыть описания'))} ${hzu ? '▾' : '▴'}</button></div></div>
+      <div class="toolbar tab-leiste"><input class="search tab-suche" id="kbQ" type="search" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(kb.q)}"${tipA('Suche nach Name, VM, Grund, Telefon oder Bemerkung', 'Поиск по имени, VM, причине, телефону или заметке')}><div class="tab-rest"><span class="muted">${L('Letzter Termin:', 'Последняя встреча:')}</span>
         ${LAST.map(x => `<button class="chip ${lf.id === x.id ? 'on' : ''}" data-last="${x.id}"${tipA(x.de, x.ru)}>${esc(t(x.de, x.ru))}<span class="n">${all.filter(x.test).length}</span></button>`).join('')}
-        <span class="count">${lang === 'ru' ? `<b>${n}</b> из ${all.length} клиентов` : `<b>${n}</b> von ${all.length} Kunden`}</span></div>
-      <div class="tablewrap"><table class="grid kb"><thead>
-        <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
-          ${SECT.map((g, si) => `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
-        <tr>${SECT.map((g, si) => g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
+        ${kb.ohne ? `<button class="chip on kb-ohne" id="kbOhne"${tipA('Filter aufheben: wieder alle Kunden zeigen', 'Снять фильтр: снова показать всех клиентов')}>${esc(t(`Ohne ${kb.ohne}`, `Без ${kb.ohne}`))}<span class="n">${kunden.length}</span> ✕</button>` : ''}
+        <span class="count">${lang === 'ru' ? `<b>${kunden.length}</b> из ${all.length} клиентов` : `<b>${kunden.length}</b> von ${all.length} Kunden`}</span></div></div>
+      <div class="tablewrap" data-v="${esc(tabKey)}"><table class="grid kb"><thead>
+        <tr><th rowspan="2" class="nr">#</th><th rowspan="2" class="sortable sl kb-name-th" data-sort="name" style="min-width:170px">${L('Name, Vorname', 'Фамилия, имя')}${sortMark(kb, 'name')}${sortKnoepfe(kb, { vm: !!vmKundenZeilen().length, chat: chatAn() })}</th><th rowspan="2" class="sortable" data-sort="vm_name">${L('VM Name', 'Консультант')}${sortMark(kb, 'vm_name')}</th>
+          ${SECT.map((g, si) => g.solo ? `<th rowspan="2" class="sortable v solo ${cc(si, 0)}" data-sort="${esc(g.cols[0].key)}"><span class="vt">${esc(g.cols[0].de)}${sortMark(kb, g.cols[0].key)}</span></th>` : `<th class="grp ${cc(si, 0)}" colspan="${g.cols.length}">${L(g.de, g.ru)}</th>`).join('')}</tr>
+        <tr>${SECT.map((g, si) => g.solo ? '' : g.cols.map((c, ci) => `<th class="sortable ${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? 'v ' : ''}${cc(si, ci)}" data-sort="${esc(c.key)}">${c.kind === 'p' || c.kind === 'num' || c.kind === 'vip' ? `<span class="vt">${c.kind === 'p' ? esc(c.de) : L(c.de, c.ru)}${sortMark(kb, c.key)}</span>` : `${L(c.de, c.ru)}${sortMark(kb, c.key)}`}</th>`).join('')).join('')}</tr>
         <tr class="covrow"><th class="nr"></th><th class="sl"><span class="tr" data-tip="${esc(t('Spalten mit hellen Zahlen in „Abdeckung“ sind Lücken – gute Liste für Service-Gespräche. VIP wird mit Kontakt-Potenzial abgeglichen.', 'Светлые цифры в строке «Покрытие» означают пробелы. Это хороший список для сервисных встреч. Отметка VIP общая с потенциалом контактов.'))}">${esc(t(`Abdeckung (${n} Kunden)`, `Покрытие (${n} клиентов)`))}</span></th><th></th>
         ${SECT.map((g, si) => g.cols.map((c, ci) => { if (c.kind !== 'p') return `<th class="${cc(si, ci)}"></th>`; return `<th class="p ${cc(si, ci)}">${covDiv(c.p, cov[products.indexOf(c.p)])}</th>`; }).join('')).join('')}
         </tr>
       </thead><tbody>
-        ${kunden.map((k, i) => `<tr${k.fremd ? ` class="fremd" data-fid="${esc(k.fid)}"` : ` data-id="${k.id}"`}><td class="nr">${i + 1}</td><td class="sl name-td kb-name${chatAn() ? ' zwei' : ''}${k.fremd ? ' mit-vm' : ''}"><b${k.fremd ? ` data-tip="${esc(wem(k))}"` : ''}>${esc(k.name)}</b>${kbKnoepfe(k)}</td>
-          <td><input class="cell vmn" value="${esc(k.vmn)}" readonly tabindex="-1" style="width:100px" data-tip="${esc(vmnTip(k))}"></td>
-          ${SECT.map((g, si) => g.cols.map((c, ci) => `<td class="${tdCls(c)}${cc(si, ci)}">${cell(k, c)}</td>`).join('')).join('')}
-        </tr>`).join('') || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t('Keine Kunden für diesen Filter.', 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
+        ${vt.html || `<tr><td colspan="50" class="muted" style="padding:24px;text-align:center">${esc(all.length ? t(kb.ohne && !kb.q ? `Alle Kunden haben ${kb.ohne}.` : 'Keine Kunden für diesen Filter.', kb.ohne && !kb.q ? `${kb.ohne} есть у всех клиентов.` : 'Нет клиентов по этому фильтру.') : t('Noch keine Kunden. In Kontakt-Potenzial bei „Kunde“ ankreuzen.', 'Клиентов пока нет. Отметьте «Клиент» в потенциале контактов.'))}</td></tr>`}
       </tbody></table></div>`;
     const m = $('#main');
-    stickCols(m); stickHead(m); fitTable(m);
+    fitTable(m);
+    vt.start(m.querySelector('table.kb tbody'), neu => { stickNeu(m, neu); chatDeko(neu); terminDekoZeilen(neu); if (ansicht && !ansicht.edit) nurLesenMarkieren(); });
+    stickCols(m); stickHead(m);
+    if (halt) { const w = m.querySelector('.tablewrap'); w.scrollLeft = halt.l; w.scrollTop = halt.t; m.scrollTop = halt.m; vt.pruefen(); }
     bindSort(m, kb, viewKunden, k => (k.startsWith('p:') || k === 'vip' || /^empf/.test(k) ? -1 : 1));
+    sortKnoepfeBinden(m, kb, viewKunden);
+    sucheBinden('#kbQ', kb, viewKunden);
+    $('#kbHinw').onclick = () => { kbHinweisZu(!kbHinweisZu()); viewKunden(); };
     m.querySelectorAll('[data-last]').forEach(b => b.onclick = () => { kb.last = b.dataset.last; viewKunden(); });
+    if ($('#kbOhne')) $('#kbOhne').onclick = () => { kb.ohne = ''; viewKunden(); };
+    const covKlick = e => { const c = e.target.closest('.cov[data-cov]'); if (!c || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); kb.ohne = kb.ohne === c.dataset.cov ? '' : c.dataset.cov; viewKunden(); };
+    m.querySelector('table.kb thead').addEventListener('click', covKlick);
+    m.querySelector('table.kb thead').addEventListener('keydown', covKlick);
     const tb = m.querySelector('tbody');
     const zeile = tr => (tr.dataset.fid ? kunden.find(x => x.fid === tr.dataset.fid) : kunden.find(x => x.id === +tr.dataset.id));
     tb.addEventListener('click', async e => {
@@ -1816,14 +2152,17 @@
       if (k.fremd) return;
       const id = k.id;
       const v = e.target.closest('[data-vip]');
-      if (v) { const on = !v.classList.contains('on'); await call('saveContact', { id, vip: on ? 1 : 0 }); v.classList.toggle('on', on); refreshCounts(); return; }
+      if (v) { const on = !v.classList.contains('on'); if (!on && !(await markeWegFragen(k.name, t('VIP-Kunde', 'VIP-клиент')))) return; await call('saveContact', { id, vip: on ? 1 : 0 }); v.classList.toggle('on', on); refreshCounts(); return; }
       const b = e.target.closest('[data-p]'); if (!b) return;
       const on = !b.classList.contains('on');
+      // 0.19 (Wunsch Oleksii 27.12.): ein Produkt nie ohne Nachfrage entfernen
+      if (!on && !(await bestaetigen(t('Produkt entfernen?', 'Снять продукт?'), t(`${k.name}: „${b.dataset.p}“ wird als nicht vorhanden markiert.`, `${k.name}: продукт «${b.dataset.p}» будет отмечен как отсутствующий.`), t('Entfernen', 'Снять'), true))) return;
       await call('setProduct', id, b.dataset.p, on); b.classList.toggle('on', on);
       // Abdeckung sofort neu zählen
-      const p = b.dataset.p, nOn = [...tb.querySelectorAll('.pc[data-p], .pc[data-pf]')].filter(x => (x.dataset.p || x.dataset.pf) === p && x.classList.contains('on')).length;
+      const p = b.dataset.p; covN[p] = Math.max(0, (covN[p] || 0) + (on ? 1 : -1));
+      k.products = on ? k.products.concat(p) : k.products.filter(x => x !== p);
       const cd = [...m.querySelectorAll('.cov[data-cov]')].find(x => x.dataset.cov === p);
-      if (cd) cd.outerHTML = covDiv(p, nOn);
+      if (cd) cd.outerHTML = covDiv(p, covN[p]);
     });
     tb.addEventListener('change', async e => {
       const i = e.target.closest('[data-k]'); if (!i) return;
@@ -1904,30 +2243,65 @@
     const y = state.year, mo = state.month;
     const fs = state.ffgS;
     const score = c => ((c.selektion || '').includes('O') ? 8 : 0) + ((c.selektion || '').includes('R') ? 4 : 0) + ((c.selektion || '').includes('G') ? 2 : 0) + ((c.selektion || '').includes('B') ? 1 : 0);
-    const list = sortRows(await call('listFfg', y, mo), fs, (r, k) => (k === 'selektion' ? score(r) : ['angerufen', 'termin', 'ffg_done'].includes(k) ? (r[k] ? 1 : 0) : r[k]));
+    // 0.19 (Wünsche Oleksii 27.12.): Suche; Schnell-Sortierung nach Terminen, Nachrichten und „VM“. Gezählt wird weiter die ganze Monatsliste.
+    const alle = await call('listFfg', y, mo);
+    if (fs.sort === 'tnext') await terminMapLaden();
+    const treffer = alle.filter(r => !fs.q || suchTreffer(fs.q, [r.name, r.telefon, r.notiz].filter(Boolean).join(' ')));
+    const kontaktF = r => state.contacts.find(x => x.id === r.contact_id);
+    const list = fs.sort === 'tnext' ? nachTerminen(treffer, r => r.kuid) : fs.sort === 'chat' ? nachNachrichten(treffer, kontaktF)
+      : fs.sort === 'vmq' ? nachVm(treffer, r => (r.vm ? 'VM' : ''), r => r.name)
+        : sortRows(treffer, fs, (r, k) => (k === 'selektion' ? score(r) : ['angerufen', 'termin', 'ffg_done'].includes(k) ? (r[k] ? 1 : 0) : r[k]));
     const counts = await Promise.all(MONTHS_DE.map((_, i) => call('listFfg', y, i + 1).then(r => r.length)));
-    const done = list.filter(r => r.ffg_done).length;
+    const done = alle.filter(r => r.ffg_done).length;
+    // 0.18 (Wunsch Oleksii 27.12.): wer in diesem Monat nicht angerufen wurde, kann in den nächsten Monat übernommen werden
+    const offenF = alle.filter(r => !r.angerufen && !r.termin && !r.ffg_done);
+    const nM = mo === 12 ? 1 : mo + 1, nJ = mo === 12 ? y + 1 : y;
     // 0.16 (Wunsch Oleksii 21.12.): wie im Kontakt-Potenzial – Termin planen und Nachrichten rechts am Namen
+    // 0.18.1 (Wunsch Oleksii 27.12.): „Termin“ und „FFG geführt“ kommen von selbst aus dem Wochenplan (Termin mit Art „Analyse“)
+    const datumKurz = iso => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+    const autoText = (fl, r) => (fl === 'termin'
+      ? t(`Aus dem Wochenplan: Termin „Analyse“ am ${datumKurz(r.termin_auto)}`, `Из Wochenplan: встреча «Анализ» ${datumKurz(r.termin_auto)}`)
+      : t(`Aus dem Wochenplan: Termin „Analyse“ am ${datumKurz(r.done_auto)} hat stattgefunden`, `Из Wochenplan: встреча «Анализ» ${datumKurz(r.done_auto)} состоялась`));
+    const ffgAuto = (fl, r) => (fl === 'termin' ? r.termin_auto : fl === 'ffg_done' ? r.done_auto : '');
+    const ffgX = (fl, r) => (ffgAuto(fl, r)
+      ? `<button class="x on auto" data-x="${fl}" data-auto="1" data-tip="${esc(autoText(fl, r))}" aria-label="${esc(autoText(fl, r))}"></button>`
+      : xBtn(fl, r[fl]));
     const ffgKnoepfe = () => terminKnopf()
       + (chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '');
     $('#main').innerHTML = `
       ${head('Potenzial FFG', 'Потенциал FFG', 'Pro Monat die Top-Kontakte aus dem Kontakt-Potenzial auswählen, die angerufen werden.', 'На каждый месяц выберите из потенциала контактов топ-людей, которым будете звонить.',
         `${yearSel()}<button class="btn primary" id="pick">+ ${L('Kontakte auswählen', 'Выбрать контакты')}</button>`)}
       <div class="tabs">${MONTHS_DE.map((_, i) => `<button class="${i + 1 === mo ? 'on' : ''}" data-m="${i + 1}"${tipA(MONTHS_DE[i], MONTHS_RU[i])}>${esc(mon(i))}${counts[i] ? `<small>${counts[i]}</small>` : ''}</button>`).join('')}</div>
-      <div class="toolbar"><b>${esc(mon(mo - 1))} ${y}:</b> ${list.length} ${esc(t('von', 'из'))} <input class="inp" id="ziel" value="${ziel}" style="width:50px;text-align:right"> ${esc(t('Kontakten geplant', 'контактов запланировано'))}
-        <div class="progress" data-tip="${list.length} / ${ziel}"><div style="width:${Math.min(100, list.length / ziel * 100)}%"></div></div>
-        <span class="count">${esc(lang === 'ru' ? `Позвонили ${list.filter(r => r.angerufen).length} · Встреча ${list.filter(r => r.termin).length} · FFG проведено ${done}` : `Angerufen ${list.filter(r => r.angerufen).length} · Termin ${list.filter(r => r.termin).length} · FFG geführt ${done}`)}</span></div>
-      <div class="tablewrap"><table class="grid ffg"><thead><tr><th class="nr sl">#</th>${[['name', 'Name, Vorname', 'Фамилия, имя', ' sl'], ['selektion', 'Selektion', 'Селекция', ''], ['telefon', 'Telefon', 'Телефон', ''], ['angerufen', 'Angerufen', 'Позвонили', ' c'], ['termin', 'Termin', 'Встреча', ' c'], ['ffg_done', 'FFG geführt', 'FFG проведено', ' c'], ['notiz', 'Notiz', 'Заметка', '']].map(([k, de, ru, cl]) => `<th class="sortable${cl}" data-sort="${k}">${L(de, ru)}${sortMark(fs, k)}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${list.map((r, i) => `<tr data-id="${r.id}" data-kid="${r.contact_id}"><td class="nr sl">${i + 1}</td><td class="sl name-td ffg-name${chatAn() ? ' zwei' : ''}"><b>${esc(r.name)}</b>${ffgKnoepfe()}</td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
-        ${['angerufen', 'termin', 'ffg_done'].map(fl => `<td class="c">${xBtn(fl, r[fl])}</td>`).join('')}
-        <td><input class="cell" data-n="notiz" value="${esc(r.notiz)}" style="min-width:220px"></td><td>${delBtn('data-delf')}</td></tr>`).join('') || `<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">${esc(t('Für diesen Monat noch keine Kontakte ausgewählt.', 'На этот месяц контакты ещё не выбраны.'))}</td></tr>`}
+      <div class="toolbar ffg-stand"><b>${esc(mon(mo - 1))} ${y}:</b> ${alle.length} ${esc(t('von', 'из'))} <input class="inp" id="ziel" value="${ziel}" style="width:50px;text-align:right"> ${esc(t('Kontakten geplant', 'контактов запланировано'))}
+        <div class="progress" data-tip="${alle.length} / ${ziel}"><div style="width:${Math.min(100, alle.length / ziel * 100)}%"></div></div>
+        <span class="count">${esc(lang === 'ru' ? `Позвонили ${alle.filter(r => r.angerufen).length} · Встреча ${alle.filter(r => r.termin).length} · FFG проведено ${done}` : `Angerufen ${alle.filter(r => r.angerufen).length} · Termin ${alle.filter(r => r.termin).length} · FFG geführt ${done}`)}</span></div>
+      <div class="toolbar tab-leiste"><input class="search tab-suche ffg-suche" id="fQ" type="search" placeholder="${esc(t('Suchen …', 'Поиск …'))}" value="${esc(fs.q)}"${tipA('Suche nach Name, Telefon oder Notiz', 'Поиск по имени, телефону или заметке')}><div class="tab-rest">
+        ${fs.q ? `<span class="count ffg-treffer">${esc(t(`Suche: ${list.length} von ${alle.length}`, `Поиск: ${list.length} из ${alle.length}`))}</span>` : ''}
+        ${offenF.length ? `<button class="btn" id="fVor"${tipA('Kontakte ohne „Angerufen“ in die Liste des nächsten Monats übernehmen', 'Перенести контакты без отметки «Позвонили» в список следующего месяца')}>${esc(t(`Nicht Angerufene (${offenF.length}) → ${MONTHS_DE[nM - 1]}`, `Не дозвонились (${offenF.length}) → ${MONTHS_RU[nM - 1].toLowerCase()}`))}</button>` : ''}</div></div>
+      <div class="tablewrap"><table class="grid ffg"><thead><tr><th class="nr sl">#</th>${[['name', 'Name, Vorname', 'Фамилия, имя', ' sl'], ['selektion', 'Selektion', 'Селекция', ''], ['telefon', 'Telefon', 'Телефон', ''], ['angerufen', 'Angerufen', 'Позвонили', ' c'], ['termin', 'Termin', 'Встреча', ' c'], ['ffg_done', 'FFG geführt', 'FFG проведено', ' c'], ['notiz', 'Notiz', 'Заметка', '']].map(([k, de, ru, cl]) => `<th class="sortable${cl}" data-sort="${k}">${L(de, ru)}${sortMark(fs, k)}${k === 'name' ? sortKnoepfe(fs, { vm: true, chat: chatAn(), vmTip: t('Nach VM sortieren: Kontakte mit Kreuz bei „VM“ zuerst', 'Сортировать по VM: контакты с отметкой «VM» сверху') }) : ''}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${list.map((r, i) => `<tr data-id="${r.id}" data-kid="${r.contact_id}"><td class="nr sl">${i + 1}</td><td class="sl name-td ffg-name${chatAn() ? ' zwei' : ''}${r.vm ? ' mit-vm' : ''}"><b>${esc(r.name)}</b>${r.vm ? `<span class="vm-ic ffg-vm"${tipA('Kreuz bei „VM“ im Kontakt-Potenzial', 'Отметка «VM» в Kontakt-Potenzial')}>VM</span>` : ''}${ffgKnoepfe()}</td><td>${dots(r.selektion || '', false)}</td><td>${esc(r.telefon)}</td>
+        ${['angerufen', 'termin', 'ffg_done'].map(fl => `<td class="c">${ffgX(fl, r)}</td>`).join('')}
+        <td><input class="cell" data-n="notiz" value="${esc(r.notiz)}" style="min-width:220px"></td><td>${delBtn('data-delf')}</td></tr>`).join('') || `<tr><td colspan="9" class="muted" style="padding:24px;text-align:center">${esc(alle.length ? t('Keine Kontakte für diese Suche.', 'По этому поиску контактов нет.') : t('Für diesen Monat noch keine Kontakte ausgewählt.', 'На этот месяц контакты ещё не выбраны.'))}</td></tr>`}
       </tbody></table></div>`;
     bindYear(viewFfg);
     stickCols($('#main'));
     bindSort($('#main'), fs, viewFfg, k => (['selektion', 'angerufen', 'termin', 'ffg_done'].includes(k) ? -1 : 1));
+    sortKnoepfeBinden($('#main'), fs, viewFfg);
+    sucheBinden('#fQ', fs, viewFfg);
     document.querySelectorAll('.tabs [data-m]').forEach(b => b.onclick = () => { state.month = +b.dataset.m; viewFfg(); });
     $('#ziel').onchange = async e => { await call('saveSetting', 'ffg_ziel', parseInt(e.target.value, 10) || 20); viewFfg(); };
-    $('#pick').onclick = () => pickContacts(list.map(r => r.contact_id), async ids => { await call('addFfg', y, mo, ids); viewFfg(); });
+    $('#pick').onclick = () => pickContacts(alle.map(r => r.contact_id), async ids => { await call('addFfg', y, mo, ids); viewFfg(); });
+    const fVor = $('#fVor');
+    if (fVor) fVor.onclick = async () => {
+      const ids = await auswahlFragen(t(`Nicht Angerufene → ${MONTHS_DE[nM - 1]} ${nJ}`, `Не дозвонились → ${MONTHS_RU[nM - 1].toLowerCase()} ${nJ}`),
+        t(`Diese Kontakte kommen zusätzlich in die Liste für ${MONTHS_DE[nM - 1]} ${nJ} (mit Notiz, ohne Häkchen). In ${MONTHS_DE[mo - 1]} bleiben sie stehen.`,
+          `Эти контакты добавятся в список на ${MONTHS_RU[nM - 1].toLowerCase()} ${nJ} (с заметкой, без отметок). В списке за ${MONTHS_RU[mo - 1].toLowerCase()} они остаются.`),
+        offenF.map(r => ({ id: r.id, label: r.name, sub: r.notiz || '' })), t('Übernehmen', 'Перенести'));
+      if (!ids || !ids.length) return;
+      const r = await call('addFfgUebertrag', ids.map(Number));
+      toast(t(`${r.neu} in ${MONTHS_DE[nM - 1]} ${nJ} übernommen${r.schon ? ` · ${r.schon} standen dort schon` : ''}`, `Перенесено на ${MONTHS_RU[nM - 1].toLowerCase()} ${nJ}: ${r.neu}${r.schon ? ` · уже были там: ${r.schon}` : ''}`));
+      viewFfg();
+    };
     const tb = $('#main tbody');
     chatDeko(); chatLaden(); terminDeko();
     tb.addEventListener('click', async e => {
@@ -1936,6 +2310,9 @@
       if (kc && e.target.closest('[data-termin]')) { openTermin(kc); return; }
       if (kc && (e.target.closest('[data-chat]') || e.target.matches('td.hat-chat'))) { openChat(kc); return; }
       const xb = e.target.closest('[data-x]');
+      if (xb && xb.dataset.auto) { // kommt aus dem Wochenplan: bleibt, solange es den Termin gibt
+        toast(`${xb.dataset.tip}${xb.dataset.tip.endsWith('.') ? '' : '.'} ${t('Das Häkchen folgt dem Termin – ändern lässt es sich im Wochenplan.', 'Отметка следует за встречей, изменить её можно в Wochenplan.')}`); return;
+      }
       if (xb) { const on = !xb.classList.contains('on'); await call('saveFfg', { id, [xb.dataset.x]: on ? 1 : 0 }); xb.classList.toggle('on', on); return; }
       const d = e.target.closest('[data-delf]'); if (d) armDelete(d, async () => { await call('deleteFfg', id); viewFfg(); });
     });
@@ -1982,6 +2359,64 @@
     };
     $('#modal').onchange = e => { const cb = e.target.closest('input[data-pid]'); if (cb) toggle(+cb.dataset.pid, cb.checked); };
   }
+  /** 0.19 (Wünsche Oleksii 27.12.): einen Kunden auswählen – Fenster mit Suche, Farbfilter und Sortierung nach Spalten.
+   *  Für „+ Zeile“ in der Umsatzplanung und für den Termin im Wochenplan.
+   *  opt: { titel, hinweis, frei: Text für einen Knopf „ohne Kontakt“, mitVm: auch Kunden meiner VM, schon: Set(uid) mit Vermerk, schonText }
+   *  Ergebnis: der Kontakt · { frei: true } · null (abgebrochen) */
+  let kundeWahlOffen = false;
+  async function kundeWaehlen(opt) {
+    opt = opt || {};
+    const [zahlen] = await Promise.all([call('produktZahlen'), terminMapLaden()]);
+    const ks = state.kwS || (state.kwS = { sort: null, dir: 1 });
+    const score = c => ((c.selektion || '').includes('O') ? 8 : 0) + ((c.selektion || '').includes('R') ? 4 : 0) + ((c.selektion || '').includes('G') ? 2 : 0) + ((c.selektion || '').includes('B') ? 1 : 0);
+    const alle = state.contacts.filter(c => String(c.name || '').trim()).concat(opt.mitVm ? vmZeilen().filter(c => String(c.name || '').trim()) : [])
+      .map(c => ({ c, prod: c.fremd ? 0 : (zahlen[c.id] || 0), termin: terminSortKey(c.uid).slice(0, 10) }));
+    let q = '', farbe = '';
+    const KC = [
+      { k: 'name', de: 'Name, Vorname', ru: 'Фамилия, имя', cl: ' sl' },
+      { k: 'selektion', de: 'Selektion', ru: 'Селекция', cl: '' },
+      { k: 'kunde', de: 'Kunde', ru: 'Клиент', cl: ' c' },
+      { k: 'prod', de: 'Produkte', ru: 'Продукты', cl: ' c' },
+      { k: 'termin', de: 'Nächster Termin', ru: 'Ближайшая встреча', cl: '' },
+      { k: 'telefon', de: 'Telefon', ru: 'Телефон', cl: '' },
+    ];
+    const wert = (r, k) => (k === 'name' ? r.c.name : k === 'selektion' ? score(r.c) : k === 'kunde' ? (r.c.kunde ? 1 : 0) : k === 'prod' ? r.prod : k === 'termin' ? r.termin : r.c[k]);
+    return new Promise(res => {
+      const box = modal(`<header class="kw-kopf"><b>${esc(opt.titel || t('Kunden auswählen', 'Выбрать клиента'))}</b>
+          <input class="search" id="kwQ" type="search" placeholder="${esc(t('Suchen …', 'Поиск …'))}" aria-label="${esc(t('Suchen', 'Поиск'))}">
+          <div class="toolbar kw-farben" style="margin:0"></div><button class="btn small" data-kw="zu" aria-label="${esc(t('Schließen', 'Закрыть'))}">✕</button></header>
+        ${opt.hinweis ? `<p class="kw-hinweis">${esc(opt.hinweis)}</p>` : ''}
+        <div class="body pickbody kw-body"></div>
+        <footer><span class="muted kw-n" style="margin-right:auto"></span>${opt.frei ? `<button class="btn" data-kw="frei">${esc(opt.frei)}</button>` : ''}<button class="btn" data-kw="zu">${L('Abbrechen', 'Отмена')}</button></footer>`, 'wide');
+      box.classList.add('kw-box');
+      kundeWahlOffen = true;
+      let fertig = false;
+      const fin = v => { if (fertig) return; fertig = true; kundeWahlOffen = false; closeModal(); res(v); };
+      const farben = () => { box.querySelector('.kw-farben').innerHTML = `<button class="chip ${!farbe ? 'on' : ''}" data-cf="">${esc(t('alle', 'все'))}</button>${SEL.map(s => `<button class="chip ${farbe === s.key ? 'on' : ''}" data-cf="${s.key}" data-tip="${esc(selLabel(s))}"><span class="dot on" style="--c:${s.color};width:12px;height:12px"></span></button>`).join('')}`; };
+      const zeichnen = () => {
+        let rows = alle.filter(r => (!farbe || (r.c.selektion || '').includes(farbe)) && (!q || suchTreffer(q, [r.c.name, r.c.telefon, r.c.beruf, r.c.bemerkungen, r.c.fremd ? r.c.fremd.name : ''].filter(Boolean).join(' '))));
+        rows = ks.sort ? sortRows(rows, ks, wert) : rows.slice().sort((a, b) => String(a.c.name).localeCompare(String(b.c.name), 'de'));
+        const mark = v => (v ? '<span class="xm">×</span>' : '');
+        const body = box.querySelector('.kw-body'), sc = body.scrollTop;
+        body.innerHTML = rows.length ? `<table class="grid picktbl kwtbl"><thead><tr>${KC.map(c => `<th class="sortable${c.cl}" data-sort="${c.k}">${L(c.de, c.ru)}${sortMark(ks, c.k)}</th>`).join('')}</tr></thead><tbody>
+          ${rows.map(r => `<tr data-kw-uid="${esc(r.c.uid)}"${r.c.fremd ? ' class="fremd"' : ''}><td class="sl"><b>${esc(r.c.name)}</b>${r.c.fremd ? ` <span class="vm-ic" data-tip="${esc(t(`Kunde von ${r.c.fremd.name} (VM)`, `Клиент ${r.c.fremd.name} (VM)`))}">VM</span>` : ''}${opt.schon && opt.schon.has(r.c.uid) ? ` <small class="kw-schon">${esc(opt.schonText || t('schon in der Liste', 'уже в списке'))}</small>` : ''}</td>
+            <td>${dots(r.c.selektion || '', false)}</td><td class="c">${mark(r.c.kunde)}</td><td class="c">${r.prod || ''}</td><td>${esc(r.termin ? fmtDatum(r.termin) : '')}</td><td>${esc(r.c.telefon || '')}</td></tr>`).join('')}
+          </tbody></table>` : `<p class="muted" style="padding:18px 16px">${esc(alle.length ? t('Kein Kontakt für diese Suche.', 'По этому поиску контактов нет.') : t('Noch keine Kontakte. Zuerst im Kontakt-Potenzial eintragen.', 'Контактов пока нет. Сначала внеси их в Kontakt-Potenzial.'))}</p>`;
+        body.scrollTop = sc;
+        box.querySelector('.kw-n').textContent = t(`${rows.length} von ${alle.length} · Zeile antippen = auswählen`, `${rows.length} из ${alle.length} · нажми на строку, чтобы выбрать`);
+        stickCols(box);
+        bindSort(box, ks, zeichnen, k => (['selektion', 'kunde', 'prod'].includes(k) ? -1 : 1));
+      };
+      farben(); zeichnen();
+      box.querySelector('#kwQ').addEventListener('input', e => { q = e.target.value; zeichnen(); });
+      $('#modal').onclick = e => {
+        if (e.target.id === 'modal') { fin(null); return; }
+        const a = e.target.closest('[data-kw]'); if (a) { fin(a.dataset.kw === 'frei' ? { frei: true } : null); return; }
+        const cf = e.target.closest('[data-cf]'); if (cf) { farbe = cf.dataset.cf; farben(); zeichnen(); return; }
+        const tr = e.target.closest('tr[data-kw-uid]'); if (tr) { const r = alle.find(x => x.c.uid === tr.dataset.kwUid); if (r) fin(r.c); }
+      };
+    });
+  }
   function yearSel() { const y = now.getFullYear(); return `<select class="inp" id="year">${[y - 1, y, y + 1].map(v => `<option ${v === state.year ? 'selected' : ''}>${v}</option>`).join('')}</select>`; }
   function bindYear(fn) { $('#year').onchange = e => { state.year = +e.target.value; fn(); }; }
 
@@ -1989,11 +2424,105 @@
   // Umsatzplanung
   // =====================================================================
   const fmt = v => (Math.round((v || 0) * 100) / 100).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE');
-  function monthChart(data, series, curMonth) {
-    const max = Math.max(1, ...data.flatMap(d => series.map(s => d[s.key])));
-    return `<div class="mchart"><div class="series-legend">${series.map(s => `<span><i style="background:${s.color}"></i>${L(s.de, s.ru)}</span>`).join('')}${series.some(s => s.cnt) ? `<span class="muted">${esc(t('Über den Balken: Anzahl Kunden / KE (Karriereeinheiten)', 'Над столбиками: кол-во клиентов / KE (Karriereeinheiten)'))}</span>` : series.some(s => s.num) ? `<span class="muted">${esc(t('Über den Balken: Anzahl Kunden', 'Над столбиками: кол-во клиентов'))}</span>` : ''}</div>
-      <div class="vchart">${data.map((d, i) => `<div class="col ${i + 1 === curMonth ? 'cur' : ''}" data-tip="${esc(`${mon(i)}: ${series.map(s => s.cnt ? `${t(s.de, s.ru)}: ${d[s.cnt]} ${t('Kunden', 'клиентов')} / ${fmt(d[s.key])} KE` : `${t(s.de, s.ru)} ${fmt(d[s.key])}`).join(' · ')}`)}">${series.map(s => s.cnt || s.num ? `<div class="bw"><span class="bl">${s.cnt ? `<span>${d[s.cnt]}/</span><span>${fmt(d[s.key])}</span>` : `<span>${fmt(d[s.key])}</span>`}</span><div class="b" style="height:calc((100% - var(--blh)) * ${d[s.key] / max});background:${s.color}"></div></div>` : `<div class="b" style="height:${d[s.key] / max * 100}%;background:${s.color}"></div>`).join('')}</div>`).join('')}</div>
+  /** opt.ziel (0.18): 12 Monatsziele in KE – gestrichelte Linie über den Balken */
+  function monthChart(data, series, curMonth, opt) {
+    const ziel = opt && opt.ziel && opt.ziel.some(v => v > 0) ? opt.ziel : null;
+    const max = Math.max(1, ...data.flatMap(d => series.map(s => d[s.key])), ...(ziel || []).map(v => v || 0));
+    return `<div class="mchart"><div class="series-legend">${series.map(s => `<span><i style="background:${s.color}"></i>${L(s.de, s.ru)}</span>`).join('')}${ziel ? `<span class="zl-leg"><i></i>${L('Ziel', 'Цель')}</span>` : ''}${series.some(s => s.cnt) ? `<span class="muted">${esc(t('Über den Balken: Anzahl Kunden / KE (Karriereeinheiten)', 'Над столбиками: кол-во клиентов / KE (Karriereeinheiten)'))}</span>` : series.some(s => s.num) ? `<span class="muted">${esc(t('Über den Balken: Anzahl Kunden', 'Над столбиками: кол-во клиентов'))}</span>` : ''}</div>
+      <div class="vchart">${data.map((d, i) => `<div class="col ${i + 1 === curMonth ? 'cur' : ''}" data-tip="${esc(`${mon(i)}: ${series.map(s => s.cnt ? `${t(s.de, s.ru)}: ${d[s.cnt]} ${t('Kunden', 'клиентов')} / ${fmt(d[s.key])} KE` : `${t(s.de, s.ru)} ${fmt(d[s.key])}`).join(' · ')}${ziel && ziel[i] ? ` · ${t('Ziel', 'Цель')} ${fmt(ziel[i])} KE` : ''}`)}">${series.map(s => s.cnt || s.num ? `<div class="bw"><span class="bl">${s.cnt ? `<span>${d[s.cnt]}/</span><span>${fmt(d[s.key])}</span>` : `<span>${fmt(d[s.key])}</span>`}</span><div class="b" style="height:calc((100% - var(--blh)) * ${d[s.key] / max});background:${s.color}"></div></div>` : `<div class="b" style="height:${d[s.key] / max * 100}%;background:${s.color}"></div>`).join('')}${ziel && ziel[i] ? `<i class="zl" style="bottom:calc((100% - var(--blh)) * ${ziel[i] / max})"></i>` : ''}</div>`).join('')}</div>
       <div class="vlabels">${MON().map(m => `<span>${m}</span>`).join('')}</div></div>`;
+  }
+  // ---------- Ziele in KE (0.18, Wunsch Oleksii 27.12.): Jahresziel „umsatz_ziel:2026“, eigenes Monatsziel „umsatz_ziel:2026-03“ ----------
+  const uZielJahr = (st, y) => uZahl(st['umsatz_ziel:' + y]);
+  const uZielEigen = (st, y, m) => uZahl(st[window.Core.monatKey('umsatz_ziel', y, m)]);
+  /** Ziel eines Monats (0.19, Wunsch Oleksii 27.12.): eigenes Monatsziel; sonst verteilt sich der Rest des Jahresziels
+   *  gleichmäßig auf die Monate ohne eigene Zahl – das Jahresziel bleibt (0 = kein Ziel) */
+  const uZielInfo = (st, y) => window.Core.umsatzZiele(st, y);
+  const uZielMonat = (st, y, m) => uZielInfo(st, y).monate[m - 1];
+  const uZiele = (st, y) => uZielInfo(st, y).monate;
+  // ---------- Umsatz-Zeile und Kontakt (0.18): verknüpft = der Name gehört zu genau einem Kontakt ----------
+  const uNorm = s => String(s || '').trim().toLowerCase();
+  const uNameKontakt = name => { const n = uNorm(name); if (!n) return null; const tr = state.contacts.filter(x => uNorm(x.name) === n); return tr.length === 1 ? tr[0] : null; };
+  /** Kontakt zu einer Umsatz-Zeile: gespeicherte Verknüpfung, sonst (Zeilen von vor 0.18) der eine Kontakt mit diesem Namen */
+  const uKontakt = u => (u.contact_uid && state.contacts.find(x => x.uid === u.contact_uid)) || uNameKontakt(u.kunde);
+  const U_ART = [['', '–', '–', 'Keine Angabe', 'Не указано'], ['neu', 'Neu', 'Новый', 'Neukunde', 'Новый клиент'], ['service', 'Service', 'Сервис', 'Service (Bestandskunde)', 'Сервис (уже клиент)']];
+  const uArt = a => U_ART.find(x => x[0] === (a || '')) || U_ART[0];
+  const uArtKnopf = u => { const a = uArt(u.art); return `<button class="uart${a[0] ? ' ' + a[0] : ''}" data-art="${a[0]}" data-tip="${esc(`${t(a[3], a[4])} – ${t('antippen zum Wechseln: Neukunde / Service / keine Angabe', 'нажми, чтобы сменить: новый клиент / сервис / не указано')}`)}">${esc(t(a[1], a[2]))}</button>`; };
+  const uLinkHtml = c => (c ? `<i class="ulink" data-tip="${esc(t(`Verknüpft mit dem Kontakt „${c.name}“: was policiert ist, wird im Kundenbestand angekreuzt.`, `Связано с контактом «${c.name}»: оформленное отмечается в Kundenbestand.`))}"></i>` : '');
+  /** 0.19: die Zeile hat ein Termin im Wochenplan angelegt (Analyse / Beratung / Service) */
+  const uTerminHtml = u => (u.quelle === 'termin' ? `<i class="uauto" data-tip="${esc(t('Von selbst angelegt: Termin im Wochenplan mit Analyse, Beratung oder Service. Fällt der Termin weg und ist noch nichts eingetragen, verschwindet die Zeile wieder.', 'Создано автоматически: встреча в Wochenplan с Analyse, Beratung или Service. Если встреча исчезнет, а в строке ещё ничего не внесено, строка тоже исчезнет.'))}">${CAL_SVG}</i>` : '');
+  /** 0.19.1 (Wunsch Oleksii 28.12.): am Kunden der Kalender seiner Termine (mit dem Tag im gezeigten Monat) und die Nachrichten –
+   *  wie in Kontakt-Potenzial, Kundenbestand und Potenzial FFG. Nur an Zeilen, die mit einem Kontakt verknüpft sind. */
+  const uKnoepfe = u => `<button class="termin-btn u-termin${terminAn() ? '' : ' nur-sehen'}${u.quelle === 'termin' ? ' uauto' : ''}" data-termin aria-label="${esc(t('Termine', 'Встречи'))}">${CAL_SVG}<span class="ut-tag"></span></button>`
+    + (chatAn() ? `<button class="chat-btn" data-chat aria-label="${esc(t('Nachrichten', 'Сообщения'))}">${CHAT_SVG}</button>` : '');
+  const uTdKlasse = (u, c) => `ukunde${c ? ` name-td mit-k${chatAn() ? ' mit-chat' : ''}` : u.quelle === 'termin' ? ' mit-auto' : ''}`;
+  const uNachName = (u, c) => `${c ? uKnoepfe(u) : uTerminHtml(u)}${uLinkHtml(c)}`;
+  /** Termine des Kontakts im gezeigten Monat (alle, auch vergangene) */
+  const uMonatsTermine = (c, y, mo) => { const p = `${y}-${String(mo).padStart(2, '0')}-`; return ((c && c.uid && terminMap[c.uid]) || []).filter(e => e.key.startsWith(p)).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.von - b.von)); };
+  /** Der Termin, den der Knopf zeigt und öffnet: der nächste kommende im Monat, sonst der letzte vergangene */
+  const uTerminWahl = l => kuenftig(l)[0] || l[l.length - 1] || null;
+  async function uTerminDeko() {
+    if (state.view !== 'umsatz') return;
+    await terminMapLaden();
+    if (state.view !== 'umsatz') return;
+    const y = state.year, mo = state.umonth, M = lang === 'ru' ? MONTHS_RU : MONTHS_DE;
+    const auto = t('Von selbst angelegt: Termin im Wochenplan mit Analyse, Beratung oder Service. Fällt der Termin weg und ist noch nichts eingetragen, verschwindet die Zeile wieder.', 'Создано автоматически: встреча в Wochenplan с Analyse, Beratung или Service. Если встреча исчезнет, а в строке ещё ничего не внесено, строка тоже исчезнет.');
+    document.querySelectorAll('table.utab tbody tr[data-kid]').forEach(tr => {
+      const c = zeileKontakt(tr), b = tr.querySelector('.termin-btn'); if (!c || !b) return;
+      const im = uMonatsTermine(c, y, mo), e = uTerminWahl(im), kf = kuenftig(terminMap[c.uid]), sonst = kf.filter(x => !im.includes(x));
+      b.classList.toggle('hat-termin', !!kf.length);
+      b.classList.toggle('vorbei', !!e && istVorbei(e));
+      b.querySelector('.ut-tag').textContent = e ? `${e.key.slice(8, 10)}.${e.key.slice(5, 7)}.${im.length > 1 ? ` +${im.length - 1}` : ''}` : '';
+      b.classList.toggle('mit-tag', !!e);
+      // der Name weicht dem Knopf aus (seine Breite hängt vom Datum ab)
+      const td = b.closest('td'), inp = td.querySelector('input.cell');
+      if (inp) inp.style.paddingRight = e ? `${Math.ceil(td.clientWidth - b.offsetLeft) + 4}px` : '';
+      const teile = [];
+      if (im.length) teile.push(terminListeTip(im, t(`Termine im ${M[mo - 1]}`, `Встречи: ${M[mo - 1].toLowerCase()}`)));
+      if (sonst.length) teile.push(terminListeTip(sonst, im.length ? t('Weitere geplante Termine', 'Другие запланированные встречи') : t('Geplante Termine', 'Запланированные встречи')));
+      if (!im.length && !sonst.length) teile.push(t(`Kein Termin im ${M[mo - 1]}`, `Встреч нет: ${M[mo - 1].toLowerCase()}`));
+      teile.push(ansicht ? t('Klicken: alle Termine ansehen (nur ansehen)', 'Нажми: все встречи (только просмотр)')
+        : e ? t('Klicken: Termin ansehen, ändern oder verschieben', 'Нажми: посмотреть, изменить или перенести встречу') : t('Klicken: Termin planen', 'Нажми: назначить встречу'));
+      if (b.classList.contains('uauto')) teile.push(auto);
+      b.dataset.tip = teile.join('\n'); b.dataset.note = '1';
+    });
+  }
+  /** Meldung, nachdem Policiertes in den Kundenbestand übernommen wurde */
+  function uKundeMeldung(r) {
+    if (!r) return;
+    const teile = [];
+    if (r.produkte.length) teile.push(t(`${r.produkte.join(', ')} angekreuzt`, `отмечено: ${r.produkte.join(', ')}`));
+    if (r.kundeNeu) teile.push(t('jetzt als Kunde markiert', 'теперь отмечен(а) как клиент'));
+    toast(`Kundenbestand · ${r.name}: ${teile.join(' · ')}`);
+    refreshCounts();
+  }
+  const MONTHS_RU_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  /** „gilt ab Dezember 2026“ für einen Wert je Monat (Provisionsstufe, Auszahlung) */
+  function uGiltText(w) {
+    const teil = ym => { const [yy, mm] = ym.split('-').map(Number); return { y: yy, m: mm }; };
+    let s;
+    if (w.ab) { const a = teil(w.ab); s = t(`gilt ab ${MONTHS_DE[a.m - 1]} ${a.y}`, `действует с ${MONTHS_RU_GEN[a.m - 1]} ${a.y}`); }
+    else s = w.bis ? t('gilt', 'действует') : t('gilt für alle Monate', 'действует для всех месяцев');
+    if (w.bis) { const b = teil(w.bis), vm = b.m === 1 ? 12 : b.m - 1, vy = b.m === 1 ? b.y - 1 : b.y; s += t(` bis ${MONTHS_DE[vm - 1]} ${vy}`, ` по ${MONTHS_RU[vm - 1].toLowerCase()} ${vy}`); }
+    return s;
+  }
+  /** Liste zum Ankreuzen (alles vorgewählt): gibt die gewählten ids zurück – oder null bei „Abbrechen“ */
+  function auswahlFragen(titel, text, items, ok) {
+    return new Promise(res => {
+      const box = modal(`<header><b>${esc(titel)}</b><button class="btn small" data-close>✕</button></header>
+        <div class="body form"><p style="white-space:pre-line">${esc(text)}</p>
+          <div class="ausw">${items.map(i => `<label class="check"><input type="checkbox" data-aw="${esc(i.id)}" checked><span><b>${esc(i.label)}</b>${i.sub ? ` <small class="muted">${esc(i.sub)}</small>` : ''}</span></label>`).join('')}</div></div>
+        <footer><span class="muted ausw-n" style="margin-right:auto"></span><button class="btn" data-a="nein">${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="ja">${esc(ok)}</button></footer>`, 'mid');
+      let fertig = false;
+      const fin = v => { if (fertig) return; fertig = true; closeModal(); res(v); };
+      const gewaehlt = () => [...box.querySelectorAll('input[data-aw]:checked')].map(i => i.dataset.aw);
+      const ja = box.querySelector('[data-a=ja]');
+      const zaehlen = () => { const n = gewaehlt().length; box.querySelector('.ausw-n').textContent = t(`${n} von ${items.length} gewählt`, `выбрано ${n} из ${items.length}`); ja.disabled = !n; };
+      box.querySelector('.ausw').addEventListener('change', zaehlen); zaehlen();
+      ja.onclick = () => fin(gewaehlt());
+      box.querySelector('[data-a=nein]').onclick = () => fin(null);
+      box.querySelector('[data-close]').onclick = () => fin(null);
+    });
   }
   async function viewUmsatz() {
     const y = state.year, mo = state.umonth;
@@ -2002,43 +2531,168 @@
     const data = MONTHS_DE.map((_, i) => { const r = all.filter(u => u.month === i + 1); return { policiert: r.reduce((a, b) => a + (b.policiert || 0), 0), pot: r.reduce((a, b) => a + (b.pot || 0), 0), npol: r.filter(b => b.policiert > 0).length, npot: r.filter(b => b.pot > 0).length }; });
     const rows = all.filter(u => u.month === mo);
     const sp = data[mo - 1].policiert, spot = data[mo - 1].pot;
-    const stufe = parseFloat(st.provisionsstufe) || 0, ausz = parseFloat(st.auszahlung) || 0;
+    // 0.18: Provisionsstufe und Auszahlung gelten ab einem Monat – vergangene Monate werden nicht mehr umgerechnet
+    const wStufe = window.Core.wertFuerMonat(st, 'provisionsstufe', y, mo), wAusz = window.Core.wertFuerMonat(st, 'auszahlung', y, mo);
+    const stufe = parseFloat(String(wStufe.wert).replace(',', '.')) || 0, ausz = parseFloat(String(wAusz.wert).replace(',', '.')) || 0;
+    // Provision, wenn das ganze Potenzial policiert wird (je Zeile mindestens das schon Policierte)
+    const planKe = rows.reduce((a, u) => a + Math.max(u.pot || 0, u.policiert || 0), 0);
     const yearPol = data.reduce((a, b) => a + b.policiert, 0), yearPot = data.reduce((a, b) => a + b.pot, 0);
     const SER = [{ key: 'policiert', cnt: 'npol', de: 'Policiert', ru: 'Оформлено', color: 'var(--s1)' }, { key: 'pot', cnt: 'npot', de: 'Potenzial', ru: 'Потенциал', color: 'var(--s2)' }];
+    // ---- Ziele (0.18) ----
+    const zJahr = uZielJahr(st, y), zEigen = uZielEigen(st, y, mo), zMonat = uZielMonat(st, y, mo);
+    const cy = now.getFullYear(), cm = now.getMonth() + 1;
+    const restMonate = y < cy ? 0 : y > cy ? 12 : 13 - cm, abMonat = y > cy ? 1 : cm;
+    const fehltJahr = Math.max(0, uRund(zJahr - yearPol)), fehltMonat = Math.max(0, uRund(zMonat - sp));
+    const zielD = !zJahr ? t('Jahresziel in KE eintragen', 'Впиши цель на год в KE')
+      : !fehltJahr ? t(`erreicht ${Math.round(yearPol / zJahr * 100)} % · Ziel geschafft`, `выполнено ${Math.round(yearPol / zJahr * 100)} % · цель достигнута`)
+        : t(`erreicht ${Math.round(yearPol / zJahr * 100)} % · fehlt ${fmt(fehltJahr)} KE`, `выполнено ${Math.round(yearPol / zJahr * 100)} % · не хватает ${fmt(fehltJahr)} KE`);
+    const zSpanne = abMonat >= 12 ? MON()[11] : `${MON()[abMonat - 1]}–${MON()[11]}`;
+    const zielD2 = zJahr && fehltJahr && restMonate ? t(`noch ${fmt(uRund(fehltJahr / restMonate))} KE pro Monat (${zSpanne})`, `ещё по ${fmt(uRund(fehltJahr / restMonate))} KE в месяц (${zSpanne})`) : '';
+    // 0.19: von Hand gesetzte Monate und was für die übrigen bleibt
+    const zi = uZielInfo(st, y);
+    const zielD3 = !zJahr || !zi.anzahlEigen ? ''
+      : zi.ueber ? t(`Monatsziele von Hand: ${fmt(zi.summeEigen)} KE – ${fmt(zi.ueber)} über dem Jahresziel`, `Месячные цели вручную: ${fmt(zi.summeEigen)} KE – на ${fmt(zi.ueber)} больше цели на год`)
+        : zi.anzahlEigen >= 12 ? t(`alle 12 Monate von Hand: ${fmt(zi.summeEigen)} KE`, `все 12 месяцев вручную: ${fmt(zi.summeEigen)} KE`)
+          : t(`von Hand: ${zi.anzahlEigen} ${zi.anzahlEigen === 1 ? 'Monat' : 'Monate'} (${fmt(zi.summeEigen)} KE) · übrige ${12 - zi.anzahlEigen} je ${fmt(zi.auto)} KE`, `вручную: месяцев ${zi.anzahlEigen} (${fmt(zi.summeEigen)} KE) · остальные ${12 - zi.anzahlEigen} по ${fmt(zi.auto)} KE`);
+    // ---- Neukunden und Service (0.18) ----
+    const nachArt = liste => { const o = { neu: { pol: 0, pot: 0 }, service: { pol: 0, pot: 0 }, '': { pol: 0, pot: 0 } }; for (const u of liste) { const a = o[u.art || ''] || o['']; a.pol += u.policiert || 0; a.pot += u.pot || 0; } return o; };
+    const artM = nachArt(rows), artJ = nachArt(all);
+    const artZeile = (k, de, ru) => `<tr${k ? '' : ' class="muted"'} data-artz="${k || 'ohne'}"><td>${L(de, ru)}</td><td style="text-align:right">${artM[k].pol ? fmt(artM[k].pol) : ''}</td><td style="text-align:right">${artM[k].pot ? fmt(artM[k].pot) : ''}</td><td style="text-align:right">${artJ[k].pol ? fmt(artJ[k].pol) : ''}</td></tr>`;
+    const artPanel = () => `<div class="panel" id="uArtPanel"><h3>${L('Neukunden und Service', 'Новые клиенты и сервис')} <small>KE</small></h3>
+      <table class="grid uarttab" style="min-width:0"><thead><tr><th></th><th style="text-align:right">${L('Policiert', 'Оформлено')} ${esc(MON()[mo - 1])}</th><th style="text-align:right">${L('Pot.', 'Потенц.')} ${esc(MON()[mo - 1])}</th><th style="text-align:right">${L('Policiert', 'Оформлено')} ${y}</th></tr></thead>
+      <tbody>${artZeile('neu', 'Neukunden', 'Новые клиенты')}${artZeile('service', 'Service', 'Сервис')}${artJ[''].pol || artJ[''].pot ? artZeile('', 'ohne Angabe', 'не указано') : ''}</tbody></table>
+      <p class="muted" style="font-size:11px;margin:8px 0 0">${esc(t('In der Tabelle bei „Art“ wählen: Neu oder Service.', 'В таблице в колонке «Вид» выбери: новый или сервис.'))}</p></div>`;
+    // ---- offenes Potenzial dieses Monats → nächster Monat (0.18) ----
+    const offen = rows.map(u => ({ u, off: window.Core.umsatzOffen(u) })).filter(x => x.off.summe > 0);
+    const offenSumme = uRund(offen.reduce((a, x) => a + x.off.summe, 0));
+    const nM = mo === 12 ? 1 : mo + 1, nJ = mo === 12 ? y + 1 : y;
+    const giltZeile = (key, w) => `<small class="kv-ab" data-gilt="${key}">${esc(uGiltText(w))}${w.ab ? ` · <button class="lnk" data-alle="${key}">${esc(t('für alle Monate', 'для всех месяцев'))}</button>` : ''}</small>`;
     $('#main').innerHTML = `
       ${head('Umsatzplanung', 'Планирование оборота', 'Pro Monat: Kunde, policierte Einheiten und Potenzial. Das Jahr auf einen Blick oben.', 'По месяцам: клиент, оформленные единицы (Einheiten) и потенциал. Весь год — на графике сверху.', yearSel())}
       <div class="cards">
+        <div class="card uziel-card"><div class="k">${L('Ziel', 'Цель')} ${y}, KE</div><div class="v"><input class="inp uziel-inp" id="zielJahr" inputmode="decimal" value="${zJahr ? esc(fmt(zJahr)) : ''}" placeholder="–" aria-label="${esc(t('Jahresziel in KE', 'Цель на год в KE'))}"></div><div class="d" id="zielJahrD">${esc(zielD)}${zielD2 ? `<br>${esc(zielD2)}` : ''}${zielD3 ? `<br><span class="uziel-hand${zi.ueber ? ' ueber' : ''}" id="zielHand">${esc(zielD3)}</span>` : ''}</div></div>
         <div class="card"><div class="k">${L('Policiert', 'Оформлено')} ${y}</div><div class="v">${fmt(yearPol)}</div><div class="d">${esc(t('Einheiten', 'единиц (Einheiten)'))}</div></div>
         <div class="card"><div class="k">${L('Potenzial', 'Потенциал')} ${y}</div><div class="v">${fmt(yearPot)}</div><div class="d">${esc(t('noch offen: ', 'ещё открыто: '))}${fmt(Math.max(0, yearPot - yearPol))}</div></div>
         <div class="card"><div class="k">${L('Quote policiert / Pot.', 'Доля оформлено / потенциал')}</div><div class="v">${yearPot ? Math.round(yearPol / yearPot * 100) : 0} %</div><div class="d">${esc(t('über alle Monate', 'за все месяцы'))}</div></div>
       </div>
-      <div class="panel" style="margin-bottom:12px">${monthChart(data, SER, y === now.getFullYear() ? now.getMonth() + 1 : 0)}</div>
+      <div class="panel" style="margin-bottom:12px">${monthChart(data, SER, y === now.getFullYear() ? now.getMonth() + 1 : 0, { ziel: uZiele(st, y) })}</div>
       <div class="tabs">${MONTHS_DE.map((_, i) => `<button class="${i + 1 === mo ? 'on' : ''}" data-m="${i + 1}"${tipA(MONTHS_DE[i], MONTHS_RU[i])}>${esc(mon(i))}</button>`).join('')}</div>
+      <div class="toolbar uziel">
+        <label class="uziel-m"><b>${L('Ziel', 'Цель')} ${esc(mon(mo - 1))}</b><input class="inp" id="zielMonat" inputmode="decimal" value="${zEigen ? esc(fmt(zEigen)) : ''}" placeholder="${zMonat ? esc(fmt(zMonat)) : '–'}" data-tip="${esc(t('Eigene Zahl = Ziel für diesen Monat; das Jahresziel bleibt, der Rest verteilt sich neu auf die Monate ohne eigene Zahl. Leer = dieser Monat bekommt wieder seinen Anteil am Rest.', 'Своя цифра = цель на этот месяц; цель на год остаётся, остаток заново делится между месяцами без своей цифры. Пусто = месяц снова получает свою долю остатка.'))}"> KE</label>${zEigen ? `<span class="uziel-eigen"${tipA('Von Hand eingetragen', 'Введено вручную')}>${esc(t('von Hand', 'вручную'))}</span>` : zJahr && zi.anzahlEigen ? `<span class="uziel-eigen auto"${tipA('Aus dem Jahresziel berechnet', 'Рассчитано из цели на год')}>${esc(t('berechnet', 'рассчитано'))}</span>` : ''}
+        <span class="uziel-ist">${esc(t('policiert', 'оформлено'))} <b>${fmt(sp)}</b>${zMonat ? ` · ${fehltMonat ? `${esc(t('fehlt', 'не хватает'))} <b>${fmt(fehltMonat)}</b>` : `<b class="gut">${esc(t('Ziel geschafft', 'цель достигнута'))}</b>`}` : ''}</span>
+        ${zMonat ? `<div class="progress" data-tip="${fmt(sp)} / ${fmt(zMonat)} KE"><div style="width:${Math.min(100, sp / zMonat * 100)}%"></div></div>` : ''}
+        ${offenSumme ? `<button class="btn small" id="uVor" style="margin-left:auto" data-tip="${esc(t(`Was geplant, aber nicht policiert ist (${fmt(offenSumme)} KE), in den ${MONTHS_DE[nM - 1]} übertragen`, `Перенести на ${MONTHS_RU[nM - 1].toLowerCase()} то, что запланировано, но не оформлено (${fmt(offenSumme)} KE)`))}">${esc(t('Offenes Potenzial', 'Открытый потенциал'))} → ${esc(mon(nM - 1))}</button>` : ''}
+      </div>
       <div class="umsgrid" style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start">
-        <div class="tablewrap"><table class="grid" style="min-width:0"><thead><tr><th class="nr">#</th><th>${L('Kunde', 'Клиент')}</th><th style="text-align:right">${L('Policiert, KE', 'Оформлено, KE')}</th><th style="text-align:right">${L('Pot., KE', 'Потенциал, KE')}</th><th></th></tr></thead>
-          <tbody>${rows.map((u, i) => `<tr data-id="${u.id}"><td class="nr">${i + 1}</td><td><input class="cell" data-u="kunde" value="${esc(u.kunde)}" list="allc"></td><td class="ucell">${uKnopf(u, 'pol')}</td><td class="ucell">${uKnopf(u, 'pot')}</td><td>${delBtn('data-delu')}</td></tr>`).join('')}</tbody>
-          <tfoot><tr><td></td><td><button class="btn small" id="uAdd">+ ${L('Zeile', 'Строка')}</button> &nbsp;${esc(t('Summe', 'Итого'))} ${esc(mon(mo - 1))}</td><td style="text-align:right">${fmt(sp)}</td><td style="text-align:right">${fmt(spot)}</td><td></td></tr></tfoot></table></div>
+        <div class="tablewrap"><table class="grid utab" style="min-width:0"><thead><tr><th class="nr">#</th><th><span class="tr" data-tip="${esc(t('Namen aus der Liste wählen: die Zeile ist dann mit dem Kontakt verknüpft (grüner Punkt), Policiertes wird im Kundenbestand angekreuzt.', 'Выбери имя из списка: строка связывается с контактом (зелёная точка), оформленное отмечается в Kundenbestand.'))}">${esc(t('Kunde', 'Клиент'))}</span></th><th class="c">${L('Art', 'Вид')}</th><th style="text-align:right">${L('Policiert, KE', 'Оформлено, KE')}</th><th style="text-align:right">${L('Pot., KE', 'Потенциал, KE')}</th><th></th></tr></thead>
+          <tbody>${rows.map((u, i) => { const c = uKontakt(u); return `<tr data-id="${u.id}"${c ? ` data-kid="${c.id}"` : ''}><td class="nr">${i + 1}</td><td class="${uTdKlasse(u, c)}"><input class="cell" data-u="kunde" value="${esc(u.kunde)}" list="allc">${uNachName(u, c)}</td><td class="c">${uArtKnopf(u)}</td><td class="ucell">${uKnopf(u, 'pol')}</td><td class="ucell">${uKnopf(u, 'pot')}</td><td>${delBtn('data-delu')}</td></tr>`; }).join('')}</tbody>
+          <tfoot><tr><td></td><td><button class="btn small" id="uAdd">+ ${L('Zeile', 'Строка')}</button> &nbsp;${esc(t('Summe', 'Итого'))} ${esc(mon(mo - 1))}</td><td></td><td style="text-align:right">${fmt(sp)}</td><td style="text-align:right">${fmt(spot)}</td><td></td></tr></tfoot></table></div>
+        <div class="uspalte">
         <div class="panel"><h3>${L('Abrechnung', 'Расчёт')} ${esc(mon(mo - 1))}</h3>
-          <div class="kv"><label>${L('Provisionsstufe', 'Ступень провизии')}</label><input class="inp" data-s="provisionsstufe" value="${esc(st.provisionsstufe)}">
-            <label>${L('Auszahlung %', 'Выплата %')}</label><input class="inp" data-s="auszahlung" value="${esc(st.auszahlung)}">
+          <div class="kv"><label>${L('Provisionsstufe', 'Ступень провизии')}</label><input class="inp" data-s="provisionsstufe" value="${esc(wStufe.wert)}">${giltZeile('provisionsstufe', wStufe)}
+            <label>${L('Auszahlung %', 'Выплата %')}</label><input class="inp" data-s="auszahlung" value="${esc(wAusz.wert)}">${giltZeile('auszahlung', wAusz)}
             <span>${L('Gesamt policiert, KE', 'Всего оформлено, KE')}</span><span class="res">${fmt(sp)}</span>
-            <span>${L('Provision, €', 'Провизия, €')}</span><span class="res">${fmt(sp * stufe * ausz / 100)} €</span></div>
-          <p class="muted" style="font-size:11px;margin-bottom:0">${esc(t('Formel wie im Excel: Policiert × Stufe × Auszahlung % / 100. Erfolgsprovision, Leistungszuschuss, KLB, Dynamik folgen nach Abstimmung.', 'Формула как в Excel: оформлено × ступень × выплата % / 100. Erfolgsprovision, Leistungszuschuss, KLB, Dynamik добавим после согласования.'))}</p></div>
+            <span>${L('Provision, €', 'Провизия, €')}</span><span class="res" id="uProv">${fmt(sp * stufe * ausz / 100)} €</span>
+            <span data-tip="${esc(t('Wenn das ganze Potenzial dieses Monats policiert wird', 'Если оформить весь потенциал этого месяца'))}">${esc(t('Bei vollem Potenzial, €', 'При полном потенциале, €'))}</span><span class="res plan" id="uProvPlan">${fmt(planKe * stufe * ausz / 100)} €</span></div>
+          <p class="muted" style="font-size:11px;margin-bottom:0">${esc(t('Formel wie im Excel: KE × Stufe × Auszahlung % / 100. Eine neue Stufe gilt ab dem gewählten Monat, frühere Monate bleiben.', 'Формула как в Excel: KE × ступень × выплата % / 100. Новая ступень действует с выбранного месяца, прежние месяцы не меняются.'))}</p></div>
+        ${artPanel()}
         ${uProdPanel(rows, mo)}
+        </div>
       </div>
       <datalist id="allc">${state.contacts.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist>`;
     bindYear(viewUmsatz);
     document.querySelectorAll('.tabs [data-m]').forEach(b => b.onclick = () => { state.umonth = +b.dataset.m; viewUmsatz(); });
-    $('#uAdd').onclick = async () => { await call('saveUmsatz', { year: y, month: mo, kunde: '', policiert: 0, pot: 0, produkte: '' }); await viewUmsatz(); const ins = document.querySelectorAll('[data-u="kunde"]'); if (ins.length) ins[ins.length - 1].focus(); };
-    document.querySelectorAll('[data-s]').forEach(i => i.onchange = async () => { await call('saveSetting', i.dataset.s, i.value); viewUmsatz(); });
-    const tb = $('#main tbody');
+    chatDeko(); chatLaden(); uTerminDeko(); // 0.19.1: Nachrichten und Kalender am Kunden
+    if (uMarke) { // 0.19.1: gerade aus einem Termin gekommen → die Zeile des Kunden zeigen
+      const mk = state.contacts.find(x => x.uid === uMarke); uMarke = '';
+      const tr = mk ? document.querySelector(`.utab tbody tr[data-kid="${mk.id}"]`) : null;
+      if (tr) { tr.classList.add('u-neu'); tr.scrollIntoView({ block: 'nearest' }); setTimeout(() => tr.classList.remove('u-neu'), 2500); }
+    }
+    // 0.19 (Wunsch Oleksii 27.12.): „+ Zeile“ öffnet die Kundenauswahl (Suche, Sortierung); die Zeile ist dann gleich verknüpft
+    $('#uAdd').onclick = async () => {
+      const schon = new Set(rows.map(u => { const c = uKontakt(u); return c ? c.uid : ''; }).filter(Boolean));
+      const c = await kundeWaehlen({ titel: t(`Kunde für ${MONTHS_DE[mo - 1]} ${y} auswählen`, `Выбрать клиента на ${MONTHS_RU[mo - 1].toLowerCase()} ${y}`), frei: t('Zeile ohne Kontakt', 'Строка без контакта'), schon, schonText: t(`steht schon im ${MONTHS_DE[mo - 1]}`, 'уже есть в этом месяце') });
+      if (!c) return;
+      if (c.frei) { await call('saveUmsatz', { year: y, month: mo, kunde: '', policiert: 0, pot: 0, produkte: '' }); await viewUmsatz(); const ins = document.querySelectorAll('[data-u="kunde"]'); if (ins.length) ins[ins.length - 1].focus(); return; }
+      const id = await call('saveUmsatz', { year: y, month: mo, kunde: c.name, contact_uid: c.uid, art: await call('umsatzArtFuer', c.uid), policiert: 0, pot: 0, produkte: '' });
+      await viewUmsatz();
+      const tr = document.querySelector(`.utab tbody tr[data-id="${id}"]`);
+      if (tr) { tr.classList.add('u-neu'); tr.scrollIntoView({ block: 'nearest' }); setTimeout(() => tr.classList.remove('u-neu'), 1800); }
+    };
+    // Ziele: leer = kein eigenes Ziel
+    const zielSpeichern = async (key, el, monat) => {
+      const v = uZahl(el.value); if (v) await call('saveSetting', key, v); else await call('deleteSetting', key);
+      if (monat) { // 0.19: sagen, was die Eingabe für die übrigen Monate bedeutet
+        const z2 = uZielInfo(await call('getSettings'), y), rest = 12 - z2.anzahlEigen;
+        if (z2.jahr && z2.ueber) toast(t(`Monatsziele von Hand liegen ${fmt(z2.ueber)} KE über dem Jahresziel ${fmt(z2.jahr)}.`, `Месячные цели вручную на ${fmt(z2.ueber)} KE больше цели на год ${fmt(z2.jahr)}.`));
+        else if (z2.jahr && rest > 0) toast(t(`Jahresziel ${fmt(z2.jahr)} KE bleibt. Die ${rest} Monate ohne eigene Zahl: je ${fmt(z2.auto)} KE.`, `Цель на год ${fmt(z2.jahr)} KE остаётся. Месяцы без своей цифры (${rest}): по ${fmt(z2.auto)} KE.`));
+      }
+      viewUmsatz();
+    };
+    $('#zielJahr').onchange = e => zielSpeichern('umsatz_ziel:' + y, e.target);
+    $('#zielMonat').onchange = e => zielSpeichern(window.Core.monatKey('umsatz_ziel', y, mo), e.target, true);
+    // Stufe / Auszahlung: gilt ab diesem Monat
+    document.querySelectorAll('[data-s]').forEach(i => i.onchange = async () => { await call('saveMonatswert', i.dataset.s, y, mo, i.value); viewUmsatz(); });
+    document.querySelectorAll('[data-alle]').forEach(b => b.onclick = async () => {
+      const key = b.dataset.alle, w = key === 'provisionsstufe' ? wStufe : wAusz, was = key === 'provisionsstufe' ? t('Provisionsstufe', 'Ступень провизии') : t('Auszahlung %', 'Выплата %');
+      const ok = await bestaetigen(t('Für alle Monate übernehmen?', 'Применить ко всем месяцам?'),
+        t(`${was} ${w.wert} gilt dann für alle Monate – auch für die vergangenen. Deren Provision wird damit neu berechnet.`, `${was} ${w.wert} будет действовать для всех месяцев, в том числе прошедших. Их провизия пересчитается.`),
+        t('Für alle Monate', 'Для всех месяцев'), true);
+      if (!ok) return;
+      await call('saveGrundwert', key, w.wert); viewUmsatz();
+    });
+    const vor = $('#uVor');
+    if (vor) vor.onclick = async () => {
+      const teile = x => Object.entries(x.off.produkte).map(([k, v]) => `${k} ${fmt(v)}`).concat(x.off.rest ? [`${t('ohne Produkt', 'без продукта')} ${fmt(x.off.rest)}`] : []).join(' · ');
+      const ids = await auswahlFragen(t(`Offenes Potenzial → ${MONTHS_DE[nM - 1]} ${nJ}`, `Открытый потенциал → ${MONTHS_RU[nM - 1]} ${nJ}`),
+        t(`Geplant, aber im ${MONTHS_DE[mo - 1]} nicht policiert. Der offene Rest wandert in den ${MONTHS_DE[nM - 1]}; was policiert ist, bleibt im ${MONTHS_DE[mo - 1]}. Das Potenzial wird dadurch nicht doppelt gezählt.`,
+          `Запланировано, но в месяце «${MONTHS_RU[mo - 1]}» не оформлено. Открытый остаток переходит в месяц «${MONTHS_RU[nM - 1]}»; оформленное остаётся на месте. Потенциал при этом не считается дважды.`),
+        offen.map(x => ({ id: x.u.id, label: `${x.u.kunde || t('ohne Namen', 'без имени')} – ${fmt(x.off.summe)} KE`, sub: teile(x) })), t('Übertragen', 'Перенести'));
+      if (!ids || !ids.length) return;
+      const r = await call('addUmsatzUebertrag', ids.map(Number));
+      toast(t(`Übertragen: ${r.zeilen} ${r.zeilen === 1 ? 'Zeile' : 'Zeilen'}, ${fmt(r.ke)} KE → ${MONTHS_DE[nM - 1]} ${nJ}`, `Перенесено: строк ${r.zeilen}, ${fmt(r.ke)} KE → ${MONTHS_RU[nM - 1]} ${nJ}`));
+      viewUmsatz();
+    };
+    const tb = $('#main .utab tbody');
     tb.addEventListener('change', async e => {
       const i = e.target.closest('[data-u]'); if (!i) return;
-      let v = i.value; if (i.dataset.u !== 'kunde') v = parseFloat(String(v).replace(',', '.')) || 0;
-      await call('saveUmsatz', { id: +i.closest('tr').dataset.id, [i.dataset.u]: v });
-      if (i.dataset.u !== 'kunde') viewUmsatz();
+      const tr = i.closest('tr'), id = +tr.dataset.id, u = rows.find(r => r.id === id);
+      if (i.dataset.u !== 'kunde') { await call('saveUmsatz', { id, [i.dataset.u]: parseFloat(String(i.value).replace(',', '.')) || 0 }); viewUmsatz(); return; }
+      // Name: gehört er zu genau einem Kontakt, wird die Zeile verknüpft. Art beim ersten Mal nach den Daten (0.19, Wunsch
+      // Oleksii 27.12.): hat der Kunde schon ein Produkt → Service, sonst Neu
+      const c = uNameKontakt(i.value), upd = { id, kunde: i.value, contact_uid: c ? c.uid : '' };
+      if (c && u && !u.art) upd.art = await call('umsatzArtFuer', c.uid);
+      await call('saveUmsatz', upd);
+      if (u) Object.assign(u, upd);
+      // Zeile an Ort und Stelle auffrischen (das Feld, in das gerade gewechselt wird, bleibt)
+      const td = i.closest('td');
+      td.querySelectorAll('.ulink, .uauto, .termin-btn, .chat-btn').forEach(x => x.remove());
+      ['hat-chat', 'chat-neu', 'chat-offen', 'chat-ok'].forEach(k => td.classList.remove(k)); delete td.dataset.tip; delete td.dataset.note;
+      if (c) tr.dataset.kid = c.id; else delete tr.dataset.kid;
+      td.className = uTdKlasse(u || upd, c);
+      i.insertAdjacentHTML('afterend', uNachName(u || upd, c));
+      if (c) { chatDeko(); uTerminDeko(); }
+      if (upd.art && u) { tr.querySelector('.uart').outerHTML = uArtKnopf(u); artNeu(); }
+      if (c) uKundeMeldung(await call('setKundeAusUmsatz', id));
     });
-    tb.addEventListener('click', e => {
+    const artNeu = () => { const p = $('#uArtPanel'); if (!p) return; Object.assign(artM, nachArt(rows)); Object.assign(artJ, nachArt(all)); p.outerHTML = artPanel(); };
+    tb.addEventListener('click', async e => {
+      // 0.19.1: Kalender und Nachrichten am Kunden
+      const kz = e.target.closest('tr[data-kid]'), kc = kz ? zeileKontakt(kz) : null;
+      if (kc && e.target.closest('[data-termin]')) {
+        const im = uMonatsTermine(kc, y, mo), e0 = uTerminWahl(im);
+        openTermin(kc, e0 ? { termin: e0 } : { datum: `${y}-${String(mo).padStart(2, '0')}-01` }); // ohne Termin im Monat: neuer Termin, Vorschlag im gezeigten Monat
+        return;
+      }
+      if (kc && (e.target.closest('[data-chat]') || e.target.matches('td.hat-chat'))) { openChat(kc); return; }
+      const a = e.target.closest('[data-art]');
+      if (a) {
+        const tr = a.closest('tr'), u = rows.find(r => r.id === +tr.dataset.id); if (!u) return;
+        const neu = U_ART[(U_ART.findIndex(x => x[0] === (u.art || '')) + 1) % U_ART.length][0];
+        await call('saveUmsatz', { id: u.id, art: neu });
+        u.art = neu; a.outerHTML = uArtKnopf(u); artNeu();
+        return;
+      }
       const k = e.target.closest('[data-up]');
       if (k) { const tr = k.closest('tr'), u = rows.find(r => r.id === +tr.dataset.id); if (u) openUmsatzProdukte(Object.assign({}, u, { kunde: tr.querySelector('[data-u=kunde]').value }), k.dataset.up); return; }
       const d = e.target.closest('[data-delu]'); if (d) armDelete(d, async () => { await call('deleteUmsatz', +d.closest('tr').dataset.id); viewUmsatz(); });
@@ -2077,14 +2731,20 @@
     const zeile = (p, wert, label, gegen) => `<label class="upr${wert ? ' on' : ''}"><span>${esc(label || p)}</span>${chip(gegen)}<input class="inp num" inputmode="decimal" data-p="${esc(p)}" value="${esc(zahlIn(wert))}" placeholder="–"></label>`;
     // Gruppen als kleine Karten, auf 3 etwa gleich hohe Spalten verteilt (Reihenfolge bleibt wie im Kundenbestand)
     const karte = (g, i) => `<div class="upg" data-g="${i}"><h4><span>${esc(t(g.group, g.ru))}</span><b class="ugs">${chip(uRund(g.items.reduce((a, p) => a + (AW[p] || 0), 0)))}<em></em></b></h4>${g.items.map(p => zeile(p, werte[p], '', AW[p])).join('')}</div>`;
-    const gruppen = window.Core.PRODUCT_GROUPS, hoehe = g => g.items.length + 1.5;
-    const ziel = gruppen.reduce((a, g) => a + hoehe(g), 0) / 3, spalten = [{ h: 0, html: '' }];
+    // 0.17: die Kooperationspartner (Enpal, Falc, PlanetHome, FK - BKV, Teleson) stehen hier zusammen in einer Karte, damit das Fenster kompakt bleibt
+    const alleG = window.Core.PRODUCT_GROUPS, koop = alleG.filter(g => g.koop);
+    const gruppen = alleG.filter(g => !g.koop).concat(koop.length ? [{ group: 'Kooperationspartner', ru: 'Партнёрские компании', items: koop.flatMap(g => g.items) }] : []), hoehe = g => g.items.length + 1.5;
+    // Karten der Reihe nach auf die Spalten verteilen, so dass die höchste Spalte möglichst niedrig bleibt (mit Kooperationspartnern 4 Spalten)
+    const hs = gruppen.map(hoehe), nSp = koop.length ? 4 : 3;
+    const passt = grenze => { let n = 1, h = 0; for (const x of hs) { if (x > grenze) return false; if (h + x > grenze) { n++; h = 0; } h += x; } return n <= nSp; };
+    const summen = []; for (let i = 0; i < hs.length; i++) { let a = 0; for (let j = i; j < hs.length; j++) summen.push(a += hs[j]); }
+    const grenze = summen.sort((a, b) => a - b).find(passt), spalten = [{ h: 0, html: '' }];
     gruppen.forEach((g, i) => {
       let sp = spalten[spalten.length - 1];
-      if (sp.h && sp.h + hoehe(g) > ziel * 1.15 && spalten.length < 3) spalten.push(sp = { h: 0, html: '' });
-      sp.h += hoehe(g); sp.html += karte(g, i);
+      if (sp.h && sp.h + hs[i] > grenze) spalten.push(sp = { h: 0, html: '' });
+      sp.h += hs[i]; sp.html += karte(g, i);
     });
-    spalten.reduce((a, b) => (b.h < a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'), aRest)}</div>`;
+    spalten.reduce((a, b) => (b.h <= a.h ? b : a)).html += `<div class="upg rest"><h4><span>${esc(t('Ohne Produkt', 'Без продукта'))}</span></h4>${zeile('', uRest(u, art), t('Nicht zugeordnet', 'Не распределено'), aRest)}</div>`;
     const box = modal(`<header><b>${esc(titel)} · ${esc(u.kunde || t('ohne Namen', 'без имени'))} · ${esc(mon(u.month - 1))}</b><button class="btn small" data-close>✕</button></header>
       <div class="body">
         <div class="uphint"><p>${esc(art === 'pol' ? t('KE je policiertem Produkt eintragen, leer = nicht dabei.', 'Впиши KE по каждому оформленному продукту, пусто = не входит.') : t('Geplante KE je Produkt eintragen, leer = nicht dabei.', 'Впиши планируемые KE по каждому продукту, пусто = не входит.'))}</p>
@@ -2093,7 +2753,7 @@
         <div class="uprod">${spalten.map(sp => `<div class="upcol">${sp.html}</div>`).join('')}</div>
       </div>
       <footer><span class="usum" style="margin-right:auto">${esc(t('Summe', 'Итого'))}: <b></b> KE${aSumme ? ` <span class="usum2 ${ander}">· ${esc(aText)}: ${esc(fmt(aSumme))} KE</span>` : ''}</span><button class="btn" data-close>${L('Abbrechen', 'Отмена')}</button><button class="btn primary" data-a="save">${L('Speichern', 'Сохранить')}</button></footer>`, 'mid');
-    box.classList.add('upbox');
+    box.classList.add('upbox'); if (spalten.length > 3) box.classList.add('breit');
     const ins = [...box.querySelectorAll('input[data-p]')];
     const neu = () => { const o = {}; let rest = 0; for (const i of ins) { const v = uZahl(i.value); if (i.dataset.p) { if (v) o[i.dataset.p] = v; } else rest = v; } return { o, rest }; };
     const summe = () => { const n = neu(); box.querySelector('.usum b').textContent = fmt(uSumme(n.o) + n.rest); ins.forEach(i => i.closest('.upr').classList.toggle('on', uZahl(i.value) > 0)); gruppen.forEach((g, i) => { const gs = uRund(g.items.reduce((a, p) => a + (n.o[p] || 0), 0)); box.querySelector(`.upg[data-g="${i}"] em`).textContent = gs ? fmt(gs) : ''; }); };
@@ -2103,8 +2763,11 @@
     box.querySelector('[data-a=save]').onclick = async () => {
       const n = neu(), produkte = Object.assign({}, P, { [art]: n.o });
       try {
-        await call('saveUmsatz', { id: u.id, produkte, [art === 'pol' ? 'policiert' : 'pot']: uRund(uSumme(n.o) + n.rest) });
-        closeModal(); viewUmsatz();
+        const kc = uKontakt(u); // 0.18: verknüpfter Kontakt – Policiertes wird im Kundenbestand angekreuzt
+        await call('saveUmsatz', Object.assign({ id: u.id, produkte, [art === 'pol' ? 'policiert' : 'pot']: uRund(uSumme(n.o) + n.rest) }, kc ? { contact_uid: kc.uid } : {}));
+        closeModal();
+        if (kc && art === 'pol') uKundeMeldung(await call('setKundeAusUmsatz', u.id));
+        viewUmsatz();
       } catch (e) { /* call() zeigt die Meldung (z. B. nur ansehen) */ }
     };
   }
@@ -2152,7 +2815,7 @@
   const wpSeg = u => (u === 0 ? 0 : u === 45 ? 2 : 1); // „vor 09:00“ | 09:00–19:45 | „nach 20:00“ // „vor 09:00“ / „nach 20:00“ zählen wie bisher als eine Stunde
   const stdText = v => `${(Math.round(v * 100) / 100).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE')} ${t('Std.', 'ч')}`;
   const wpLeer = z => !z || (!z.kind && !z.text && !z.comment);
-  const wpGleich = (a, b) => (wpLeer(a) && wpLeer(b)) || (!wpLeer(a) && !wpLeer(b) && a.kind === b.kind && (a.text || '') === (b.text || '') && (a.comment || '') === (b.comment || '') && (a.contact_uid || '') === (b.contact_uid || '') && (a.optionen || '') === (b.optionen || '') && (a.mark || '') === (b.mark || ''));
+  const wpGleich = (a, b) => (wpLeer(a) && wpLeer(b)) || (!wpLeer(a) && !wpLeer(b) && a.kind === b.kind && (a.text || '') === (b.text || '') && (a.comment || '') === (b.comment || '') && (a.contact_uid || '') === (b.contact_uid || '') && (a.optionen || '') === (b.optionen || '') && (a.status || '') === (b.status || '') && (a.mark || '') === (b.mark || ''));
   // ---- Art eines Termins (0.16, Wunsch Oleksii 21.12.): BIS, Analyse, Beratung, Service – mehrere möglich ----
   const TERMIN_OPT = (window.Core && window.Core.TERMIN_OPTIONEN) || [
     { key: 'bis', label: 'BIS_G', ru: 'BIS_G' }, { key: 'analyse', label: 'Analyse', ru: 'Анализ' },
@@ -2191,6 +2854,58 @@
   const tagKey = (year, week, d) => { const x = weekMonday(year, week); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
   const wpState = { ...isoWeek(now), showExample: true };
   const cellLabel = c => { if (!c) return ''; if (c.text) return c.text; const p = wpBy(c.kind); return p ? t(p.de, p.ru) : ''; };
+  // ---------- 0.19 (Wünsche Oleksii 27.12.): Termine, die mehr als 7 Tage zurückliegen, sind fest ----------
+  const wpIstTermin = z => !!z && z.kind === 'termine';
+  /** Tag (JJJJ-MM-TT) liegt mehr als 7 Tage zurück: Termine dort lassen sich nicht mehr anlegen, ändern, verschieben, löschen */
+  const wpFest = key => window.Core.wpGesperrt(key);
+  const wpTagFest = (year, week, d) => wpFest(tagKey(year, week, d));
+  const sperrText = () => t(ERR.wp_gesperrt[0], ERR.wp_gesperrt[1]);
+  const sperrNeuText = () => t('Mehr als 7 Tage zurück lässt sich kein Termin mehr eintragen.', 'Более чем на 7 дней назад встречу записать нельзя.');
+  /** Kontakt zu einer Kennung: eigener Kontakt oder Kunde eines meiner VM */
+  const kontaktZuUid = uid => (uid ? state.contacts.find(x => x.uid === uid) || vm.kontakte.find(x => x.uid === uid) || null : null);
+  /** erste Zeile im Kommentar eines Termins mit Kunde: „Name, Telefon“ (so liest sie auch der Kundenbestand) */
+  const terminKopfZeile = c => { const n = String(c.name || '').trim(), tel = String(c.telefon || '').trim(); return `${n}${tel ? ', ' + tel : ''}`; };
+  /** Hinweis, wenn der Wochenplan gerade von selbst Zeilen in der Umsatzplanung angelegt hat ('' = nichts) */
+  async function umsatzAutoText() {
+    let s = null; try { s = await api.call('umsatzAutoStand'); } catch (e) { /* ältere Desktop-Version */ }
+    if (!s) return '';
+    // 0.19.1: die Umsatzplanung zeigt beim nächsten Öffnen den Monat dieses Termins (sonst steht sie auf dem zuletzt gewählten)
+    if (s.ziel) uSprung = Object.assign({ zeit: Date.now() }, s.ziel);
+    const wann = (m, y) => `${mon(m - 1)}${y !== now.getFullYear() ? ' ' + y : ''}`;
+    const wo = x => `${x.name} (${wann(x.month, x.year)})`, teile = [];
+    if (s.neu && s.neu.length) teile.push(t(`Umsatzplanung: Zeile angelegt für ${s.neu.map(wo).join(', ')}`, `Umsatzplanung: добавлена строка для ${s.neu.map(wo).join(', ')}`));
+    for (const x of s.umzug || []) teile.push(t(`Umsatzplanung: ${x.name} von ${wann(x.vonMonth, x.vonYear)} nach ${wann(x.month, x.year)} verschoben`, `Umsatzplanung: строка «${x.name}» перенесена, ${wann(x.vonMonth, x.vonYear)} → ${wann(x.month, x.year)}`));
+    return teile.join(' · ');
+  }
+  /** 0.19.1 (Wunsch Oleksii 28.12.): Wechselt ein Termin den Monat, zieht die Zeile des Kunden in der Umsatzplanung mit um –
+   *  vorher wird gefragt. schritte: [[year, week, cells], …] wie für setUnitsMehr. true = schreiben, false = alles bleibt. */
+  async function umsatzWechselFragen(schritte) {
+    let l = [];
+    try { l = (await api.call('umsatzWechselPruefen', schritte)) || []; } catch (e) { console.warn('umsatzWechselPruefen', e && (e.code || e.message)); return true; } // den Fehler meldet das Speichern selbst
+    if (!l.length) return true;
+    const M = lang === 'ru' ? MONTHS_RU : MONTHS_DE;
+    const wann = (m, y) => `${lang === 'ru' ? M[m - 1].toLowerCase() : M[m - 1]} ${y}`, nur = m => (lang === 'ru' ? M[m - 1].toLowerCase() : M[m - 1]);
+    const absatz = w => [
+      t(`Der Termin mit ${w.name} wechselt den Monat: ${wann(w.vonMonth, w.vonYear)} → ${wann(w.nachMonth, w.nachYear)}.`, `Встреча с ${w.name} переходит в другой месяц: ${wann(w.vonMonth, w.vonYear)} → ${wann(w.nachMonth, w.nachYear)}.`),
+      t('In der Umsatzplanung zieht die Zeile des Kunden mit um.', 'Строка клиента в Umsatzplanung переедет вместе с ней.'),
+      w.leer ? t('In der Zeile ist noch nichts eingetragen.', 'В строке пока ничего не внесено.')
+        : t(`Eingetragen: Policiert ${fmt(w.policiert)} KE, Potenzial ${fmt(w.pot)} KE – das steht dann im ${nur(w.nachMonth)}.`, `Внесено: Policiert ${fmt(w.policiert)} KE, Potenzial ${fmt(w.pot)} KE. Эти данные будут стоять в месяце «${nur(w.nachMonth)}».`),
+      w.zielDa && !w.leer ? t(`Im ${nur(w.nachMonth)} steht der Kunde schon: die Zahlen werden dort dazugerechnet.`, 'В этом месяце клиент уже есть: цифры прибавятся к его строке.') : '',
+    ].filter(Boolean).join('\n');
+    const eins = l.length === 1 ? l[0] : null;
+    return bestaetigen(eins ? t(`Umsatzplanung: in den ${nur(eins.nachMonth)} verschieben?`, `Umsatzplanung: перенести на ${nur(eins.nachMonth)}?`) : t('Umsatzplanung: Zeilen verschieben?', 'Umsatzplanung: перенести строки?'),
+      `${l.map(absatz).join('\n\n')}\n\n${t('Abbrechen: der Termin bleibt, wie er ist.', 'Отмена: встреча остаётся как была.')}`,
+      t('Verschieben', 'Перенести'));
+  }
+  let uSprung = null; // { uid, name, year, month, zeit }
+  let uMarke = ''; // Kontakt, dessen Zeile nach dem Sprung kurz aufleuchtet
+  /** Beim Wechsel in die Umsatzplanung: kurz nach einem Termin (10 Minuten) den Monat dieses Termins zeigen */
+  function uSprungAnwenden() {
+    const s = uSprung; uSprung = null;
+    if (!s || Date.now() - s.zeit > 10 * 60000) return;
+    const cy = now.getFullYear(); if (s.year < cy - 1 || s.year > cy + 1) return; // nur Jahre, die die Auswahl anbietet
+    state.year = s.year; state.umonth = s.month; uMarke = s.uid || '';
+  }
   // Überfahren: Kommentar (wie in Excel), sonst Übersetzung des Blocks
   const cellTip = (c, zeit) => {
     if (!c || wpLeer(c)) return zeit && c && c.mark ? zeit : '';
@@ -2202,7 +2917,7 @@
       if (!p) s = c.text || '';
       else { const o2 = other(p.de, p.ru).replace(/­/g, '') + (p.alt ? ` (${t('alter Block – bitte neu wählen', 'старый блок – выберите заново')})` : ''); s = c.text ? `${c.text} · ${o2}` : o2; }
     }
-    return [zeit, s, o ? `${t('Art', 'Вид')}: ${o}` : ''].filter(Boolean).join('\n');
+    return [zeit, s, o ? `${t('Art', 'Вид')}: ${o}` : '', terminStatus(c)].filter(Boolean).join('\n');
   };
   /** Einträge eines Tages: gleiche Einheiten hintereinander sind ein Block (0.15.3, auch über die volle Stunde hinweg).
    *  „vor 09:00“ und „nach 20:00“ stehen für sich. */
@@ -2232,11 +2947,15 @@
       const zeit = seg === 1 ? uSpanne(a, b) : '';
       const tip = cellTip(z, ganz && !z.mark ? '' : zeit);
       const kurz = seg === 1 && n <= 2, zeilen = seg !== 1 ? 2 : n <= 3 ? 1 : n === 4 ? 2 : 3;
-      const griff = seg === 1 && (typeof opt.griffe === 'function' ? opt.griffe(z, a, b) : opt.griffe) ? `<i class="wp-griff" data-ende="${b}" aria-hidden="true"></i>` : '';
+      const fest = !!opt.fest && z.kind === 'termine' && !z.mark; // 0.19: älter als 7 Tage – nicht mehr zu ändern
+      const griff = !fest && seg === 1 && (typeof opt.griffe === 'function' ? opt.griffe(z, a, b) : opt.griffe) ? `<i class="wp-griff" data-ende="${b}" aria-hidden="true"></i>` : '';
       const o = optText(z), oHtml = o ? `<small class="wpb-o">${esc(o)}</small>` : ''; // 0.16: Art des Termins
+      // 0.18: Ergebnis eines vergangenen Termins – ✓ stattgefunden, ✕ ausgefallen; „?“ = vergangen, noch ohne Angabe
+      const st = z.kind === 'termine' && !z.mark ? (z.status || (opt.offen && opt.offen(d, a, b) ? 'offen' : '')) : '';
+      const stHtml = st ? `<i class="wp-st" aria-hidden="true">${st === 'ok' ? '✓' : st === 'aus' ? '✕' : '?'}</i>` : '';
       const text = kurz ? `<span class="wpb-l">${ganz ? '' : `<small>${esc(uVon(a))}</small> `}${esc(cellLabel(z))}${o ? ` ${oHtml}` : ''}</span>`
         : `<span class="wpb-l" style="-webkit-line-clamp:${o && zeilen > 1 ? zeilen - 1 : zeilen}">${esc(cellLabel(z))}</span>${oHtml}${ganz ? '' : `<small class="wpb-z">${esc(zeit)}</small>`}`;
-      bloecke[uStunde(a)].push(`<div class="wpb${kurz ? ' kurz' : ''}${z.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${z.mark ? ` wp-${z.mark}` : ''}" data-d="${d}" data-u="${a}" data-n="${n}" style="${wpLage(a, b)};${p ? `background:${WP_COLORS[p.c]}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}${z.comment ? ' data-note="1"' : ''}>${text}${griff}</div>`);
+      bloecke[uStunde(a)].push(`<div class="wpb${kurz ? ' kurz' : ''}${z.comment ? ' has-note' : ''}${p && p.alt ? ' wp-alt' : ''}${z.mark ? ` wp-${z.mark}` : ''}${st ? ` wp-st-${st}` : ''}${fest ? ' wp-fest' : ''}" data-d="${d}" data-u="${a}" data-n="${n}" style="${wpLage(a, b)};${p ? `background:${WP_COLORS[p.c]}` : ''}"${tip ? ` data-tip="${esc(tip)}"` : ''}${z.comment ? ' data-note="1"' : ''}>${text}${stHtml}${griff}</div>`);
     });
     return bloecke.map((bl, r) => `<td class="cell${opt.vorbei ? ' vorbei' : ''}" data-d="${d}" data-r="${r}">${bl.join('')}</td>`);
   }
@@ -2262,7 +2981,7 @@
   function wpTable(tage, edit, band, opt) {
     opt = opt || {};
     const dayNames = lang === 'ru' ? DAYS_RU : DAYS_DE;
-    const spalten = dayNames.map((_, d) => wpSpalte(tage[d] || [], d, { vorbei: opt.vorbei && opt.vorbei(d), griffe: opt.griffe !== undefined ? opt.griffe : edit && !opt.mini }));
+    const spalten = dayNames.map((_, d) => wpSpalte(tage[d] || [], d, { vorbei: opt.vorbei && opt.vorbei(d), griffe: opt.griffe !== undefined ? opt.griffe : edit && !opt.mini, offen: opt.offen, fest: opt.fest && opt.fest(d) }));
     const kopf = (d, i) => (opt.mini ? esc(`${(lang === 'ru' ? WT_RU : WT_DE)[i]} ${opt.datum ? opt.datum(i) : ''}`) : `${esc(d)}${opt.datum ? ` <span class="wp-dat">${esc(opt.datum(i))}</span>` : ''}`);
     return `<div class="wp-wrap"><table class="wp-grid ${edit ? 'edit' : ''}${opt.mini ? ' mini' : ''}">
       ${band ? `<tr class="band"><td colspan="8">${band}</td></tr>` : ''}
@@ -2300,6 +3019,18 @@
       }));
       return { n, std };
     };
+    // 0.18 (Wunsch Oleksii 27.12.): vereinbart / stattgefunden / ausgefallen; „offen“ = vergangen und noch ohne Angabe
+    const terminVorbei = (d, b) => istVorbei({ key: tagKey(year, week, d), bis: b });
+    const offenFn = (d, a, b) => terminVorbei(d, b);
+    const festFn = d => !nurSehen && wpTagFest(year, week, d); // 0.19: Termine an diesen Tagen sind fest
+    const statusSumHtml = () => {
+      const n = { alle: 0, ok: 0, aus: 0, offen: 0 };
+      tage.forEach((tag, d) => wpLaeufe(tag).forEach(({ b, z }) => {
+        if (z.kind !== 'termine') return;
+        n.alle++; if (z.status === 'ok') n.ok++; else if (z.status === 'aus') n.aus++; else if (terminVorbei(d, b)) n.offen++;
+      }));
+      return `<span class="wp-st-v" data-st="alle"${tipA('Vereinbarte Termine in dieser Woche', 'Назначено встреч на эту неделю')}>${esc(t('vereinbart', 'назначено'))}<b>${n.alle}</b></span><span class="wp-st-ok${n.ok ? '' : ' null'}" data-st="ok">✓ ${esc(t('stattgefunden', 'состоялось'))}<b>${n.ok}</b></span><span class="wp-st-aus${n.aus ? '' : ' null'}" data-st="aus">✕ ${esc(t('ausgefallen', 'сорвалось'))}<b>${n.aus}</b></span>${n.offen ? `<span class="wp-st-offen" data-st="offen" data-tip="${esc(t('Vergangene Termine ohne Angabe: Termin antippen und „Stattgefunden“ oder „Ausgefallen“ wählen', 'Прошедшие встречи без отметки: нажми на встречу и выбери «Состоялась» или «Сорвалась»'))}">? ${esc(t('noch offen', 'без отметки'))}<b>${n.offen}</b></span>` : ''}`;
+    };
     const optSumHtml = () => {
       const { n, std } = terminZahlen();
       return `<span class="wp-sum-t"${tipA('Termine in dieser Woche', 'Встреч за неделю')}>${esc(t('Termine', 'Встречи'))}<b>${n.alle}</b></span>${TERMIN_OPT.map(o => `<span class="wp-sum-o${n[o.key] ? '' : ' null'}" data-opt="${o.key}"${tipA(o.label, o.ru)}>${esc(t(o.label, o.ru))}<b>${n[o.key]}</b>${n[o.key] ? `<small>${esc(stdText(std[o.key]))}</small>` : ''}</span>`).join('')}${n.ohne ? `<span class="wp-sum-o ohne" data-opt="ohne">${esc(t('ohne Art', 'без вида'))}<b>${n.ohne}</b></span>` : ''}`;
@@ -2314,9 +3045,10 @@
       <p class="muted${nurSehen ? ' wp-nursehen' : ''}" style="margin:0 0 8px;font-size:12px">${esc(hinweis)}</p>
       <div class="toolbar">${nurSehen ? '' : `<button class="btn" id="wEx">${L('Beispielwoche übernehmen', 'Взять пример недели')}</button><button class="btn" id="wCopy">${L('Vorwoche kopieren', 'Скопировать прошлую неделю')}</button><button class="btn danger" id="wClear">${L('Woche leeren', 'Очистить неделю')}</button>`}
         <button class="btn" id="wTgl" style="margin-left:auto">${wpState.showExample ? L('Beispielwoche ausblenden', 'Скрыть пример') : L('Beispielwoche zeigen', 'Показать пример')}</button></div>
-      <div id="wMine">${wpTable(tage, !nurSehen, `${esc(nurSehen ? t(`Woche von ${ansicht.name}`, `Неделя: ${ansicht.name}`) : t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`, { datum: i => { const x = new Date(mon0); x.setUTCDate(mon0.getUTCDate() + i); return dd(x); } })}</div>
+      <div id="wMine">${wpTable(tage, !nurSehen, `${esc(nurSehen ? t(`Woche von ${ansicht.name}`, `Неделя: ${ansicht.name}`) : t('Meine Woche', 'Моя неделя'))} · ${esc(t('KW', 'неделя'))} ${week}`, { datum: i => { const x = new Date(mon0); x.setUTCDate(mon0.getUTCDate() + i); return dd(x); }, offen: offenFn, fest: festFn })}</div>
       <div class="wp-sum">${groups.map(g => `<span style="background:${WP_COLORS[g.c]}"${tipA(g.de, g.ru)}>${esc(t(g.de, g.ru))}<b>${stdText(sum(g.c))}</b></span>`).join('')}</div>
       <div class="wp-sum wp-sum-opt"><span class="wp-sum-kopf">${L('Termine nach Art:', 'Встречи по видам:')}</span><span class="wp-sum-z">${optSumHtml()}</span></div>
+      <div class="wp-sum wp-sum-st"><span class="wp-sum-kopf">${L('Termine der Woche:', 'Встречи недели:')}</span><span class="wp-sum-z">${statusSumHtml()}</span></div>
       ${wpState.showExample ? wpTable(WP_EXAMPLE, false, esc(t('Beispielwoche', 'Пример недели'))) : ''}
     </div>`;
 
@@ -2338,9 +3070,19 @@
         t('Alle jetzigen Einträge dieser Woche gehen verloren – auch Kommentare und Termine mit Kunden. Das lässt sich nicht rückgängig machen.', 'Все текущие записи этой недели будут утрачены, в том числе комментарии и встречи с клиентами. Отменить это нельзя.'),
         t('Ja, überschreiben', 'Да, перезаписать'), true, 900);
     };
+    /** 0.19: würde die Woche dabei feste Termine (älter als 7 Tage) ändern oder dort neue anlegen? neu: 7 × 46 oder null (leeren) */
+    const wocheFest = neu => {
+      for (let d = 0; d < 7; d++) {
+        if (!wpTagFest(year, week, d)) continue;
+        if (tage[d].some(wpIstTermin) || (neu && (neu[d] || []).some(wpIstTermin))) return true;
+      }
+      return false;
+    };
+    const wocheFestText = () => t('Diese Woche liegt mehr als 7 Tage zurück: Termine lassen sich dort nicht mehr eintragen, ändern oder löschen.', 'Эта неделя была больше 7 дней назад: встречи там уже нельзя добавлять, менять или удалять.');
     const kontakteVorher = wocheKontakte(year, week, tage);
     const nachWochenAenderung = async () => { await naechsterAbgleichen(Object.keys(kontakteVorher), kontakteVorher); viewWoche(); };
     $('#wEx').onclick = async () => {
+      if (wocheFest(WP_EXAMPLE)) { toast(wocheFestText()); return; }
       if (!(await ueberschreibenFragen(t('die Beispielwoche', 'пример недели')))) return;
       await call('setWeekReplace', year, week, WP_EXAMPLE); toast(t('Beispielwoche übernommen', 'Пример недели перенесён')); nachWochenAenderung();
     };
@@ -2348,12 +3090,46 @@
       const m = weekMonday(year, week); m.setUTCDate(m.getUTCDate() - 7); const pw = isoWeek(new Date(m.getUTCFullYear(), m.getUTCMonth(), m.getUTCDate()));
       const prev = await call('getWeekUnits', pw.year, pw.week);
       if (!wochenStunden(prev)) { toast(t('Die Vorwoche ist leer.', 'Прошлая неделя пустая.')); return; }
-      if (!(await ueberschreibenFragen(t(`die Vorwoche (${kwText(pw.year, pw.week)})`, `прошлая неделя (${kwText(pw.year, pw.week)})`)))) return;
-      const ohne = prev.map(tag => tag.map(z => (wpLeer(z) ? null : { kind: z.kind, text: z.text, comment: '', optionen: z.optionen || '' }))); // ohne Kommentare und ohne Kunden-Zuordnung (Art des Termins bleibt)
-      await call('setWeekReplace', year, week, ohne); toast(t('Vorwoche kopiert (ohne Kommentare)', 'Прошлая неделя скопирована (без комментариев)')); nachWochenAenderung();
+      // 0.20 (Wunsch Oleksii 28.12.): alles kommt mit (auch Kommentare) – außer Terminen mit Kunden; das wird vorher gesagt.
+      // Termine mit Kunden, die in dieser Woche schon stehen, bleiben stehen. Ein Termin ohne Kunden kommt als freier Platz mit
+      // (ohne Art: BIS_G, Analyse, Beratung, Service gehören zu einem bestimmten Kunden).
+      const kp = window.Core.wpKopie(prev, tage);
+      const vw = kwText(pw.year, pw.week), zw = kwText(year, week), n = kp.ohne.length, nb = kp.bleiben.length;
+      if (!kp.kopiert) {
+        toast(t(`In der Vorwoche stehen nur Termine mit Kunden (${n}). Die werden nicht kopiert – es gibt nichts zu kopieren.`, `В прошлой неделе только встречи с клиентами (${n}). Они не копируются, поэтому копировать нечего.`));
+        return;
+      }
+      if (wocheFest(kp.tage)) { toast(wocheFestText()); return; }
+      if (n || kp.ersetzt) {
+        const WT = lang === 'ru' ? WT_RU : WT_DE;
+        const zeile = x => { const k2 = tagKey(pw.year, pw.week, x.day), art = optText({ kind: 'termine', optionen: x.optionen }); return `• ${WT[x.day]} ${k2.slice(8, 10)}.${k2.slice(5, 7)}. · ${uSpanne(x.von, x.bis)} · ${x.text || t('Kunde', 'клиент')}${art ? ` · ${art}` : ''}`; };
+        const MAX = 8, liste = kp.ohne.slice(0, MAX).map(zeile).join('\n') + (n > MAX ? `\n${t(`… und ${n - MAX} weitere`, `… и ещё ${n - MAX}`)}` : '');
+        const stdAlt = tage.reduce((a2, tag) => a2 + tag.reduce((b2, z, u) => b2 + (wpLeer(z) || (z.kind === 'termine' && z.contact_uid) ? 0 : uStd(u)), 0), 0);
+        const de = [`Alles aus der ${vw} wird in die ${zw} kopiert – außer Terminen mit Kunden.`], ru = [`Откуда: ${vw}. Куда: ${zw}.\nКопируется всё, кроме встреч с клиентами.`];
+        if (n) {
+          de.push(`${n === 1 ? 'Nicht kopiert wird 1 Termin mit Kunden' : `Nicht kopiert werden ${n} Termine mit Kunden`}:\n${liste}`, 'Termine mit Kunden trägst du für die neue Woche neu ein.');
+          ru.push(`Не копируются встречи с клиентами (${n}):\n${liste}`, 'Встречи с клиентами для новой недели записываются заново.');
+        }
+        if (kp.ersetzt) {
+          de.push(`In der ${zw} ist schon ${stdText(stdAlt)} geplant: diese Einträge werden durch die Vorwoche ersetzt.${nb ? ` Die Termine mit Kunden dort (${nb}) bleiben stehen.` : ''}`);
+          ru.push(`В этой неделе уже запланировано ${stdText(stdAlt)}: эти записи будут заменены прошлой неделей.${nb ? ` Встречи с клиентами в этой неделе (${nb}) остаются.` : ''}`);
+        }
+        const ok1 = await bestaetigen(t('Vorwoche kopieren?', 'Скопировать прошлую неделю?'), t(de.join('\n\n'), ru.join('\n\n')), kp.ersetzt ? t('Weiter', 'Дальше') : t('Kopieren', 'Скопировать'), !!kp.ersetzt);
+        if (!ok1) return;
+        if (kp.ersetzt) {
+          const ok2 = await bestaetigen(t('Wirklich überschreiben?', 'Точно перезаписать?'),
+            t('Die jetzigen Einträge dieser Woche gehen verloren – auch ihre Kommentare. Nur Termine mit Kunden bleiben stehen. Das lässt sich nicht rückgängig machen.', 'Текущие записи этой недели будут утрачены вместе с комментариями. Остаются только встречи с клиентами. Отменить это нельзя.'),
+            t('Ja, überschreiben', 'Да, перезаписать'), true, 900);
+          if (!ok2) return;
+        }
+      }
+      await call('setWeekReplace', year, week, kp.tage);
+      toast(n ? t(`Vorwoche kopiert – ohne Termine mit Kunden (${n} nicht kopiert)`, `Прошлая неделя скопирована без встреч с клиентами (не скопировано: ${n})`) : t('Vorwoche kopiert', 'Прошлая неделя скопирована'));
+      nachWochenAenderung();
     };
     $('#wClear').onclick = async () => {
       if (!stunden) { toast(t('Die Woche ist schon leer.', 'Неделя уже пустая.')); return; }
+      if (wocheFest(null)) { toast(wocheFestText()); return; }
       const mitKomm = tage.reduce((a, tag) => a + tag.filter((z, u) => z && z.comment && (u === 0 || u === 45 || (u - 1) % 4 === 0 || !wpGleich(z, tag[u - 1]))).length, 0);
       const ok1 = await bestaetigen(t('Woche leeren?', 'Очистить неделю?'),
         t(`Alle Einträge der ${kwText(year, week)} werden gelöscht: ${stdText(stunden)} geplant${mitKomm ? `, ${mitKomm} mit Kommentar` : ''}.`, `Все записи ${kwText(year, week)} будут удалены: запланировано ${stdText(stunden)}${mitKomm ? `, с комментарием: ${mitKomm}` : ''}.`),
@@ -2372,13 +3148,14 @@
     const grid = $('#wMine table');
     /** einen Tag neu zeichnen (0.15.3: Einträge sind Blöcke über mehrere Stunden) */
     const zeichneTag = d => {
-      wpSpalte(tage[d], d, { griffe: true }).forEach((html, r) => {
+      wpSpalte(tage[d], d, { griffe: true, offen: offenFn, fest: festFn(d) }).forEach((html, r) => {
         const old = grid.querySelector(`td.cell[data-d="${d}"][data-r="${r}"]`); if (!old) return;
         const tmp = document.createElement('tbody'); tmp.innerHTML = `<tr>${html}</tr>`;
         old.replaceWith(tmp.querySelector('td'));
       });
       const box = document.querySelector('.wp-sum'); if (box) box.querySelectorAll('b').forEach((b, i) => { b.textContent = stdText(sum(groups[i].c)); });
       const oz = document.querySelector('.wp-sum-opt .wp-sum-z'); if (oz) oz.innerHTML = optSumHtml();
+      const sz = document.querySelector('.wp-sum-st .wp-sum-z'); if (sz) sz.innerHTML = statusSumHtml();
     };
     /** Blöcke eines Tages, die a–b berühren, mit einer Klasse versehen */
     const bereich = (d, a, b, cls, an) => {
@@ -2414,6 +3191,7 @@
      *  Steht dort schon etwas, wird erst gefragt. Termine mit Kunden: Letzter/Nächster im Kundenbestand werden angeglichen. */
     async function verschieben(d0, a0, b0, ziel, zurZielwoche) {
       const z = tage[d0][a0]; if (wpLeer(z)) return false;
+      if (wpIstTermin(z) && wpTagFest(year, week, d0)) { toast(sperrText()); return false; } // 0.19: älter als 7 Tage
       const n = b0 - a0 + 1;
       const za = wpSeg(a0) === 1 ? Math.max(1, Math.min(45 - n, ziel.a)) : a0, zb = za + n - 1;
       const gleich = ziel.year === year && ziel.week === week;
@@ -2422,6 +3200,7 @@
       const zTag = zTage[ziel.d];
       const istQuelle = u => gleich && ziel.d === d0 && u >= a0 && u <= b0;
       const konfl = []; for (let u = za; u <= zb; u++) if (!istQuelle(u) && !wpLeer(zTag[u])) konfl.push(u);
+      if (wpTagFest(ziel.year, ziel.week, ziel.d) && (wpIstTermin(z) || konfl.some(u => wpIstTermin(zTag[u])))) { toast(wpIstTermin(z) ? sperrNeuText() : sperrText()); return false; }
       const wohin = `${tagKurz(ziel.d)} ${kurzDatum(ziel.year, ziel.week, ziel.d)}${gleich ? '' : ` (${t('KW', 'нед.')} ${ziel.week})`}, ${uSpanne(za, zb)}`;
       if (konfl.length) {
         const ok = await bestaetigen(t('Überschreiben?', 'Перезаписать?'),
@@ -2434,11 +3213,15 @@
       konfl.forEach(u => termineMerken(kontakte, zTag[u], ziel.year, ziel.week, ziel.d));
       const leer = [], neu = [];
       for (let u = a0; u <= b0; u++) if (!(gleich && ziel.d === d0 && u >= za && u <= zb)) leer.push({ day: d0, u, kind: '', text: '', comment: '', contact_uid: '' });
-      for (let u = za; u <= zb; u++) neu.push({ day: ziel.d, u, kind: z.kind, text: z.text || '', comment: z.comment || '', contact_uid: z.contact_uid || '', optionen: z.optionen || '' });
-      if (gleich) await call('setUnits', year, week, leer.concat(neu));
-      else { await call('setUnits', year, week, leer); await call('setUnits', ziel.year, ziel.week, neu); }
+      const zSt = z.status && istVorbei({ key: tagKey(ziel.year, ziel.week, ziel.d), bis: zb }) ? z.status : '';
+      for (let u = za; u <= zb; u++) neu.push({ day: ziel.d, u, kind: z.kind, text: z.text || '', comment: z.comment || '', contact_uid: z.contact_uid || '', optionen: z.optionen || '', status: zSt });
+      // 0.19.1 (Wunsch Oleksii 28.12.): wechselt der Termin den Monat, zieht die Zeile in der Umsatzplanung mit um – vorher fragen
+      const schritte = gleich ? [[year, week, leer.concat(neu)]] : [[year, week, leer], [ziel.year, ziel.week, neu]];
+      if (!(await umsatzWechselFragen(schritte))) { await viewWoche(); return false; }
+      await call('setUnitsMehr', schritte);
       if (Object.keys(kontakte).length) await naechsterAbgleichen(Object.keys(kontakte), kontakte);
-      toast(t(`Verschoben: ${wohin}`, `Перенесено: ${wohin}`));
+      const um = await umsatzAutoText();
+      toast(t(`Verschoben: ${wohin}`, `Перенесено: ${wohin}`) + (um ? ` · ${um}` : ''));
       if (!gleich && zurZielwoche) Object.assign(wpState, { year: ziel.year, week: ziel.week });
       await viewWoche();
       if (gleich || zurZielwoche) aufleuchten(ziel.d, za, zb);
@@ -2447,6 +3230,7 @@
     /** Dauer ändern: Ende eines Eintrags (Tag d, a–b) auf nb setzen */
     async function dauerAendern(d, a, b, nb) {
       const tag = tage[d], z = tag[a]; if (wpLeer(z) || nb === b || nb < a) return;
+      if (wpTagFest(year, week, d) && (wpIstTermin(z) || (nb > b && tag.slice(b + 1, nb + 1).some(wpIstTermin)))) { toast(sperrText()); return; } // 0.19
       const cells = [], kontakte = {};
       if (nb < b) for (let u = nb + 1; u <= b; u++) cells.push({ day: d, u, kind: '', text: '', comment: '', contact_uid: '' });
       else {
@@ -2458,7 +3242,7 @@
           if (!ok) { await viewWoche(); return; }
           konfl.forEach(u => termineMerken(kontakte, tag[u], year, week, d));
         }
-        for (let u = b + 1; u <= nb; u++) cells.push({ day: d, u, kind: z.kind, text: z.text || '', comment: z.comment || '', contact_uid: z.contact_uid || '', optionen: z.optionen || '' });
+        for (let u = b + 1; u <= nb; u++) cells.push({ day: d, u, kind: z.kind, text: z.text || '', comment: z.comment || '', contact_uid: z.contact_uid || '', optionen: z.optionen || '', status: z.status || '' });
       }
       termineMerken(kontakte, z, year, week, d);
       await call('setUnits', year, week, cells);
@@ -2490,8 +3274,58 @@
       const tag = tage[d];
       const dayN = tagName(d);
       const c0 = tag[a0] && !wpLeer(tag[a0]) ? tag[a0] : null;
-      let cur = c0 ? { ...c0 } : { kind: '', text: '', comment: '', contact_uid: '', optionen: '' };
+      let cur = c0 ? { ...c0 } : { kind: '', text: '', comment: '', contact_uid: '', optionen: '', status: '' };
       let a = a0, b = b0;
+      const tagFest = wpTagFest(year, week, d);
+      // 0.19 (Wunsch Oleksii 27.12.): Termin älter als 7 Tage – nur noch „stattgefunden / ausgefallen“
+      if (tagFest && wpIstTermin(c0)) {
+        const kd = kontaktZuUid(c0.contact_uid), art = optText(c0);
+        const menu = document.createElement('div'); menu.className = 'cellmenu cm-fest'; menu.id = 'cellmenu';
+        const stKnopf = (k, de, ru, z) => `<button type="button" class="cm-st ${k}${cur.status === k ? ' on' : ''}" data-st="${k}"${tipA(de, ru)}>${z} ${esc(t(de, ru))}</button>`;
+        const zeichne = () => { menu.querySelector('.cm-st-liste').innerHTML = stKnopf('ok', 'hat stattgefunden', 'состоялась', '✓') + stKnopf('aus', 'ist ausgefallen', 'сорвалась', '✕'); };
+        menu.innerHTML = `<div class="cm-head">${esc(dayN)} · ${esc(a0 >= 1 && b0 <= 44 ? uSpanne(a0, b0) : wpRow(r))}</div>
+          <div class="cm-sperre">${esc(t('Dieser Termin liegt mehr als 7 Tage zurück. Er lässt sich nicht mehr ändern oder löschen – nur noch, ob er stattgefunden hat.', 'Эта встреча была больше 7 дней назад. Её уже нельзя изменить или удалить, можно только отметить, состоялась ли она.'))}</div>
+          <div class="cm-fest-info"><b>${esc(cellLabel(c0))}</b>${art ? ` <span class="tm-art">${esc(art)}</span>` : ''}${kd && kd.name !== cellLabel(c0) ? ` · ${esc(kd.name)}` : ''}</div>
+          ${c0.comment ? `<div class="cm-fest-komm">${esc(c0.comment)}</div>` : ''}
+          <div class="cm-status"><span class="cm-lbl">${L('Der Termin …', 'Встреча …')}</span><div class="cm-st-liste"></div></div>
+          <div class="cm-foot"><span>${kd ? `<button type="button" class="btn small cm-alle" data-alle>${L('Alle Termine dieses Kunden …', 'Все встречи этого клиента …')}</button>` : ''}</span><button class="btn small primary" data-done>${L('Fertig', 'Готово')}</button></div>`;
+        document.body.appendChild(menu); zeichne();
+        const rb = rahmen(d, a0, b0), mw = menu.offsetWidth, mh = menu.offsetHeight;
+        let x = rb.left + rb.width + 6, y = rb.top;
+        if (x + mw > innerWidth - 8) x = rb.left - mw - 6;
+        if (x < 8) x = Math.max(8, Math.min(rb.left, innerWidth - mw - 8));
+        if (y + mh > innerHeight - 8) y = Math.max(8, innerHeight - mh - 8);
+        menu.style.left = x + 'px'; menu.style.top = y + 'px';
+        markiere(d, a0, b0);
+        menu.addEventListener('click', async ev => {
+          const sb = ev.target.closest('[data-st]');
+          if (sb) { // noch einmal antippen = Angabe wieder wegnehmen
+            cur.status = cur.status === sb.dataset.st ? '' : sb.dataset.st;
+            const cells = [];
+            for (let u = a0; u <= b0; u++) { tag[u] = Object.assign({}, tag[u], { status: cur.status }); cells.push(Object.assign({ day: d, u }, tag[u])); }
+            await call('setUnits', year, week, cells);
+            zeichne(); zeichneTag(d); markiere(d, a0, b0);
+            if (c0.contact_uid) naechsterAbgleichen([c0.contact_uid], {});
+            return;
+          }
+          if (ev.target.closest('[data-alle]') && kd) { closeCellMenu(); openTermin(kd, { termin: { key: tagKey(year, week, d), von: a0 } }); return; } // 0.20: alle Termine dieses Kunden
+          if (ev.target.closest('[data-done]')) closeCellMenu();
+        });
+        cellMenuCommit = async () => {};
+        return;
+      }
+      // Kunde am Termin (0.19, Wunsch Oleksii 27.12.): frei wählbar; bei BIS_G, Analyse, Beratung, Service Pflicht
+      const kundeHtml = () => {
+        const kd = kontaktZuUid(cur.contact_uid), name = kd ? kd.name : cur.contact_uid ? (cur.text || t('Kontakt nicht gefunden', 'Контакт не найден')) : '';
+        const pflicht = optKeys(cur).length > 0;
+        return `<div class="cm-kunde${pflicht && !cur.contact_uid ? ' fehlt' : ''}"><span class="cm-lbl">${L('Kunde', 'Клиент')}${pflicht ? ` <em>${esc(t('Pflicht', 'обязательно'))}</em>` : ''}</span>
+          <div class="cm-kunde-z"><button type="button" class="btn small cm-kunde-btn${cur.contact_uid ? ' hat' : ''}" data-kunde${tipA(cur.contact_uid ? 'Anderen Kunden wählen' : 'Kunden aus dem Kontakt-Potenzial wählen', cur.contact_uid ? 'Выбрать другого клиента' : 'Выбрать клиента из Kontakt-Potenzial')}>${cur.contact_uid ? esc(name) : esc(t('Kunden wählen …', 'Выбрать клиента …'))}</button>${cur.contact_uid && !pflicht ? `<button type="button" class="btn small cm-kunde-weg" data-kunde-weg aria-label="${esc(t('Kunde entfernen', 'Убрать клиента'))}"${tipA('Kunde entfernen', 'Убрать клиента')}>✕</button>` : ''}</div>
+          ${cur.contact_uid ? (kd && c0 && c0.kind === 'termine' && c0.contact_uid === cur.contact_uid ? `<button type="button" class="btn small cm-alle" data-alle>${L('Alle Termine dieses Kunden …', 'Все встречи этого клиента …')}</button>` : '') : `<small class="muted">${esc(t('Bei BIS_G, Analyse, Beratung und Service muss ein Kunde gewählt sein.', 'Для BIS_G, Analyse, Beratung и Service клиент обязателен.'))}</small>`}</div>`;
+      };
+      const terminZusatz = () => optHaken(optKeys(cur)) + kundeHtml();
+      // 0.18: bei einem vergangenen Termin – hat er stattgefunden oder ist er ausgefallen?
+      const stHtml = () => `<span class="cm-lbl">${L('Der Termin …', 'Встреча …')}</span><div class="cm-st-liste"><button type="button" class="cm-st ok${cur.status === 'ok' ? ' on' : ''}" data-st="ok"${tipA('hat stattgefunden', 'состоялась')}>✓ ${esc(t('hat stattgefunden', 'состоялась'))}</button><button type="button" class="cm-st aus${cur.status === 'aus' ? ' on' : ''}" data-st="aus"${tipA('ist ausgefallen', 'сорвалась')}>✕ ${esc(t('ist ausgefallen', 'сорвалась'))}</button></div>`;
+      const stZeigen = () => cur.kind === 'termine' && terminVorbei(d, b);
       // Ursprungszustand der berührten Einheiten: der angeklickte Eintrag selbst wird beim Verkleinern frei,
       // andere Einträge, über die man die Zeit zieht, kommen beim Zurückziehen wieder.
       const orig = new Map();
@@ -2505,8 +3339,11 @@
         ${c0 ? `<div class="cm-zeit cm-tag"><label>${L('Datum', 'Дата')} <input type="date" class="inp" id="cmDatum" value="${datum0}"></label><button class="btn small" id="cmVerschieben" hidden>${L('Verschieben', 'Перенести')}</button></div>` : ''}
         ${zeitbar ? `<div class="cm-zeit"><label>${L('von', 'с')} <select class="inp" id="cmVon">${vonOpts()}</select></label><label>${L('bis', 'до')} <select class="inp" id="cmBis">${bisOpts()}</select></label><span class="muted small">${esc(t('15-Minuten-Schritte', 'шаг 15 минут'))}</span></div>` : ''}
         ${teil ? `<button class="btn small cm-teil" data-teil>${esc(t(`Nur ${uSpanne(teil.a, teil.b)} ändern`, `Изменить только ${uSpanne(teil.a, teil.b)}`))}</button>` : ''}
-        <div class="cm-list">${WP.map(p => `<button class="cm-opt ${cur.kind === p.k ? 'on' : ''}" data-k="${p.k}"${tipA(p.de.replace(/­/g, ''), p.ru)}><i style="background:${WP_COLORS[p.c]}"></i>${esc(wpName(p))}</button>`).join('')}</div>
-        <div class="cm-optionen"${cur.kind === 'termine' ? '' : ' hidden'}>${optHaken(optKeys(cur))}</div>
+        <div class="cm-list">${WP.map(p => (tagFest && p.k === 'termine'
+          ? `<button class="cm-opt gesperrt" disabled data-tip="${esc(sperrNeuText())}"><i style="background:${WP_COLORS[p.c]}"></i>${esc(wpName(p))}</button>`
+          : `<button class="cm-opt ${cur.kind === p.k ? 'on' : ''}" data-k="${p.k}"${tipA(p.de.replace(/­/g, ''), p.ru)}><i style="background:${WP_COLORS[p.c]}"></i>${esc(wpName(p))}</button>`)).join('')}</div>
+        <div class="cm-optionen"${cur.kind === 'termine' ? '' : ' hidden'}>${terminZusatz()}</div>
+        <div class="cm-status"${stZeigen() ? '' : ' hidden'}>${stHtml()}</div>
         ${wpBy(cur.kind) && wpBy(cur.kind).alt ? `<div class="cm-alt">${esc(t('Alter Block', 'Старый блок'))}: <b>${esc(wpName(wpBy(cur.kind)))}</b> – ${esc(t('bitte einen der neuen Blöcke wählen', 'выберите один из новых блоков'))}</div>` : ''}
         <label class="cm-lbl" for="cmNote">${L('Kommentar', 'Комментарий')}</label>
         <textarea id="cmNote" rows="3" placeholder="${esc(t('z. B. Termin mit Familie Weber, Thema Baufi', 'например: встреча с семьёй Weber, тема Baufi'))}">${esc(cur.comment || '')}</textarea>
@@ -2533,17 +3370,24 @@
         // innerhalb: den gewählten Eintrag setzen (ohne Block und Kommentar bleibt, was da ist)
         if (fuellen) for (let u = a; u <= b; u++) {
           if (!orig.has(u)) orig.set(u, tag[u]);
-          const z = { kind: cur.kind, text: cur.text || '', comment: cur.comment, contact_uid: cur.kind === 'termine' ? (cur.contact_uid || '') : '', optionen: cur.kind === 'termine' ? (cur.optionen || '') : '' };
+          const z = { kind: cur.kind, text: cur.text || '', comment: cur.comment, contact_uid: cur.kind === 'termine' ? (cur.contact_uid || '') : '', optionen: cur.kind === 'termine' ? (cur.optionen || '') : '', status: cur.kind === 'termine' ? (cur.status || '') : '' };
           if (!wpGleich(tag[u], z)) { merke(u); tag[u] = z; geaendert.add(u); }
         }
         if (!geaendert.size) return;
         const us = [...geaendert];
-        await call('setUnits', year, week, us.map(u => Object.assign({ day: d, u }, tag[u] || { kind: '', text: '', comment: '', contact_uid: '', optionen: '' })));
+        await call('setUnits', year, week, us.map(u => Object.assign({ day: d, u }, tag[u] || { kind: '', text: '', comment: '', contact_uid: '', optionen: '', status: '' })));
         zeichneTag(d); markiere(d, a, b);
+        const um = await umsatzAutoText(); if (um) toast(um); // 0.19: Termin mit Analyse / Beratung / Service → Zeile in der Umsatzplanung
         if (Object.keys(kontakte).length || cur.contact_uid) naechsterAbgleichen(Object.keys(kontakte).concat(cur.contact_uid ? [cur.contact_uid] : []), kontakte);
       };
       const zeitNeu = async () => {
-        a = +menu.querySelector('#cmVon').value; b = Math.max(a, +menu.querySelector('#cmBis').value);
+        const na = +menu.querySelector('#cmVon').value, nb = Math.max(na, +menu.querySelector('#cmBis').value);
+        if (tagFest) { // 0.19: Termine an diesem Tag sind fest – ein anderer Block darf sie nicht überdecken
+          let trifft = false;
+          for (let u = na; u <= nb; u++) if (wpIstTermin(orig.has(u) ? orig.get(u) : tag[u])) trifft = true;
+          if (trifft) { toast(sperrText()); menu.querySelector('#cmVon').value = String(a); menu.querySelector('#cmBis').innerHTML = bisOpts(); return; }
+        }
+        a = na; b = nb;
         menu.querySelector('#cmBis').innerHTML = bisOpts();
         await commit(); markiere(d, a, b);
       };
@@ -2563,15 +3407,49 @@
         return true;
       };
       if (vsb) vsb.onclick = () => datumAnwenden();
+      /** Kundenauswahl aus dem Menü: das Menü bleibt offen (nur kurz unsichtbar, es läge sonst über dem Fenster) */
+      const kundeHolen = async () => {
+        menu.style.visibility = 'hidden';
+        const c = await kundeWaehlen({ titel: t(`Kunde für den Termin: ${dayN}, ${a >= 1 && b <= 44 ? uSpanne(a, b) : wpRow(r)}`, `Клиент для встречи: ${dayN}, ${a >= 1 && b <= 44 ? uSpanne(a, b) : wpRow(r)}`), mitVm: true });
+        if (menu.isConnected) menu.style.visibility = '';
+        return c && !c.frei && menu.isConnected ? c : null;
+      };
+      /** Kunde übernehmen: Name im Block, erste Kommentarzeile „Name, Telefon“ (die eigenen Zeilen darunter bleiben) */
+      const kundeSetzen = c => {
+        const zeilen = note.value.split('\n'), rest = (cur.contact_uid ? zeilen.slice(1) : zeilen).join('\n').trim();
+        cur.contact_uid = c ? c.uid : ''; cur.text = c ? String(c.name || '').trim() : '';
+        note.value = c ? terminKopfZeile(c) + (rest ? '\n' + rest : '') : rest;
+      };
+      const zusatzNeu = () => { const mo = menu.querySelector('.cm-optionen'); mo.hidden = cur.kind !== 'termine'; mo.innerHTML = terminZusatz(); imFenster(); };
       menu.addEventListener('click', async ev => {
+        if (ev.target.closest('[data-kunde]') && cur.kind === 'termine') {
+          const c = await kundeHolen(); if (!c) return;
+          kundeSetzen(c); zusatzNeu(); await commit(); return;
+        }
+        if (ev.target.closest('[data-kunde-weg]') && cur.kind === 'termine' && !optKeys(cur).length) {
+          kundeSetzen(null); zusatzNeu(); await commit(); return;
+        }
         const o = ev.target.closest('[data-k]');
         if (o) {
           const vorher = cur.kind;
           cur.kind = o.dataset.k; if (cur.text && wpBy(vorher) !== wpBy(cur.kind)) cur.text = '';
-          if (cur.kind !== 'termine') { cur.contact_uid = ''; cur.optionen = ''; } // Zuordnung zum Kontakt und Art nur für Termine
+          if (cur.kind !== 'termine') { cur.contact_uid = ''; cur.optionen = ''; cur.status = ''; } // Zuordnung zum Kontakt, Art und Ergebnis nur für Termine
           menu.querySelectorAll('.cm-opt').forEach(x2 => x2.classList.toggle('on', x2 === o));
-          const mo = menu.querySelector('.cm-optionen'); mo.hidden = cur.kind !== 'termine'; mo.innerHTML = optHaken(optKeys(cur)); imFenster();
+          const mo = menu.querySelector('.cm-optionen'); mo.hidden = cur.kind !== 'termine'; mo.innerHTML = terminZusatz();
+          const ms = menu.querySelector('.cm-status'); ms.hidden = !stZeigen(); ms.innerHTML = stHtml(); imFenster();
           await commit(); if (cur.kind !== 'termine') note.focus(); return;
+        }
+        const sb = ev.target.closest('[data-st]');
+        if (sb && cur.kind === 'termine') { // noch einmal antippen = Angabe wieder wegnehmen
+          cur.status = cur.status === sb.dataset.st ? '' : sb.dataset.st;
+          menu.querySelector('.cm-status').innerHTML = stHtml();
+          await commit(); return;
+        }
+        if (ev.target.closest('[data-alle]')) { // 0.20: Fenster mit allen Terminen dieses Kunden (ändern, verschieben, löschen, Ergebnis)
+          const kd = kontaktZuUid(cur.contact_uid); if (!kd) return;
+          await commit(); closeCellMenu();
+          openTermin(kd, { termin: { key: tagKey(year, week, d), von: a } });
+          return;
         }
         if (ev.target.closest('[data-teil]')) { await commit(); openCellMenu(d, r, teil.a, teil.b); return; }
         if (ev.target.closest('[data-clear]')) {
@@ -2596,8 +3474,14 @@
       // Art des Termins (0.16): Häkchen sofort speichern
       menu.addEventListener('change', async ev => {
         const cb = ev.target.closest('input[data-opt]'); if (!cb || cur.kind !== 'termine') return;
-        cb.closest('label').classList.toggle('on', cb.checked);
+        // 0.19 (Wunsch Oleksii 27.12.): BIS_G, Analyse, Beratung, Service nur mit Kunde – fehlt er, kommt gleich die Auswahl
+        if (cb.checked && !cur.contact_uid) {
+          const c = await kundeHolen();
+          if (!c) { cb.checked = false; toast(t('Für BIS_G, Analyse, Beratung und Service muss ein Kunde gewählt sein.', 'Для BIS_G, Analyse, Beratung и Service нужно выбрать клиента.')); return; }
+          kundeSetzen(c);
+        }
         cur.optionen = optNorm([...menu.querySelectorAll('input[data-opt]:checked')].map(x2 => x2.dataset.opt));
+        zusatzNeu();
         await commit();
       });
       note.addEventListener('keydown', async ev => {
@@ -2632,6 +3516,7 @@
         const a = +blk.dataset.u; p.d = +blk.dataset.d; p.u = Math.max(a, Math.min(a + +blk.dataset.n - 1, p.u));
       }
       const l = lauf(p.d, p.u); if (!l) return;
+      if (wpIstTermin(tage[p.d][l.a]) && wpTagFest(year, week, p.d)) return; // 0.19: fester Termin – Klick öffnet nur „stattgefunden / ausgefallen“
       const z = { art: griffEl ? 'dehnen' : 'ziehen', d: p.d, a: l.a, b: l.b, off: p.u - l.a, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
         id: e.pointerId, maus: e.pointerType === 'mouse', aktiv: false, scharf: false, ziel: null, timer: 0, raf: 0, box: null };
       const suchen = () => {
@@ -2716,13 +3601,14 @@
   // Klick außerhalb: Kommentar speichern und Menü schließen
   document.addEventListener('mousedown', async e => {
     const m = $('#cellmenu'); if (!m || m.contains(e.target) || e.target.closest('#wMine td.cell')) return;
+    if (kundeWahlOffen) return; // 0.19: die Kundenauswahl gehört zum Menü
     if (cellMenuCommit) await cellMenuCommit();
     closeCellMenu();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCellMenu(); });
 
   // =====================================================================
-  // Auswertung – für das Gespräch mit dem Bitroer
+  // Auswertung – für das Gespräch mit dem Betreuer
   // =====================================================================
   const FUNNEL_RU = { 'Kontakte': 'Контакты', 'Kundenseminar': 'Семинар клиентов', 'BIS': 'BIS', 'EFS': 'EFS', 'Kunde': 'Клиент', 'VM': 'VM', 'VIP': 'VIP' };
   async function viewAuswertung() {
@@ -2734,10 +3620,15 @@
     const curM = state.year === now.getFullYear() ? now.getMonth() + 1 : 12;
     const products = s.coverage.slice().sort((a, b) => a.value - b.value);
     const coverShow = products.filter(p => ['Riester', 'Rürup', 'BAV', 'RisikoLV', 'BU', 'KV Zusatz', 'Depot', 'Sparplan', 'Bausparen', 'VSP', 'Rechtsschutz', 'Wohngebäude', 'KFZ'].includes(p.product)).slice(0, 8);
+    // 0.18 (Wunsch Oleksii 27.12.): die Produkte der Kooperationspartner (Enpal, Falc, PlanetHome, FK, Teleson) gehören auch zu den Lücken
+    const koopP = window.Core.PRODUCT_GROUPS.filter(g => g.koop).flatMap(g => g.items);
+    const coverKoop = products.filter(p => koopP.includes(p.product));
+    const lueckeZeile = p => `<div class="hbar"><span>${esc(p.product)}</span><div class="track"><div class="fill" style="width:${p.value / Math.max(1, s.kundenCount) * 100}%"></div></div><span class="val">${p.value} / ${s.kundenCount}</span></div>`;
+    const uSt = await call('getSettings'); // Ziel in KE (Umsatzplanung) als Linie im Jahresbild
     const ru = lang === 'ru';
     const card = (kDe, kRu, v, d) => `<div class="card"><div class="k">${L(kDe, kRu)}</div><div class="v">${v}</div><div class="d">${esc(d)}</div></div>`;
     $('#main').innerHTML = `
-      ${head('Auswertung', 'Анализ', 'Überblick für das Planungsgespräch mit dem Bitroer.', 'Обзор для встречи с битроером по планированию.',
+      ${head('Auswertung', 'Анализ', 'Überblick für das Planungsgespräch mit dem Betreuer.', 'Обзор для встречи с Betreuer по планированию.',
         `${yearSel()}${api.mode === 'web' ? '' : `<button class="btn" id="print">${L('Drucken / PDF', 'Печать / PDF')}</button>`}`)}
       ${vmK.length ? `<p class="muted small vm-hinweis">${esc(t(`Enthält ${vmK.length} Kunden ${ansicht ? 'der VM von ' + ansicht.name : 'deiner VM'} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`, `Включает клиентов ${ansicht ? 'VM партнёра ' + ansicht.name : 'твоих VM'}: ${vmK.length} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`))}</p>` : ''}
       <div class="cards">
@@ -2756,11 +3647,12 @@
           <div class="hbar"><span class="muted">${L('ohne Selektion', 'без селекции')}</span><div class="track"><div class="fill" style="width:${s.ohneSel / Math.max(1, s.total) * 100}%;background:#b9b8b2"></div></div><span class="val">${s.ohneSel}</span></div></div>
         <div class="panel"><h3>${L('Top-Empfehlungsgeber', 'Кто больше всех рекомендует')} <small>${esc(t('Klick zeigt die Kontakte', 'клик покажет контакты'))}</small></h3>
           <div class="reflist">${s.referrer.slice(0, 8).map(r => `<a data-ref="${esc(r.name)}">${esc(r.name)}</a><span>${r.value}</span>`).join('') || `<span class="muted">${esc(t('Noch keine Empfehlungen.', 'Рекомендаций пока нет.'))}</span>`}</div></div>
-        <div class="panel"><h3>${L('Umsatz', 'Оборот')} ${state.year}</h3>${monthChart(s.umsatz, [{ key: 'policiert', cnt: 'npol', de: 'Policiert', ru: 'Оформлено', color: 'var(--s1)' }, { key: 'pot', cnt: 'npot', de: 'Potenzial', ru: 'Потенциал', color: 'var(--s2)' }], curM)}</div>
+        <div class="panel"><h3>${L('Umsatz', 'Оборот')} ${state.year}</h3>${monthChart(s.umsatz, [{ key: 'policiert', cnt: 'npol', de: 'Policiert', ru: 'Оформлено', color: 'var(--s1)' }, { key: 'pot', cnt: 'npot', de: 'Potenzial', ru: 'Потенциал', color: 'var(--s2)' }], curM, { ziel: uZiele(uSt, state.year) })}</div>
         <div class="panel"><h3>${L('Potenzial FFG', 'Потенциал FFG')} ${state.year}</h3>${monthChart(s.ffg, [{ key: 'geplant', num: true, de: 'Geplant', ru: 'Запланировано', color: 'var(--s2)' }, { key: 'done', num: true, de: 'FFG geführt', ru: 'FFG проведено', color: 'var(--s1)' }], curM)}</div>
         <div class="panel"><h3>${L('Kundenbestand: größte Lücken', 'Клиентская база: самые большие пробелы')} </h3>
           <div class="hbar hhead"><span>${L('Produkt', 'Продукт')}</span><span class="val">${L('Kunden mit Vertrag / Kunden gesamt', 'клиентов с договором / всего клиентов')}</span></div>
-          ${coverShow.map(p => `<div class="hbar"><span>${esc(p.product)}</span><div class="track"><div class="fill" style="width:${p.value / Math.max(1, s.kundenCount) * 100}%"></div></div><span class="val">${p.value} / ${s.kundenCount}</span></div>`).join('')}</div>
+          ${coverShow.map(lueckeZeile).join('')}
+          ${coverKoop.length ? `<div class="hbar hhead luecke-koop"><span>${L('Kooperationspartner', 'Партнёрские компании')}</span></div>${coverKoop.map(lueckeZeile).join('')}` : ''}</div>
       </div>`;
     bindYear(viewAuswertung);
     if ($('#print')) $('#print').onclick = () => window.print();
@@ -2794,7 +3686,7 @@
         <p>${esc(t('Letzte Sicherung: ', 'Последняя копия: '))}<b>${esc(fmtDate(last))}</b>${info.persisted ? '' : ` · <span class="muted">${esc(t('Speicher nicht dauerhaft geschützt – App über „Zum Home-Bildschirm“ öffnen.', 'Хранилище не защищено от очистки — открывайте программу с экрана «Домой».'))}</span>`}</p>
         <div class="toolbar">${btn('backupNow', 'Sicherung speichern', 'Сохранить копию', 'primary')}${btn('loadBackupFile', 'Sicherung laden …', 'Загрузить копию …')}</div></div>
       <div class="section"><h3>Excel</h3>
-        <p>${esc(t('Export: alle Tabellen als .xlsx (z. B. für den Bitroer). Import: liest das Blatt „Kontakt-Potenzial“ (vorhandene Namen werden aktualisiert).', 'Экспорт: все таблицы в .xlsx (например, для битроера). Импорт: читает лист «Kontakt-Potenzial» (существующие имена обновляются).'))}</p>
+        <p>${esc(t('Export: alle Tabellen als .xlsx (z. B. für den Betreuer). Import: liest das Blatt „Kontakt-Potenzial“ (vorhandene Namen werden aktualisiert).', 'Экспорт: все таблицы в .xlsx (например, для Betreuer). Импорт: читает лист «Kontakt-Potenzial» (существующие имена обновляются).'))}</p>
         <div class="toolbar">${btn('exportExcel', 'Nach Excel exportieren', 'Экспорт в Excel')}${btn('importExcel', 'Aus Excel importieren …', 'Импорт из Excel …')}</div></div>
       <div class="section"><h3>${L('Automatische Schnappschüsse', 'Автоматические снимки')}</h3>
         <p>${esc(t('Einmal pro Tag, vor Import und vor Wiederherstellung (die letzten 10, auf diesem Gerät). Hilft bei Fehlern, ersetzt aber nicht die Sicherung als Datei.', 'Раз в день, перед импортом и восстановлением (последние 10, на этом устройстве). Помогает при ошибках, но не заменяет копию файлом.'))}</p>
@@ -2809,7 +3701,7 @@
         <p><code>${esc(info.dbPath)}</code> · ${esc(t('Datenbank-Version', 'Версия базы'))} ${info.schema} · ${esc(t('App-Version', 'Версия программы'))} ${esc(info.version)}</p>
         <div class="toolbar">${btn('openDataFolder', 'Ordner öffnen', 'Открыть папку')}${btn('chooseDb', 'Andere Datenbank-Datei öffnen …', 'Открыть другой файл базы …')}</div></div>
       <div class="section"><h3>Excel</h3>
-        <p>${esc(t('Export: alle Tabellen als .xlsx (z. B. für den Bitroer). Import: liest das Blatt „Kontakt-Potenzial“ (Spalten wie in der Tabelle; vorhandene Namen werden aktualisiert).', 'Экспорт: все таблицы в .xlsx (например, для битроера). Импорт: читает лист «Kontakt-Potenzial» (колонки как в таблице, существующие имена обновляются).'))}</p>
+        <p>${esc(t('Export: alle Tabellen als .xlsx (z. B. für den Betreuer). Import: liest das Blatt „Kontakt-Potenzial“ (Spalten wie in der Tabelle; vorhandene Namen werden aktualisiert).', 'Экспорт: все таблицы в .xlsx (например, для Betreuer). Импорт: читает лист «Kontakt-Potenzial» (колонки как в таблице, существующие имена обновляются).'))}</p>
         <div class="toolbar">${btn('exportExcel', 'Nach Excel exportieren', 'Экспорт в Excel', 'primary')}${btn('importExcel', 'Aus Excel importieren …', 'Импорт из Excel …')}</div></div>
       <div class="section"><h3>${L('Backups', 'Резервные копии')}</h3>
         <p>${esc(t('Automatisch bei jedem Start (die letzten 30 bleiben erhalten), vor jedem Update und vor jedem Import. Ordner „Backups“ neben der Datenbank.', 'Автоматически при каждом запуске (хранятся последние 30), перед каждым обновлением и импортом. Папка «Backups» рядом с базой.'))}</p>
@@ -2976,7 +3868,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.16.4', 'Прототип 0.16.4'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.20.0', 'Прототип 0.20.0'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
@@ -3222,6 +4114,16 @@
   const klappbar = () => pt.list.filter(p => imBlick(p) && sichtKids(p).length);
   // Kontakt-Potenzial (Anzahl Kontakte) und Kunden: eigene und im ganzen Team darunter ohne eigene (0.15). null = Server ohne 0006 / fremder Ast
   const eigeneKz = p => (pt.kz && inAst(p, pt.me) ? (pt.kz[p.id] || { kontakte: 0, kunden: 0 }) : null);
+  // 0.18 (Wunsch Oleksii 27.12.): Wochenplan der laufenden Woche – geplant oder leer, wie viele Termine. null = Server ohne 0008 / fremder Ast / nicht aktiv
+  // Anzeige für aktive Partner (auch „leer“) – und für alle anderen nur, wenn für die Woche wirklich etwas geplant ist
+  const eigeneWoche = p => (pt.woche && inAst(p, pt.me) && (p.status === 'aktiv' || pt.woche[p.id]) ? (pt.woche[p.id] || { stunden: 0, termine: 0, ok: 0, aus: 0 }) : null);
+  const wocheText = w => {
+    const std = (Math.round(w.stunden * 100) / 100).toLocaleString(lang === 'ru' ? 'ru-RU' : 'de-DE');
+    if (!w.stunden) return t('nichts geplant', 'ничего не запланировано');
+    const erg = [w.ok ? t(`${w.ok} stattgefunden`, `состоялось ${w.ok}`) : '', w.aus ? t(`${w.aus} ausgefallen`, `сорвалось ${w.aus}`) : ''].filter(Boolean).join(', ');
+    return t(`${std} Std. geplant, ${w.termine} Termine`, `запланировано ${std} ч, встреч ${w.termine}`) + (erg ? ` (${erg})` : '');
+  };
+  const kwKurz = () => `${t('KW', 'нед.')} ${pt.kw ? pt.kw.week : ''}`;
   const teamKz = p => {
     if (!eigeneKz(p)) return null;
     const r = { kontakte: 0, kunden: 0 }; const st = [...(pt.kids[p.id] || [])];
@@ -3231,9 +4133,13 @@
   const teamGroesse = p => { let n = 0; const st = [...(pt.kids[p.id] || [])]; while (st.length) { const x = st.pop(); if (x.status !== 'deaktiviert') n++; st.push(...(pt.kids[x.id] || [])); } return n; };
 
   async function ptLaden() {
-    const [list, st, me, kz] = await Promise.all([api.call('partners'), stufenCache ? Promise.resolve(stufenCache) : api.call('stufen'), api.call('me'),
-      api.call('partnerKennzahlen').catch(() => null)]); // ohne Migration 0006 einfach keine Zahlen
+    const kw = isoWeek(new Date()); // 0.18: laufende Kalenderwoche
+    const [list, st, me, kz, wo] = await Promise.all([api.call('partners'), stufenCache ? Promise.resolve(stufenCache) : api.call('stufen'), api.call('me'),
+      api.call('partnerKennzahlen').catch(() => null), // ohne Migration 0006 einfach keine Zahlen
+      api.call('partnerWoche', kw.year, kw.week).catch(() => null)]); // ohne Migration 0008 einfach keine Wochen-Anzeige
     stufenCache = st; pt.list = list || []; pt.me = me;
+    pt.kw = kw;
+    pt.woche = Array.isArray(wo) ? Object.fromEntries(wo.map(r => [r.partner_id, { stunden: +r.stunden || 0, termine: +r.termine || 0, ok: +r.stattgefunden || 0, aus: +r.ausgefallen || 0 }])) : null;
     pt.kz = Array.isArray(kz) ? Object.fromEntries(kz.map(r => [r.partner_id, { kontakte: +r.kontakte || 0, kunden: +r.kunden || 0 }])) : null;
     const merk = p => JSON.stringify([p.bereiche_aus, p.is_admin, p.stufe]);
     const anders = merk(cloud.partner) !== merk(me);
@@ -3363,6 +4269,7 @@
             <span class="pn-sub"><b data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</b> · ${p.zugang_gesperrt && p.status !== 'deaktiviert' ? `<span class="st-gesperrt">🔒 ${esc(t('Zugang gesperrt', 'доступ отключён'))}</span>` : `<span class="st-${esc(p.status)}">${esc(t(st[0], st[1]))}</span>`}</span></span>
           ${n ? `<span class="pn-anz${zu ? ' zu' : ''}" data-tip="${esc(t(`Partner darunter: ${direkt} direkt, ${n} insgesamt`, `Партнёров ниже: ${direkt} напрямую, всего ${n}`))}"><b>${n}</b><small>${esc(t('im Team', 'в команде'))}</small></span>` : ''}
           ${kzHtml(p, n, ctx)}
+          ${wocheHtml(p, ctx)}
           ${darfZiehen(p) ? '<span class="grip" data-grip title="⠿">⠿</span>' : ''}
         </div>
         ${kids.length && !zu ? `<ul class="tkids">${kids.map(knoten).join('')}</ul>` : ''}
@@ -3382,6 +4289,13 @@
     const n = pt.sel && document.querySelector(`#pTree .pnode[data-id="${pt.sel}"]`); if (n) n.classList.add('sel');
   }
 
+  function wocheHtml(p, ctx) {
+    const w = !ctx && eigeneWoche(p); if (!w) return '';
+    const tip = `${t('Wochenplan', 'Wochenplan')} ${kwKurz()}: ${wocheText(w)}`;
+    return w.stunden
+      ? `<span class="pn-anz kz wo" data-kz="woche" data-tip="${esc(tip)}"><b>${w.termine}</b><small>${esc(t('Termine', 'встреч'))} ${esc(kwKurz())}</small></span>`
+      : `<span class="pn-anz kz wo leer" data-kz="woche" data-tip="${esc(tip)}"><b>–</b><small>${esc(kwKurz())} ${esc(t('leer', 'пусто'))}</small></span>`;
+  }
   function kzHtml(p, n, ctx) {
     const e = !ctx && eigeneKz(p); if (!e) return '';
     const tk = n ? teamKz(p) : null;
@@ -3526,6 +4440,7 @@
       ${ctx ? '' : `<dt>${L('Team', 'Команда')}</dt><dd>${esc(t(`${direkt} direkt, ${alle} insgesamt`, `${direkt} напрямую, всего ${alle}`))}</dd>
       ${eigeneKz(p) ? `${alle ? `<dt>${L('Potenzial Team', 'Потенциал команды')}</dt><dd>${esc(t(`${teamKz(p).kontakte} Kontakte, ${teamKz(p).kunden} Kunden (ohne eigene)`, `контактов ${teamKz(p).kontakte}, клиентов ${teamKz(p).kunden} (без своих)`))}</dd>` : ''}
       <dt>${L('Eigene', 'Свои')}</dt><dd>${esc(t(`${eigeneKz(p).kontakte} Kontakte, ${eigeneKz(p).kunden} Kunden`, `контактов ${eigeneKz(p).kontakte}, клиентов ${eigeneKz(p).kunden}`))}</dd>` : ''}
+      ${eigeneWoche(p) ? `<dt>${L('Wochenplan', 'Wochenplan')} ${esc(kwKurz())}</dt><dd${eigeneWoche(p).stunden ? '' : ' class="pp-woche-leer"'}>${esc(wocheText(eigeneWoche(p)))}</dd>` : ''}
       <dt>${L('Synchronisiert', 'Синхронизация')}</dt><dd>${esc(fmtDT(p.letzte_sync))}</dd>`}
     </dl>`);
     // Kundendaten des Partners (nur eigenes Team; ändern nur direkter Betreuer mit Erlaubnis)
@@ -3731,7 +4646,7 @@
     busy(btn, true);
     if (ansicht) { try { await api.call('ansichtEnde', false); } catch (e) { toast(errText(e)); busy(btn, false); return; } }
     try { await api.call('ansicht', p.id, edit); } catch (e) { toast(errText(e)); busy(btn, false); ansicht = null; ansichtLeiste(); return; }
-    ansicht = { id: p.id, name: pname(p), edit };
+    ansicht = { id: p.id, name: pname(p), edit }; terminMapDa = false;
     if ($('#modal .pp')) closeModal();
     ansichtLeiste(); state.view = 'kontakte'; await render(); $('#main').scrollTop = 0;
     toast(edit ? t(`Daten von ${pname(p)} geöffnet`, `Открыты данные: ${pname(p)}`) : t(`Daten von ${pname(p)} (nur ansehen)`, `Данные: ${pname(p)} (только просмотр)`));
@@ -3746,7 +4661,7 @@
       } else toast(errText(e));
       return;
     }
-    ansicht = null; ansichtLeiste(); state.view = 'partner'; await render();
+    ansicht = null; terminMapDa = false; ansichtLeiste(); state.view = 'partner'; await render();
   }
   function ansichtLeiste() {
     document.body.classList.toggle('nurlesen', !!(ansicht && !ansicht.edit));
@@ -4014,6 +4929,7 @@
     try {
       try { const l = localStorage.getItem(LS('lang')); if (l === 'de' || l === 'ru') lang = l; const th = localStorage.getItem(LS('theme')); if (th === 'light' || th === 'dark') theme = th; } catch (e) { /* */ }
       applyTheme();
+      document.body.classList.toggle('seite-zu', seiteZu());
       api = await makeApi();
       const st = await call('getSettings');
       if (st.lang === 'de' || st.lang === 'ru') lang = st.lang;

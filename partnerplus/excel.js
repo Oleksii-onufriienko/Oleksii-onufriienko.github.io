@@ -25,9 +25,10 @@
     head(ws);
 
     ws = wb.addWorksheet('Umsatzplanung');
-    ws.columns = ['Monat', 'Kunde', 'Policiert', 'Pot.', 'Produkte policiert', 'Produkte Pot.'].map((h, i) => ({ header: h, width: i < 4 ? 18 : 40 }));
+    ws.columns = ['Monat', 'Kunde', 'Policiert', 'Pot.', 'Produkte policiert', 'Produkte Pot.', 'Art'].map((h, i) => ({ header: h, width: i < 4 || i === 6 ? 18 : 40 }));
+    const uArt = { neu: 'Neukunde', service: 'Service' }; // 0.18
     const liste = o => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(', ');
-    for (const u of core.listUmsatz(year)) { const p = Core.umsatzProdukte(u); ws.addRow([Core.monthName(u.month), u.kunde, u.policiert, u.pot, liste(p.pol), liste(p.pot)]); }
+    for (const u of core.listUmsatz(year)) { const p = Core.umsatzProdukte(u); ws.addRow([Core.monthName(u.month), u.kunde, u.policiert, u.pot, liste(p.pol), liste(p.pot), uArt[u.art] || '']); }
     head(ws);
 
 
@@ -36,9 +37,10 @@
     if (wp.length) {
       const DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
       ws = wb.addWorksheet('Wochenplan');
-      ws.columns = ['KW', 'Tag', 'Zeit', 'Block', 'Text', 'Kommentar', 'Art'].map(h => ({ header: h, width: h === 'Kommentar' ? 40 : h === 'Art' ? 30 : 16 }));
+      ws.columns = ['KW', 'Tag', 'Zeit', 'Block', 'Text', 'Kommentar', 'Art', 'Ergebnis'].map(h => ({ header: h, width: h === 'Kommentar' ? 40 : h === 'Art' ? 30 : 16 }));
+      const erg = { ok: 'stattgefunden', aus: 'ausgefallen' }; // 0.18: Ergebnis eines Termins
       const art = v => (Core.TERMIN_OPTIONEN || []).filter(o => String(v || '').split(',').includes(o.key)).map(o => o.label).join(', '); // 0.16: BIS, Analyse …
-      for (const r of wp) ws.addRow([r.week, DAYS[r.day], Core.wpSlotZeit(r.slot), r.kind, r.text, r.comment, art(r.optionen)]); // 0.15: auch Viertelstunden
+      for (const r of wp) ws.addRow([r.week, DAYS[r.day], Core.wpSlotZeit(r.slot), r.kind, r.text, r.comment, art(r.optionen), r.kind === 'termine' ? (erg[r.status] || '') : '']); // 0.15: auch Viertelstunden
       head(ws);
     }
     return wb;

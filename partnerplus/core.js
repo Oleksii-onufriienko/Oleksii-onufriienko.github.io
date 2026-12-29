@@ -12,8 +12,16 @@
     { group: 'Bank & Bausparen / Wohnen', ru: 'Банк, стройсбережения, жильё', items: ['Depot', 'Sparplan', 'Gold', 'Konto', 'Sparbuch AK', 'Privatkredit', 'Baufi', 'Bausparen'] },
     { group: 'Sach (Privat)', ru: 'Имущество (частное)', items: ['VSP', 'KFZ', 'Young & Drive', 'Young & Home', 'Young & Life', 'Wohngebäude', 'Rechtsschutz'] },
     { group: 'Sach (Firmen)', ru: 'Имущество (фирмы)', items: ['B-Haftpflicht', 'Inhaltsvers.', 'GKM', 'Firmen-RS'] },
+    // 0.17: Kooperationspartner (Wunsch Oleksii 27.12.2026) – je Firma eine eigene Spalte im Kundenbestand.
+    // koop: in der Umsatzplanung stehen sie zusammen in einer Karte; die Beispieldaten bleiben ohne sie (gleiche Zufallsfolge wie bisher).
+    { group: 'Enpal', ru: 'Enpal', koop: true, items: ['Enpal WP', 'Enpal PV'] },
+    { group: 'Falc', ru: 'Falc', koop: true, items: ['Falc Immobilie', 'Falc Vermögen'] },
+    { group: 'PlanetHome', ru: 'PlanetHome', koop: true, items: ['PlanetHome Immobilie'] },
+    { group: 'FK', ru: 'FK', koop: true, items: ['FK - BKV'] },
+    { group: 'Teleson', ru: 'Teleson', koop: true, items: ['Teleson Strom', 'Teleson Gas'] },
   ];
   const PRODUCTS = PRODUCT_GROUPS.flatMap(g => g.items);
+  const PRODUCTS_DEMO = PRODUCT_GROUPS.filter(g => !g.koop).flatMap(g => g.items);
 
   const SELEKTION = [
     { key: 'R', color: '#e03131', label: 'Heißer Kontakt', ru: 'Горячий контакт' },
@@ -238,14 +246,25 @@
     `ALTER TABLE wochenplan ADD COLUMN contact_uid TEXT NOT NULL DEFAULT '';`,
     // v10 – Termin-Optionen im Wochenplan (0.16): „bis,analyse,beratung,service“ (nur bei kind = 'termine')
     `ALTER TABLE wochenplan ADD COLUMN optionen TEXT NOT NULL DEFAULT '';`,
-    // v11, v12 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
+    // v11 – 0.18 (Wünsche Oleksii 27.12.2026): Umsatz-Zeile mit Kontakt verknüpft (contact_uid) und als Neukunde/Service
+    // gekennzeichnet (art: 'neu' | 'service' | ''); Termin im Wochenplan: status 'ok' = stattgefunden, 'aus' = ausgefallen.
+    // Nur neue Spalten mit Standardwert – vorhandene Zeilen bleiben, wie sie sind (und wandern nicht in den Ausgangskorb).
+    `ALTER TABLE umsatz ADD COLUMN contact_uid TEXT NOT NULL DEFAULT '';
+    ALTER TABLE umsatz ADD COLUMN art TEXT NOT NULL DEFAULT '';
+    ALTER TABLE wochenplan ADD COLUMN status TEXT NOT NULL DEFAULT '';`,
+    // v12 – 0.19 (Wünsche Oleksii 27.12.2026): Umsatz-Zeile, die ein Termin im Wochenplan (Analyse / Beratung / Service)
+    // von selbst angelegt hat, bekommt quelle = 'termin'. Nur so eine Zeile darf wieder verschwinden, wenn der Termin
+    // wegfällt und noch nichts eingetragen ist. Neue Spalte mit Standardwert – vorhandene Zeilen bleiben, wie sie sind.
+    `ALTER TABLE umsatz ADD COLUMN quelle TEXT NOT NULL DEFAULT '';`,
+    // v13, v14 … hier anhängen (z. B. ALTER TABLE contacts ADD COLUMN …)
   ];
 
   const CONTACT_FIELDS = ['name', 'selektion', 'alter_', 'beruf', 'taetigkeit', 'bezug', 'eigenkontakt', 'empf_von', 'lp', 'kinder', 'telefon', 'kundenseminar', 'pot_bis', 'bis', 'efs', 'kunde', 'vm', 'vip', 'bemerkungen', 'bis_datum', 'bis_ort'];
   const KINFO_FIELDS = ['vm_name', 'letzter', 'naechster', 'grund', 'empf_kunden', 'empf_partner', 'empf_vip'];
   const GAST_FIELDS = ['datum', 'bis', 'efs', 'berufsstart', 'gespraech_eltern', 'bereits_kunde', 'eigene_ffg', 'kunde_geworden', 'empfehlungen', 'vip_kunde'];
   const FFG_FIELDS = ['angerufen', 'termin', 'ffg_done', 'notiz'];
-  const UMSATZ_FIELDS = ['kunde', 'policiert', 'pot', 'month', 'year', 'produkte'];
+  const UMSATZ_FIELDS = ['kunde', 'policiert', 'pot', 'month', 'year', 'produkte', 'contact_uid', 'art', 'quelle'];
+  const UMSATZ_ART = ['neu', 'service']; // 0.18: Neukunde oder Service (Bestandskunde); '' = keine Angabe
   /** Produkte einer Umsatz-Zeile lesen: immer { pol: {Produkt: KE}, pot: {…} } (nur Werte > 0) */
   function umsatzProdukte(u) {
     let o = null;
@@ -317,6 +336,8 @@
   };
   Core.prototype.saveContact = function (c) {
     if (c.alter_ === '') c.alter_ = null;
+    // 0.19 (Wunsch Oleksii 27.12.): wer ein Produkt hat, ist Kunde – das Kreuz bei „Kunde“ lässt sich dann nicht entfernen
+    if (c.id && c.kunde !== undefined && !c.kunde && this.kontaktProdukte(c.id).length) { c = Object.assign({}, c); delete c.kunde; }
     const id = upsert(this, 'contacts', CONTACT_FIELDS, c);
     this.run("UPDATE contacts SET updated_at = datetime('now') WHERE id=?", [id]);
     return this.one('SELECT * FROM contacts WHERE id=?', [id]);
@@ -332,9 +353,22 @@
     return rows.map(r => Object.assign(r, { id: r.id || r.contact_id, products: map[r.id] || [] }));
   };
   Core.prototype.setProduct = function (contactId, product, on) {
-    if (on) this.run('INSERT OR IGNORE INTO kunden_products (contact_id, product) VALUES (?,?)', [contactId, product]);
-    else this.run('DELETE FROM kunden_products WHERE contact_id=? AND product=?', [contactId, product]);
+    if (on) {
+      this.run('INSERT OR IGNORE INTO kunden_products (contact_id, product) VALUES (?,?)', [contactId, product]);
+      // 0.19 (Wunsch Oleksii 27.12.): hat ein Kontakt ein Produkt, ist er Kunde
+      this.run("UPDATE contacts SET kunde=1, updated_at = datetime('now') WHERE id=? AND COALESCE(kunde,0)=0", [contactId]);
+    } else this.run('DELETE FROM kunden_products WHERE contact_id=? AND product=?', [contactId, product]);
     return true;
+  };
+  /** Produkte eines Kontakts (Namen) */
+  Core.prototype.kontaktProdukte = function (contactId) {
+    return this.all('SELECT product FROM kunden_products WHERE contact_id=? ORDER BY product', [contactId]).map(r => r.product);
+  };
+  /** Anzahl Produkte je Kontakt: { contact_id: n } (für die Kundenauswahl) */
+  Core.prototype.produktZahlen = function () {
+    const o = {};
+    for (const r of this.all('SELECT contact_id, COUNT(*) AS n FROM kunden_products GROUP BY contact_id')) o[r.contact_id] = r.n;
+    return o;
   };
   Core.prototype.saveKundenInfo = function (o) {
     this.run('INSERT OR IGNORE INTO kunden_info (contact_id) VALUES (?)', [o.contact_id]);
@@ -372,8 +406,40 @@
   Core.prototype.deleteGast = function (id) { this.run('DELETE FROM bis_gaeste WHERE id=?', [id]); return true; };
 
   // ---------- Potenzial FFG (Monatsliste) ----------
+  /** 0.18.1 (Wunsch Oleksii 27.12.): „Termin“ und „FFG geführt“ ergeben sich von selbst aus dem Wochenplan.
+   *  Ein Termin mit der Art „Analyse“ für den Kontakt zählt als „Termin“; ist er als „hat stattgefunden“ markiert,
+   *  zählt er als „FFG geführt“. Er gehört zur Monatsliste seines Monats – steht der Kontakt dort nicht, zur Liste
+   *  des Vormonats (angerufen am Monatsende, Termin Anfang des nächsten Monats).
+   *  Gespeichert wird dafür nichts: Die Anzeige folgt dem Termin (verschoben, gelöscht, „ausgefallen“ → sie passt sich an),
+   *  von Hand gesetzte Häkchen bleiben unberührt. Ergebnis: Map ffg_plan.id → { termin: 'JJJJ-MM-TT', done: 'JJJJ-MM-TT' | '' } */
+  Core.prototype._ffgAusTerminen = function () {
+    const out = new Map();
+    const rows = this.all("SELECT w.year, w.week, w.day, w.status, c.id AS cid FROM wochenplan w JOIN contacts c ON c.uid = w.contact_uid WHERE w.kind = 'termine' AND w.contact_uid <> '' AND (',' || w.optionen || ',') LIKE '%,analyse,%'");
+    if (!rows.length) return out;
+    const plan = new Map(); // Kontakt|Monat (fortlaufend) → Zeile der Monatsliste
+    for (const f of this.all('SELECT id, year, month, contact_id FROM ffg_plan ORDER BY id DESC')) plan.set(`${f.contact_id}|${f.year * 12 + f.month - 1}`, f.id);
+    for (const r of rows) {
+      if (!(r.day >= 0 && r.day <= 6)) continue;
+      const d = wpDatum(r.year, r.week, r.day), n = d.y * 12 + d.m - 1;
+      const id = plan.get(`${r.cid}|${n}`) || plan.get(`${r.cid}|${n - 1}`); if (!id) continue;
+      const e = out.get(id) || { termin: '', done: '' };
+      if (!e.termin || d.iso < e.termin) e.termin = d.iso;
+      if (r.status === 'ok' && (!e.done || d.iso < e.done)) e.done = d.iso;
+      out.set(id, e);
+    }
+    return out;
+  };
+  /** Monatsliste. termin / ffg_done: von Hand gesetzt ODER aus dem Wochenplan; termin_auto / done_auto: Datum des Termins
+   *  im Wochenplan, aus dem das Häkchen kommt ('' = von Hand oder gar nicht). */
   Core.prototype.listFfg = function (year, month) {
-    return this.all('SELECT f.*, c.name, c.telefon, c.selektion FROM ffg_plan f JOIN contacts c ON c.id=f.contact_id WHERE f.year=? AND f.month=? ORDER BY f.id', [year, month]);
+    const rows = this.all('SELECT f.*, c.name, c.telefon, c.selektion, c.vm AS vm, c.uid AS kuid FROM ffg_plan f JOIN contacts c ON c.id=f.contact_id WHERE f.year=? AND f.month=? ORDER BY f.id', [year, month]);
+    const auto = rows.length ? this._ffgAusTerminen() : null;
+    for (const r of rows) {
+      const a = auto && auto.get(r.id);
+      r.termin_auto = a ? a.termin : ''; r.done_auto = a ? a.done : '';
+      if (a) { r.termin = 1; if (a.done) r.ffg_done = 1; }
+    }
+    return rows;
   };
   Core.prototype.addFfg = function (year, month, ids) {
     for (const id of ids) {
@@ -381,6 +447,21 @@
       if (!ex) this.run('INSERT INTO ffg_plan (year, month, contact_id) VALUES (?,?,?)', [year, month, id]);
     }
     return true;
+  };
+  /** 0.18 (Wunsch Oleksii 27.12.): Kontakte aus der Monatsliste in den nächsten Monat übernehmen (Dezember → Januar des
+   *  Folgejahres). ids: Zeilen aus ffg_plan. Die Zeilen bleiben im alten Monat stehen (die Monatszahlen bleiben ehrlich),
+   *  im neuen Monat beginnt der Kontakt ohne Häkchen, die Notiz kommt mit. Wer dort schon steht, bleibt unverändert. */
+  Core.prototype.addFfgUebertrag = function (ids) {
+    const out = { neu: 0, schon: 0, year: 0, month: 0 };
+    for (const id of ids || []) {
+      const r = this.one('SELECT year, month, contact_id, notiz FROM ffg_plan WHERE id=?', [id]); if (!r) continue;
+      const y = r.month >= 12 ? r.year + 1 : r.year, m = r.month >= 12 ? 1 : r.month + 1;
+      out.year = y; out.month = m;
+      if (this.one('SELECT id FROM ffg_plan WHERE year=? AND month=? AND contact_id=?', [y, m, r.contact_id])) { out.schon++; continue; }
+      this.run('INSERT INTO ffg_plan (year, month, contact_id, notiz) VALUES (?,?,?,?)', [y, m, r.contact_id, r.notiz || '']);
+      out.neu++;
+    }
+    return out;
   };
   Core.prototype.saveFfg = function (f) { upsert(this, 'ffg_plan', FFG_FIELDS, f); return true; };
   Core.prototype.deleteFfg = function (id) { this.run('DELETE FROM ffg_plan WHERE id=?', [id]); return true; };
@@ -394,24 +475,114 @@
       const p = umsatzProdukte({ produkte: u.produkte });
       u = Object.assign({}, u, { produkte: Object.keys(p.pol).length || Object.keys(p.pot).length ? JSON.stringify(p) : '' });
     }
+    if (u.art !== undefined) u = Object.assign({}, u, { art: UMSATZ_ART.includes(u.art) ? u.art : '' });
+    if (u.contact_uid !== undefined) u = Object.assign({}, u, { contact_uid: String(u.contact_uid || '') });
     return upsert(this, 'umsatz', UMSATZ_FIELDS, u);
   };
   Core.prototype.deleteUmsatz = function (id) { this.run('DELETE FROM umsatz WHERE id=?', [id]); return true; };
+  const rund2 = v => Math.round((+v || 0) * 100) / 100;
+  /** 0.19 (Wunsch Oleksii 27.12.): Art einer Zeile nach den Daten – hat der Kontakt schon ein Produkt: 'service', sonst 'neu'
+   *  ('' = Kontakt unbekannt) */
+  Core.prototype.umsatzArtFuer = function (uid) {
+    const c = uid ? this.one('SELECT id FROM contacts WHERE uid=?', [uid]) : null; if (!c) return '';
+    return this.one('SELECT 1 AS x FROM kunden_products WHERE contact_id=? LIMIT 1', [c.id]) ? 'service' : 'neu';
+  };
+  /** 0.18: Offenes Potenzial einer Umsatz-Zeile = geplant, aber (noch) nicht policiert – je Produkt und „ohne Produkt“.
+   *  { produkte: {Produkt: KE}, rest: KE ohne Produkt, summe } */
+  function umsatzOffen(u) {
+    const P = umsatzProdukte(u), produkte = {};
+    const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+    for (const [p, v] of Object.entries(P.pot)) { const o = rund2(v - (P.pol[p] || 0)); if (o > 0) produkte[p] = o; }
+    const restPot = Math.max(0, rund2((u.pot || 0) - sum(P.pot))), restPol = Math.max(0, rund2((u.policiert || 0) - sum(P.pol)));
+    const rest = Math.max(0, rund2(restPot - restPol));
+    return { produkte, rest, summe: rund2(sum(produkte) + rest) };
+  }
+  Core.umsatzOffen = umsatzOffen;
+  Core.UMSATZ_ART = UMSATZ_ART;
+  /** 0.18 (Wunsch Oleksii 27.12.): offenes Potenzial der Zeilen ids in den nächsten Monat übertragen.
+   *  Die Zeile behält, was policiert ist; ihr offener Rest wandert in den Folgemonat (Dezember → Januar des nächsten Jahres) –
+   *  dort zur Zeile desselben Kunden (gleiche Verknüpfung oder gleicher Name, gleiche Art), sonst als neue Zeile.
+   *  Die Summe des Potenzials bleibt gleich; nichts wird doppelt gezählt. Gibt { zeilen, ke, year, month } zurück. */
+  Core.prototype.addUmsatzUebertrag = function (ids) {
+    let zeilen = 0, ke = 0, ziel = null;
+    this.db.exec('BEGIN');
+    try {
+      for (const id of ids || []) {
+        const u = this.one('SELECT * FROM umsatz WHERE id=?', [id]); if (!u) continue;
+        const off = umsatzOffen(u); if (!(off.summe > 0)) continue;
+        const ty = u.month === 12 ? u.year + 1 : u.year, tm = u.month === 12 ? 1 : u.month + 1;
+        ziel = { year: ty, month: tm };
+        // Quelle: geplante Produkte um den übertragenen Teil kürzen
+        const P = umsatzProdukte(u), pot = Object.assign({}, P.pot);
+        for (const [p, v] of Object.entries(off.produkte)) { const r = rund2(pot[p] - v); if (r > 0) pot[p] = r; else delete pot[p]; }
+        const neuPot = Math.max(0, rund2((u.pot || 0) - off.summe));
+        if (!(neuPot > 0) && !(u.policiert > 0)) this.run('DELETE FROM umsatz WHERE id=?', [id]); // nichts policiert: die Zeile wandert ganz
+        else this.saveUmsatz({ id, pot: neuPot, produkte: { pol: P.pol, pot } });
+        // Ziel: Zeile desselben Kunden im Folgemonat – sonst neu
+        const name = String(u.kunde || '').trim();
+        const z = (u.contact_uid ? this.one("SELECT * FROM umsatz WHERE year=? AND month=? AND contact_uid=? AND COALESCE(art,'')=? ORDER BY id LIMIT 1", [ty, tm, u.contact_uid, u.art || ''])
+          : name ? this.one("SELECT * FROM umsatz WHERE year=? AND month=? AND COALESCE(contact_uid,'')='' AND lower(trim(kunde))=lower(?) AND COALESCE(art,'')=? ORDER BY id LIMIT 1", [ty, tm, name, u.art || '']) : null);
+        if (z) {
+          const Z = umsatzProdukte(z), zp = Object.assign({}, Z.pot);
+          for (const [p, v] of Object.entries(off.produkte)) zp[p] = rund2((zp[p] || 0) + v);
+          this.saveUmsatz({ id: z.id, pot: rund2((z.pot || 0) + off.summe), produkte: { pol: Z.pol, pot: zp } });
+        } else {
+          this.saveUmsatz({ year: ty, month: tm, kunde: u.kunde || '', contact_uid: u.contact_uid || '', art: u.art || '', policiert: 0, pot: off.summe, produkte: { pol: {}, pot: off.produkte } });
+        }
+        zeilen++; ke = rund2(ke + off.summe);
+      }
+      this.db.exec('COMMIT');
+    } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return Object.assign({ zeilen, ke }, ziel || {});
+  };
+  /** 0.18 (Wunsch Oleksii 27.12.): Umsatz-Zeile ist mit einem Kontakt verknüpft → was policiert ist, steht auch im Kundenbestand:
+   *  der Kontakt wird „Kunde“, die policierten Produkte werden angekreuzt. Es wird nur ergänzt, nie etwas entfernt.
+   *  Gibt { name, produkte: [neu angekreuzt], kundeNeu } zurück – oder null, wenn nichts zu tun war. */
+  Core.prototype.setKundeAusUmsatz = function (id) {
+    const u = this.one('SELECT * FROM umsatz WHERE id=?', [id]);
+    if (!u || !u.contact_uid || !(u.policiert > 0)) return null;
+    const c = this.one('SELECT id, name, kunde FROM contacts WHERE uid=?', [u.contact_uid]); if (!c) return null;
+    const hat = new Set(this.all('SELECT product FROM kunden_products WHERE contact_id=?', [c.id]).map(r => r.product));
+    const neu = Object.keys(umsatzProdukte(u).pol).filter(p => PRODUCTS.includes(p) && !hat.has(p));
+    const kundeNeu = !c.kunde;
+    if (!neu.length && !kundeNeu) return null;
+    if (kundeNeu) this.run("UPDATE contacts SET kunde=1, updated_at = datetime('now') WHERE id=?", [c.id]);
+    for (const p of neu) this.setProduct(c.id, p, true);
+    return { name: c.name, produkte: neu, kundeNeu };
+  };
 
   // ---------- Wochenplan ----------
   Core.prototype.getWeek = function (year, week) {
-    return this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    return this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen, status FROM wochenplan WHERE year=? AND week=?', [year, week]);
   };
-  /** cells: [{day, slot, kind, text, comment, contact_uid, optionen}] – ganz leer löscht die Zelle; contact_uid/optionen nur bei Terminen */
+  /** cells: [{day, slot, kind, text, comment, contact_uid, optionen, status}] – ganz leer löscht die Zelle; contact_uid/optionen/status nur bei Terminen */
   Core.prototype.setSlots = function (year, week, cells) {
+    // 0.19: Sperre für Termine, die mehr als 7 Tage zurückliegen (wie setUnits) – hier je gespeichertem Feld
+    const vorhSlot = {};
+    for (const x of this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen, status FROM wochenplan WHERE year=? AND week=?', [year, week])) vorhSlot[`${x.day}-${x.slot}`] = wpZelle(x);
+    for (const c of cells) {
+      if (!(c.day >= 0 && c.day <= 6) || !wpGesperrt(wpDatum(year, week, c.day).iso)) continue;
+      const alt = vorhSlot[`${c.day}-${c.slot}`] || null, neu = (!c.kind && !c.text && !c.comment) ? null : wpZelle(c);
+      if (!wpSperreOk(alt, neu)) throw wpSperrFehler();
+    }
+    const vorher = this._terminMonate();
     for (const c of cells) {
       if (!c.kind && !c.text && !c.comment) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, c.day, c.slot]);
-      else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen',
-        [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '', c.kind === 'termine' ? (c.contact_uid || '') : '', c.kind === 'termine' ? wpOptionen(c.optionen) : '']);
+      else this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen, status) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen, status=excluded.status',
+        [year, week, c.day, c.slot, c.kind || '', c.text || '', c.comment || '', c.kind === 'termine' ? (c.contact_uid || '') : '', c.kind === 'termine' ? wpOptionen(c.optionen) : '', c.kind === 'termine' ? wpStatus(c.status) : '']);
     }
+    this._umsatzAusTerminen(vorher);
     return true;
   };
-  Core.prototype.clearWeek = function (year, week) { this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]); return true; };
+  Core.prototype.clearWeek = function (year, week) {
+    // 0.19: Termine, die mehr als 7 Tage zurückliegen, bleiben stehen – die Woche lässt sich dann nicht leeren
+    const tage = this.getWeekUnits(year, week);
+    for (let d = 0; d < 7; d++) if (wpGesperrt(wpDatum(year, week, d).iso) && tage[d].some(z => z && z.kind === 'termine')) throw wpSperrFehler();
+    const vorher = this._terminMonate();
+    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    this._umsatzAusTerminen(vorher);
+    return true;
+  };
 
   // ---------- Wochenplan in Viertelstunden (0.15) ----------
   // Ein Tag hat 46 Einheiten: 0 = „vor 09:00“, 1–44 = 09:00–19:45 je 15 Minuten, 45 = „nach 20:00“.
@@ -432,7 +603,41 @@
   }
   Core.TERMIN_OPTIONEN = TERMIN_OPTIONEN;
   Core.wpOptionen = wpOptionen;
+  // 0.18: Ergebnis eines vergangenen Termins – 'ok' = stattgefunden, 'aus' = ausgefallen, '' = keine Angabe
+  const wpStatus = v => (v === 'ok' || v === 'aus' ? v : '');
+  Core.wpStatus = wpStatus;
   const wpStunde = u => (u <= 0 ? 0 : u >= 45 ? 12 : 1 + Math.floor((u - 1) / 4));
+  /** Datum eines Wochenplan-Tages (ISO-Woche, day 0 = Montag): { y, m, d, iso: 'JJJJ-MM-TT' } */
+  function wpDatum(year, week, day) {
+    const jan4 = new Date(Date.UTC(year, 0, 4)), wt = jan4.getUTCDay() || 7;
+    const x = new Date(jan4); x.setUTCDate(jan4.getUTCDate() - wt + 1 + (week - 1) * 7 + day);
+    return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate(), iso: x.toISOString().slice(0, 10) };
+  }
+  Core.wpDatum = wpDatum;
+  // ---------- 0.19 (Wunsch Oleksii 27.12.): Termine, die mehr als 7 Tage zurückliegen ----------
+  // Solche Termine lassen sich nicht mehr anlegen, ändern, verschieben oder löschen – nur die Angabe
+  // „stattgefunden / ausgefallen“ (status) darf sich noch ändern. Andere Blöcke (Sport, Büro …) sind nicht gesperrt,
+  // dürfen einen gesperrten Termin aber nicht überschreiben. Die Synchronisation schreibt direkt und ist nicht betroffen.
+  const WP_SPERRE_TAGE = 7;
+  const isoLokal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  /** heutiger Tag (Ortszeit) als JJJJ-MM-TT; für Tests über Core.heuteFest einstellbar */
+  Core.heuteFest = '';
+  Core.heute = () => Core.heuteFest || isoLokal(new Date());
+  /** frühester Tag, an dem Termine noch geändert werden dürfen (heute minus 7 Tage) */
+  Core.wpGrenze = function (heute) {
+    const [y, m, d] = String(heute || Core.heute()).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - WP_SPERRE_TAGE)).toISOString().slice(0, 10);
+  };
+  const wpGesperrt = (iso, heute) => iso < Core.wpGrenze(heute);
+  Core.wpGesperrt = wpGesperrt;
+  Core.WP_SPERRE_TAGE = WP_SPERRE_TAGE;
+  const wpSperrFehler = () => Object.assign(new Error('wp_gesperrt'), { code: 'wp_gesperrt' });
+  /** Änderung alt → neu an einem gesperrten Tag erlaubt? (kein Termin betroffen, oder nur sein status ändert sich) */
+  const wpSperreOk = (alt, neu) => {
+    const tA = !!alt && alt.kind === 'termine', tN = !!neu && neu.kind === 'termine';
+    if (!tA && !tN) return true;
+    return tA && tN && alt.text === neu.text && alt.comment === neu.comment && alt.contact_uid === neu.contact_uid && (alt.optionen || '') === (neu.optionen || '');
+  };
   const wpViertelSlot = u => WP_Q + 540 + (u - 1) * 15;
   /** Einheiten, die ein gespeichertes Feld abdeckt */
   function wpSlotEinheiten(slot) {
@@ -444,8 +649,8 @@
     if (m >= 0 && m < 660 && m % 15 === 0) return [1 + m / 15];
     return [];
   }
-  const wpZelle = r => ({ kind: r.kind || '', text: r.text || '', comment: r.comment || '', contact_uid: r.kind === 'termine' ? (r.contact_uid || '') : '', optionen: r.kind === 'termine' ? wpOptionen(r.optionen) : '' });
-  const wpGleich = (a, b) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.text === b.text && a.comment === b.comment && a.contact_uid === b.contact_uid && (a.optionen || '') === (b.optionen || ''));
+  const wpZelle = r => ({ kind: r.kind || '', text: r.text || '', comment: r.comment || '', contact_uid: r.kind === 'termine' ? (r.contact_uid || '') : '', optionen: r.kind === 'termine' ? wpOptionen(r.optionen) : '', status: r.kind === 'termine' ? wpStatus(r.status) : '' });
+  const wpGleich = (a, b) => (!a && !b) || (!!a && !!b && a.kind === b.kind && a.text === b.text && a.comment === b.comment && a.contact_uid === b.contact_uid && (a.optionen || '') === (b.optionen || '') && (a.status || '') === (b.status || ''));
   /** Zeit eines gespeicherten Feldes als Text (für Excel): „10:00“, „10:15–10:30“, „Vor 09:00“ … */
   Core.wpSlotZeit = function (slot) {
     const SL = ['Vor 09:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', 'Nach 20:00'];
@@ -457,7 +662,7 @@
   /** Woche als 7 Tage × 46 Einheiten (null = leer). Viertel gehen vor ganzen Stunden (falls beides da ist). */
   Core.prototype.getWeekUnits = function (year, week) {
     const tage = Array.from({ length: 7 }, () => Array(WP_U).fill(null));
-    const rows = this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE year=? AND week=? ORDER BY slot', [year, week]);
+    const rows = this.all('SELECT day, slot, kind, text, comment, contact_uid, optionen, status FROM wochenplan WHERE year=? AND week=? ORDER BY slot', [year, week]);
     for (const r of rows) {
       if (!(r.day >= 0 && r.day <= 6)) continue;
       const z = wpZelle(r);
@@ -468,7 +673,7 @@
   /** Eine Stunde (r = 0–12) eines Tages aus den Einheiten speichern: ganz oder in Vierteln; Unverändertes bleibt unberührt. */
   Core.prototype._wpStunde = function (year, week, d, r, einheiten) {
     const vorh = {};
-    for (const x of this.all('SELECT slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE year=? AND week=? AND day=?', [year, week, d])) vorh[x.slot] = wpZelle(x);
+    for (const x of this.all('SELECT slot, kind, text, comment, contact_uid, optionen, status FROM wochenplan WHERE year=? AND week=? AND day=?', [year, week, d])) vorh[x.slot] = wpZelle(x);
     const soll = {}; // slot → Zelle
     if (r === 0 || r === 12) { const z = einheiten[r === 0 ? 0 : 45]; if (z) soll[r] = z; }
     else {
@@ -481,37 +686,223 @@
       const z = soll[s], v = vorh[s];
       if (!z) { if (v) this.run('DELETE FROM wochenplan WHERE year=? AND week=? AND day=? AND slot=?', [year, week, d, s]); continue; }
       if (v && wpGleich(v, z)) continue;
-      this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen',
-        [year, week, d, s, z.kind, z.text, z.comment, z.contact_uid, z.optionen || '']);
+      this.run('INSERT INTO wochenplan (year, week, day, slot, kind, text, comment, contact_uid, optionen, status) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(year, week, day, slot) DO UPDATE SET kind=excluded.kind, text=excluded.text, comment=excluded.comment, contact_uid=excluded.contact_uid, optionen=excluded.optionen, status=excluded.status',
+        [year, week, d, s, z.kind, z.text, z.comment, z.contact_uid, z.optionen || '', z.status || '']);
     }
   };
-  /** Einheiten setzen: cells [{day, u, kind, text, comment, contact_uid, optionen}] – ganz leer = löschen */
+  /** Einheiten setzen: cells [{day, u, kind, text, comment, contact_uid, optionen, status}] – ganz leer = löschen */
   Core.prototype.setUnits = function (year, week, cells) {
     const tage = this.getWeekUnits(year, week), betroffen = new Set();
+    const sperre = Array.from({ length: 7 }, (_, d) => wpGesperrt(wpDatum(year, week, d).iso));
+    // erst prüfen, dann schreiben: bei einem gesperrten Termin wird gar nichts geändert
+    for (const c of cells || []) {
+      if (!(c.day >= 0 && c.day <= 6 && c.u >= 0 && c.u < WP_U) || !sperre[c.day]) continue;
+      if (!wpSperreOk(tage[c.day][c.u], (!c.kind && !c.text && !c.comment) ? null : wpZelle(c))) throw wpSperrFehler();
+    }
+    const vorher = this._terminMonate();
     for (const c of cells || []) {
       if (!(c.day >= 0 && c.day <= 6 && c.u >= 0 && c.u < WP_U)) continue;
       tage[c.day][c.u] = (!c.kind && !c.text && !c.comment) ? null : wpZelle(c);
       betroffen.add(c.day * 100 + wpStunde(c.u));
     }
     for (const k of betroffen) this._wpStunde(year, week, Math.floor(k / 100), k % 100, tage[Math.floor(k / 100)]);
+    this._umsatzAusTerminen(vorher);
     return true;
+  };
+  /** 0.19.1: mehrere Wochen in einem Schritt (Termin wandert in eine andere Woche): schritte = [[year, week, cells], …].
+   *  Ganz oder gar nicht; die Umsatzplanung wird erst am Ende angeglichen – so erkennt sie den Monatswechsel als Umzug. */
+  Core.prototype.setUnitsMehr = function (schritte) {
+    const vorher = this._terminMonate(), pause = this._umsatzPause;
+    this.run('SAVEPOINT wp_mehr');
+    this._umsatzPause = true;
+    try { for (const s of schritte || []) this.setUnits(s[0], s[1], s[2]); }
+    catch (e) { this._umsatzPause = pause; this.run('ROLLBACK TO wp_mehr'); this.run('RELEASE wp_mehr'); throw e; }
+    this._umsatzPause = pause;
+    this._umsatzAusTerminen(vorher);
+    this.run('RELEASE wp_mehr');
+    return true;
+  };
+  /** 0.19.1: Probelauf – was würden diese Schritte in der Umsatzplanung verschieben? Es wird nichts gespeichert.
+   *  Gibt die Wechsel zurück (siehe _umsatzWechsel), [] = kein Kunde wechselt den Monat. */
+  Core.prototype.umsatzWechselPruefen = function (schritte) {
+    const vorher = this._terminMonate(), pause = this._umsatzPause;
+    let nachher = vorher;
+    this.run('SAVEPOINT wp_probe');
+    this._umsatzPause = true;
+    try { for (const s of schritte || []) this.setUnits(s[0], s[1], s[2]); nachher = this._terminMonate(); }
+    finally { this._umsatzPause = pause; this.run('ROLLBACK TO wp_probe'); this.run('RELEASE wp_probe'); }
+    return this._umsatzWechsel(vorher, nachher).map(w => { const o = Object.assign({}, w); delete o.ids; return o; });
+  };
+  /** 0.20 (Wunsch Oleksii 28.12.): eine Woche in eine andere kopieren – alles außer Terminen mit Kunden.
+   *  quelle, ziel: 7 × 46 Einheiten (getWeekUnits). Kopiert werden alle Einträge mit Text und Kommentar; ein Termin ohne Kunden
+   *  kommt als freier „Termin“ mit (ohne Art – BIS_G, Analyse, Beratung, Service gehören zu einem Kunden – und ohne Ergebnis).
+   *  Termine mit Kunden der Quelle bleiben weg; Termine mit Kunden, die in der Zielwoche schon stehen, bleiben, wie sie sind.
+   *  Ergebnis: { tage (für setWeekReplace), ohne: nicht kopierte Termine, bleiben: Termine der Zielwoche, die stehen bleiben
+   *  (je { day, von, bis, text, contact_uid, optionen }), kopiert: Zahl der kopierten Einheiten, ersetzt: Zahl der Einheiten
+   *  der Zielwoche, die dabei verschwinden oder überschrieben werden } */
+  Core.wpKopie = function (quelle, ziel) {
+    const leer = z => !z || (!z.kind && !z.text && !z.comment);
+    const mitKunde = z => !!z && z.kind === 'termine' && !!z.contact_uid;
+    const bloecke = (tage, d, liste) => {
+      let l = null;
+      for (let u = 0; u < WP_U; u++) {
+        const z = tage[d] && tage[d][u];
+        if (!mitKunde(z)) { l = null; continue; }
+        // „Vor 09:00“ (0) und „Nach 20:00“ (45) sind eigene Felder; sonst gehören gleiche Viertelstunden hintereinander zusammen
+        if (l && u !== 45 && l.bis === u - 1 && l.von !== 0 && l.contact_uid === z.contact_uid && l.comment === (z.comment || '')) { l.bis = u; continue; }
+        l = { day: d, von: u, bis: u, text: z.text || '', contact_uid: z.contact_uid, optionen: wpOptionen(z.optionen), comment: z.comment || '' };
+        liste.push(l);
+      }
+    };
+    const tage = [], ohne = [], bleiben = [];
+    let kopiert = 0, ersetzt = 0;
+    for (let d = 0; d < 7; d++) {
+      bloecke(quelle || [], d, ohne); bloecke(ziel || [], d, bleiben);
+      const tag = [];
+      for (let u = 0; u < WP_U; u++) {
+        const q = quelle && quelle[d] && quelle[d][u], zz = ziel && ziel[d] && ziel[d][u];
+        if (mitKunde(zz)) { tag.push(wpZelle(zz)); continue; } // steht schon in der Zielwoche: bleibt
+        const neu = leer(q) || mitKunde(q) ? null : wpZelle({ kind: q.kind, text: q.text, comment: q.comment });
+        if (neu) kopiert++;
+        if (!leer(zz) && !wpGleich(wpZelle(zz), neu)) ersetzt++;
+        tag.push(neu);
+      }
+      tage.push(tag);
+    }
+    const kurz = l => l.map(x => ({ day: x.day, von: x.von, bis: x.bis, text: x.text, contact_uid: x.contact_uid, optionen: x.optionen }));
+    return { tage, ohne: kurz(ohne), bleiben: kurz(bleiben), kopiert, ersetzt };
   };
   /** Ganze Woche ersetzen (Vorwoche kopieren, Beispielwoche): tage = 7 × 46 Einheiten */
   Core.prototype.setWeekReplace = function (year, week, tage) {
-    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    const neu = Array.from({ length: 7 }, (_, d) => Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; }));
+    // 0.19: gesperrte Termine (älter als 7 Tage) dürfen dabei weder verschwinden noch entstehen
+    const alt = this.getWeekUnits(year, week);
     for (let d = 0; d < 7; d++) {
-      const e = Array.from({ length: WP_U }, (_, u) => { const z = tage[d] && tage[d][u]; return z && (z.kind || z.text || z.comment) ? wpZelle(z) : null; });
-      for (let r = 0; r <= 12; r++) this._wpStunde(year, week, d, r, e);
+      if (!wpGesperrt(wpDatum(year, week, d).iso)) continue;
+      for (let u = 0; u < WP_U; u++) if (!wpSperreOk(alt[d][u], neu[d][u])) throw wpSperrFehler();
     }
+    const vorher = this._terminMonate();
+    this.run('DELETE FROM wochenplan WHERE year=? AND week=?', [year, week]);
+    for (let d = 0; d < 7; d++) for (let r = 0; r <= 12; r++) this._wpStunde(year, week, d, r, neu[d]);
+    this._umsatzAusTerminen(vorher);
     return true;
+  };
+  // ---------- 0.19 (Wunsch Oleksii 27.12.): Termin mit Analyse / Beratung / Service → Zeile in der Umsatzplanung ----------
+  // Sobald es für einen eigenen Kontakt in einem Monat den ersten solchen Termin gibt, bekommt der Kontakt in diesem Monat
+  // eine Zeile in der Umsatzplanung (verknüpft; Art: hat er schon Produkte → Service, sonst Neu). Steht er dort schon,
+  // passiert nichts. Fällt der letzte solche Termin des Monats weg (gelöscht, verschoben, Art abgewählt), verschwindet die
+  // Zeile wieder – aber nur, wenn sie von selbst entstanden ist (quelle = 'termin') und noch nichts eingetragen wurde.
+  const WP_UMSATZ_OPT = ['analyse', 'beratung', 'service'];
+  Core.WP_UMSATZ_OPT = WP_UMSATZ_OPT;
+  /** Kontakt und Monat mit mindestens einem solchen Termin: Set aus 'uid|JJJJ|M' */
+  Core.prototype._terminMonate = function () {
+    const out = new Set();
+    out.menge = new Map(); // 0.19.1: 'uid|JJJJ|M' → Viertelstunden solcher Termine (daran ist ein Umzug in einen Monat zu erkennen, in dem der Kunde schon einen Termin hat)
+    for (const r of this.all("SELECT year, week, day, slot, contact_uid, optionen FROM wochenplan WHERE kind = 'termine' AND contact_uid <> '' AND optionen <> ''")) {
+      if (!(r.day >= 0 && r.day <= 6)) continue;
+      const o = wpOptionen(r.optionen).split(',');
+      if (!WP_UMSATZ_OPT.some(k => o.includes(k))) continue;
+      const d = wpDatum(r.year, r.week, r.day), k = `${r.contact_uid}|${d.y}|${d.m}`;
+      out.add(k);
+      out.menge.set(k, (out.menge.get(k) || 0) + wpSlotEinheiten(r.slot).length);
+    }
+    return out;
+  };
+  /** 0.19.1 (Wunsch Oleksii 28.12.): Ein Termin wechselt den Monat → die Zeile des Kunden zieht mit um.
+   *  Aus „vorher / nachher“ (je _terminMonate()) die Wechsel je Kontakt: ein Monat fällt weg, in einem anderen kommt
+   *  Termin-Zeit dazu – auch wenn der Kunde dort schon einen Termin hat (mehrere: der Reihe nach gepaart).
+   *  Nur wo der Kunde im alten Monat eine Zeile hat.
+   *  [{ uid, name, vonYear, vonMonth, nachYear, nachMonth, zeilen, ids, policiert, pot, leer, zielDa }] */
+  Core.prototype._umsatzWechsel = function (vorher, nachher) {
+    const weg = {}, neu = {};
+    const teil = (k, o) => { const [uid, y, m] = k.split('|'); (o[uid] = o[uid] || []).push({ y: +y, m: +m }); };
+    const zahl = (s, k) => (s.menge ? s.menge.get(k) || 0 : s.has(k) ? 1 : 0);
+    for (const k of vorher) if (!nachher.has(k)) teil(k, weg);
+    for (const k of nachher) if (zahl(nachher, k) > zahl(vorher, k)) teil(k, neu);
+    const ord = (a, b) => a.y - b.y || a.m - b.m, out = [];
+    for (const uid of Object.keys(weg)) {
+      if (!neu[uid]) continue;
+      const c = this.one('SELECT name FROM contacts WHERE uid=?', [uid]); if (!c) continue; // nur eigene Kontakte
+      const a = weg[uid].sort(ord), b = neu[uid].sort(ord);
+      for (let i = 0; i < Math.min(a.length, b.length); i++) {
+        const rows = this.all('SELECT id, policiert, pot, produkte FROM umsatz WHERE year=? AND month=? AND contact_uid=? ORDER BY id', [a[i].y, a[i].m, uid]);
+        if (!rows.length) continue;
+        const pol = rund2(rows.reduce((s, r) => s + (r.policiert || 0), 0)), pot = rund2(rows.reduce((s, r) => s + (r.pot || 0), 0));
+        out.push({ uid, name: String(c.name || '').trim(), vonYear: a[i].y, vonMonth: a[i].m, nachYear: b[i].y, nachMonth: b[i].m, zeilen: rows.length, ids: rows.map(r => r.id),
+          policiert: pol, pot, leer: !pol && !pot && rows.every(r => !r.produkte),
+          zielDa: !!this.one('SELECT id FROM umsatz WHERE year=? AND month=? AND contact_uid=? LIMIT 1', [b[i].y, b[i].m, uid]) });
+      }
+    }
+    return out;
+  };
+  /** Zeilen eines Wechsels in den neuen Monat setzen. Steht der Kunde dort schon (gleiche Art): eine leere Zeile dort weicht,
+   *  sonst werden die Zahlen dazugerechnet – nichts geht verloren, nichts steht doppelt. */
+  Core.prototype._umsatzUmziehen = function (w) {
+    const leer = r => !(r.policiert > 0) && !(r.pot > 0) && !r.produkte;
+    for (const id of w.ids) {
+      const u = this.one('SELECT * FROM umsatz WHERE id=?', [id]); if (!u) continue;
+      const z = this.one("SELECT * FROM umsatz WHERE year=? AND month=? AND contact_uid=? AND COALESCE(art,'')=? ORDER BY id LIMIT 1", [w.nachYear, w.nachMonth, w.uid, u.art || '']);
+      if (z && !leer(z) && !leer(u)) {
+        const U = umsatzProdukte(u), Z = umsatzProdukte(z), pol = Object.assign({}, Z.pol), pot = Object.assign({}, Z.pot);
+        for (const [p, v] of Object.entries(U.pol)) pol[p] = rund2((pol[p] || 0) + v);
+        for (const [p, v] of Object.entries(U.pot)) pot[p] = rund2((pot[p] || 0) + v);
+        this.saveUmsatz({ id: z.id, policiert: rund2((z.policiert || 0) + (u.policiert || 0)), pot: rund2((z.pot || 0) + (u.pot || 0)), produkte: { pol, pot } });
+        this.run('DELETE FROM umsatz WHERE id=?', [id]);
+      } else if (z && leer(u)) this.run('DELETE FROM umsatz WHERE id=?', [id]); // dort steht er schon: die leere Zeile wird nicht gebraucht
+      else {
+        if (z) this.run('DELETE FROM umsatz WHERE id=?', [z.id]);
+        this.saveUmsatz({ id, year: w.nachYear, month: w.nachMonth });
+      }
+    }
+  };
+  /** Nach einer Änderung im Wochenplan: Zeilen anlegen bzw. unberührte, selbst angelegte Zeilen wieder entfernen.
+   *  vorher: _terminMonate() vor der Änderung. Was angelegt wurde, merkt sich der Kern für umsatzAutoNeu(). */
+  Core.prototype._umsatzAusTerminen = function (vorher) {
+    if (this._umsatzPause) return; // setUnitsMehr / Probelauf: erst am Ende
+    const nachher = this._terminMonate();
+    const merk = (uid, name, y, m) => { this._umsatzZiel = { uid, name, year: +y, month: +m }; };
+    // 0.19.1: der Termin wechselt den Monat → die Zeile des Kunden zieht mit um (mit allem, was eingetragen ist)
+    for (const w of this._umsatzWechsel(vorher, nachher)) {
+      this._umsatzUmziehen(w);
+      merk(w.uid, w.name, w.nachYear, w.nachMonth);
+      (this._umsatzUmzug = this._umsatzUmzug || []).push({ name: w.name, vonYear: w.vonYear, vonMonth: w.vonMonth, year: w.nachYear, month: w.nachMonth, policiert: w.policiert, pot: w.pot });
+    }
+    for (const k of nachher) {
+      if (vorher.has(k)) continue;
+      const [uid, y, m] = k.split('|');
+      const c = this.one('SELECT id, name FROM contacts WHERE uid=?', [uid]); if (!c) continue; // nur eigene Kontakte
+      merk(uid, String(c.name || '').trim(), y, m);
+      if (this.one('SELECT id FROM umsatz WHERE year=? AND month=? AND contact_uid=? LIMIT 1', [+y, +m, uid])) continue;
+      // Zeile von vor 0.18 nur mit dem Namen (und der Name gehört zu genau diesem Kontakt): verknüpfen statt doppeln
+      const name = String(c.name || '').trim();
+      const gleich = name ? this.all('SELECT id FROM contacts WHERE lower(trim(name))=lower(?)', [name]) : [];
+      const alt = gleich.length === 1 ? this.one("SELECT id, art FROM umsatz WHERE year=? AND month=? AND COALESCE(contact_uid,'')='' AND lower(trim(kunde))=lower(?) ORDER BY id LIMIT 1", [+y, +m, name]) : null;
+      if (alt) { this.saveUmsatz(Object.assign({ id: alt.id, contact_uid: uid }, alt.art ? {} : { art: this.umsatzArtFuer(uid) })); continue; }
+      this.saveUmsatz({ year: +y, month: +m, kunde: name, contact_uid: uid, art: this.umsatzArtFuer(uid), policiert: 0, pot: 0, produkte: '', quelle: 'termin' });
+      (this._umsatzNeu = this._umsatzNeu || []).push({ name, year: +y, month: +m });
+    }
+    for (const k of vorher) {
+      if (nachher.has(k)) continue;
+      const [uid, y, m] = k.split('|');
+      this.run("DELETE FROM umsatz WHERE year=? AND month=? AND contact_uid=? AND quelle='termin' AND COALESCE(policiert,0)=0 AND COALESCE(pot,0)=0 AND COALESCE(produkte,'')=''", [+y, +m, uid]);
+    }
+  };
+  /** Zeilen, die seit dem letzten Aufruf von selbst in der Umsatzplanung angelegt wurden: [{name, year, month}] (für den Hinweis) */
+  Core.prototype.umsatzAutoNeu = function () { const l = this._umsatzNeu || []; this._umsatzNeu = []; return l; };
+  /** 0.19.1: dasselbe mit allem, was die Oberfläche braucht – { neu: [{name, year, month}], umzug: [{name, vonYear, vonMonth,
+   *  year, month, policiert, pot}], ziel: {uid, name, year, month} | null }. ziel = wo der Kunde des letzten Termins jetzt steht. */
+  Core.prototype.umsatzAutoStand = function () {
+    const o = { neu: this.umsatzAutoNeu(), umzug: this._umsatzUmzug || [], ziel: this._umsatzZiel || null };
+    this._umsatzUmzug = []; this._umsatzZiel = null;
+    return o;
   };
   /** Alle Termine mit Kontakt (für „Termin planen“) als Einheiten: [{year, week, day, u, text, comment, contact_uid, optionen}] */
   Core.prototype.kontaktTermine = function () {
     const out = [], gesehen = new Set();
-    const rows = this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid, optionen FROM wochenplan WHERE contact_uid <> '' AND kind = 'termine' ORDER BY year, week, day, slot DESC");
+    const rows = this.all("SELECT year, week, day, slot, kind, text, comment, contact_uid, optionen, status FROM wochenplan WHERE contact_uid <> '' AND kind = 'termine' ORDER BY year, week, day, slot DESC");
     for (const r of rows) for (const u of wpSlotEinheiten(r.slot)) {
       const k = `${r.year}-${r.week}-${r.day}-${u}`; if (gesehen.has(k)) continue; gesehen.add(k);
-      out.push({ year: r.year, week: r.week, day: r.day, u, kind: r.kind, text: r.text, comment: r.comment, contact_uid: r.contact_uid, optionen: wpOptionen(r.optionen) });
+      out.push({ year: r.year, week: r.week, day: r.day, u, kind: r.kind, text: r.text, comment: r.comment, contact_uid: r.contact_uid, optionen: wpOptionen(r.optionen), status: wpStatus(r.status) });
     }
     out.sort((a, b) => a.year - b.year || a.week - b.week || a.day - b.day || a.u - b.u);
     return out;
@@ -525,6 +916,56 @@
   };
   Core.prototype.saveSetting = function (key, value) {
     this.run('INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', [key, String(value)]);
+    return true;
+  };
+  Core.prototype.deleteSetting = function (key) { this.run('DELETE FROM settings WHERE key=?', [key]); return true; };
+
+  // ---------- Werte je Monat (0.18, Wunsch Oleksii 27.12.): Provisionsstufe und Auszahlung ----------
+  // Bis 0.17 gab es je einen Wert für alles – eine neue Stufe rechnete auch die vergangenen Monate um.
+  // Jetzt: ein Eintrag „provisionsstufe:2026-12“ gilt ab diesem Monat, bis ein späterer Eintrag kommt.
+  // Monate davor behalten den vorigen Eintrag bzw. den Grundwert („provisionsstufe“, wie bisher).
+  // Ältere Programmversionen lesen weiter nur den Grundwert; die neuen Schlüssel stören sie nicht.
+  const monatKey = (key, year, month) => `${key}:${year}-${String(month).padStart(2, '0')}`;
+  Core.monatKey = monatKey;
+  /** 0.19 (Wunsch Oleksii 27.12.): Ziele in KE je Monat. Das Jahresziel bleibt; Monate mit eigener Zahl zählen so,
+   *  der Rest des Jahresziels verteilt sich gleichmäßig auf die übrigen Monate (bis 0.18: jeder ein Zwölftel).
+   *  { jahr, eigen: [12], monate: [12], auto, anzahlEigen, summeEigen, ueber } – ueber > 0: die eigenen Monate liegen
+   *  zusammen über dem Jahresziel. Ohne Jahresziel gelten nur die eigenen Monatsziele. */
+  Core.umsatzZiele = function (settings, year) {
+    const st = settings || {};
+    const zahl = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return n > 0 ? Math.round(n * 100) / 100 : 0; };
+    const jahr = zahl(st['umsatz_ziel:' + year]);
+    const eigen = Array.from({ length: 12 }, (_, i) => zahl(st[monatKey('umsatz_ziel', year, i + 1)]));
+    const anzahlEigen = eigen.filter(v => v > 0).length, summeEigen = Math.round(eigen.reduce((a, b) => a + b, 0) * 100) / 100;
+    const rest = jahr ? Math.max(0, Math.round((jahr - summeEigen) * 100) / 100) : 0;
+    const auto = jahr && anzahlEigen < 12 ? Math.round(rest / (12 - anzahlEigen) * 100) / 100 : 0;
+    return { jahr, eigen, monate: eigen.map(v => v || auto), auto, anzahlEigen, summeEigen, ueber: jahr && summeEigen > jahr ? Math.round((summeEigen - jahr) * 100) / 100 : 0 };
+  };
+  /** { wert, ab: 'JJJJ-MM' | '' (Grundwert), bis: 'JJJJ-MM' | '' (ab hier gilt ein anderer Eintrag) } */
+  Core.wertFuerMonat = function (settings, key, year, month) {
+    const ziel = year * 12 + (month - 1); let best = null, danach = null;
+    for (const k of Object.keys(settings || {})) {
+      const m = /^(.+):(\d{4})-(\d{2})$/.exec(k); if (!m || m[1] !== key) continue;
+      const n = +m[2] * 12 + (+m[3] - 1);
+      if (n <= ziel) { if (!best || n > best.n) best = { n, wert: settings[k], ab: `${m[2]}-${m[3]}` }; }
+      else if (!danach || n < danach.n) danach = { n, bis: `${m[2]}-${m[3]}` };
+    }
+    return { wert: best ? best.wert : (settings || {})[key], ab: best ? best.ab : '', bis: danach ? danach.bis : '' };
+  };
+  const zahlGleich = (a, b) => { const x = parseFloat(String(a).replace(',', '.')), y = parseFloat(String(b).replace(',', '.')); return (isNaN(x) && isNaN(y)) ? String(a) === String(b) : x === y; };
+  /** Wert ab einem Monat setzen. Ist er gleich dem, was ohnehin gilt, wird kein eigener Eintrag gebraucht. */
+  Core.prototype.saveMonatswert = function (key, year, month, wert) {
+    const eigen = monatKey(key, year, month), s = this.getSettings();
+    delete s[eigen];
+    wert = String(wert == null ? '' : wert).trim();
+    if (zahlGleich(wert, Core.wertFuerMonat(s, key, year, month).wert)) this.deleteSetting(eigen);
+    else this.saveSetting(eigen, wert);
+    return true;
+  };
+  /** Wert für alle Monate: Grundwert setzen, alle Monats-Einträge dieses Wertes entfernen */
+  Core.prototype.saveGrundwert = function (key, wert) {
+    for (const r of this.all('SELECT key FROM settings WHERE key LIKE ?', [key + ':%'])) if (/^.+:\d{4}-\d{2}$/.test(r.key)) this.deleteSetting(r.key);
+    this.saveSetting(key, String(wert == null ? '' : wert).trim());
     return true;
   };
 
@@ -555,21 +996,24 @@
       const r = ums.find(u => u.month === i + 1) || {};
       return { month: i + 1, policiert: r.pol || 0, pot: r.pot || 0, npol: r.npol || 0, npot: r.npot || 0 };
     });
-    const ffgRows = this.all('SELECT month, COUNT(*) AS geplant, SUM(angerufen) AS angerufen, SUM(termin) AS termin, SUM(ffg_done) AS done FROM ffg_plan WHERE year=? GROUP BY month', [year]);
+    // 0.18.1: „Termin“ und „FFG geführt“ zählen auch, wenn sie sich aus dem Wochenplan ergeben (siehe _ffgAusTerminen)
+    const ffgRows = this.all('SELECT id, month, angerufen, termin, ffg_done FROM ffg_plan WHERE year=?', [year]);
+    const ffgAuto = ffgRows.length ? this._ffgAusTerminen() : new Map();
     const ffg = Array.from({ length: 12 }, (_, i) => {
-      const r = ffgRows.find(u => u.month === i + 1) || {};
-      return { month: i + 1, geplant: r.geplant || 0, angerufen: r.angerufen || 0, termin: r.termin || 0, done: r.done || 0 };
+      const rs = ffgRows.filter(u => u.month === i + 1);
+      return { month: i + 1, geplant: rs.length, angerufen: rs.filter(u => u.angerufen).length,
+        termin: rs.filter(u => u.termin || ffgAuto.has(u.id)).length, done: rs.filter(u => u.ffg_done || (ffgAuto.get(u.id) || {}).done).length };
     });
 
     const kunden = this.listKunden().concat((zusatz && zusatz.kunden) || []);
     const coverage = PRODUCTS.map(p => ({ product: p, value: kunden.filter(k => k.products.includes(p)).length }));
     const gaeste = this.all('SELECT * FROM bis_gaeste');
 
-    // Schwachstellen – einfache Regeln (Annahmen, mit Bitroer abstimmen)
+    // Schwachstellen – einfache Regeln (Annahmen, mit dem Betreuer abstimmen)
     const hints = [];
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
     if (n && pct(quelle.empf, n) < 30) hints.push({ de: `Nur ${pct(quelle.empf, n)} % der Kontakte kommen aus Empfehlungen. Ziel: mehr Empfehlungen pro Gespräch abfragen.`, ru: `Только ${pct(quelle.empf, n)} % контактов пришли по рекомендации. Цель: на каждой встрече спрашивать рекомендации.` });
-    if (n && ohneSel > n * 0.3) hints.push({ de: `${ohneSel} Kontakte haben noch keine Selektion. Mit dem Bitroer durchgehen und markieren.`, ru: `У ${ohneSel} контактов нет селекции. Пройти их вместе с битроером и отметить.` });
+    if (n && ohneSel > n * 0.3) hints.push({ de: `${ohneSel} Kontakte haben noch keine Selektion. Mit dem Betreuer durchgehen und markieren.`, ru: `У ${ohneSel} контактов нет селекции. Пройти их вместе с Betreuer и отметить.` });
     const bis = funnel[2].value, efs = funnel[3].value;
     if (bis && pct(efs, bis) < 60) hints.push({ de: `Von ${bis} BIS-Teilnehmern waren nur ${efs} im EFS (${pct(efs, bis)} %). Nachverfolgung nach dem BIS verbessern.`, ru: `Из ${bis} участников BIS только ${efs} дошли до EFS (${pct(efs, bis)} %). Улучшить работу после BIS.` });
     const noPhone = cnt(x => !(x.telefon || '').trim());
@@ -625,7 +1069,7 @@
         const m1 = 1 + Math.floor(rnd() * 10), m2 = Math.min(12, m1 + 3 + Math.floor(rnd() * 6));
         this.run('INSERT INTO kunden_info (contact_id, vm_name, letzter, naechster, grund, empf_kunden, empf_partner, empf_vip) VALUES (?,?,?,?,?,?,?,?)',
           [id, pickr(['A. Petrova', 'M. Schulz']), `${year}-${String(m1).padStart(2, '0')}-1${Math.floor(rnd() * 9)}`, `${m2 > 12 ? year + 1 : year}-${String(m2).padStart(2, '0')}-0${1 + Math.floor(rnd() * 8)}`, pickr(['Jahresgespräch', 'BU prüfen', 'Baufi-Angebot', 'Kind geboren', 'Gehaltserhöhung']), Math.floor(rnd() * 4), Math.floor(rnd() * 2), rnd() < 0.15 ? 1 : 0]);
-        for (const p of PRODUCTS) {
+        for (const p of PRODUCTS_DEMO) {
           const base = { Riester: 0.3, BAV: 0.35, BU: 0.3, GKV: 0.7, Konto: 0.6, Sparplan: 0.45, KFZ: 0.55, VSP: 0.5, Rechtsschutz: 0.35, Depot: 0.3, Bausparen: 0.25, Wohngebäude: 0.15 }[p] || 0.06;
           if (rnd() < base) this.run('INSERT INTO kunden_products (contact_id, product) VALUES (?,?)', [id, p]);
         }
