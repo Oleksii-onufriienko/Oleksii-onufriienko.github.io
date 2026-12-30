@@ -1277,3 +1277,35 @@ button.alter-btn:focus-visible { outline: none; border-color: var(--accent); bac
   .neumenu { width: 396px; } .neu-z { grid-template-columns: 142px 1fr auto; padding: 11px 10px; font-size: 15px; } .neu-z i { font-size: 13px; }
 }
 .neumenu .cm-foot { justify-content: flex-end; }
+
+/* ---------- 0.22: Auswertung – Bericht für einen Zeitraum ---------- */
+.segl { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.segl button { border: 0; background: none; color: var(--ink-2); font: inherit; font-weight: 600; padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+.segl button + button { border-left: 1px solid var(--line-2); }
+.segl button.on { background: var(--accent); color: #fff; }
+.segl button:hover:not(.on) { background: var(--surface-2); color: var(--ink); }
+.segl button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; } .segl button.on:focus-visible { outline-color: #fff; }
+.aw-tabs { margin-bottom: 14px; }
+.br-wahl { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; min-height: 36px; }
+.br-blatt { display: flex; align-items: center; gap: 6px; } .br-blatt select.inp { min-width: 230px; font-weight: 600; text-align: center; text-align-last: center; }
+.br-dat { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; }
+.br-karten { margin-bottom: 8px; }
+.br-karten .card { min-width: 0; } button.br-karte { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.br-karte:hover { border-color: var(--ink-3); } button.br-karte:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.br-karten .v { font-variant-numeric: tabular-nums; } .br-karten .br-team { color: var(--ink-2); min-height: 17px; }
+.br-hinweis { margin: 0 0 14px; }
+.br-kopf { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.br-tab { max-height: none; } .br-tab table.grid { min-width: 860px; }
+.br-tab th { white-space: normal; vertical-align: bottom; line-height: 1.25; -webkit-hyphens: none; hyphens: none; } .br-tab td, .br-tab th { padding-left: 8px; padding-right: 8px; }
+.br-tab th.br-z { width: 96px; text-align: center; } .br-tab td.br-z { text-align: center; font-variant-numeric: tabular-nums; }
+.br-zz { display: inline-grid; grid-template-columns: 30px 38px; column-gap: 4px; align-items: baseline; } .br-zz b { text-align: right; font-size: 14px; } .br-zz small { text-align: left; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.br-tab .null { color: var(--ink-3); font-weight: 400; }
+.br-n { display: flex; align-items: center; gap: 6px; padding-left: calc(var(--t) * var(--e, 20px)); min-width: 210px; white-space: nowrap; }
+.br-n .tg { flex: none; width: 24px; height: 24px; border: 0; background: none; color: var(--ink-2); font: inherit; padding: 0; text-align: center; } .br-n button.tg { cursor: pointer; border-radius: 6px; } .br-n button.tg:hover { background: var(--surface-2); }
+.br-n i { font-style: normal; font-size: 11px; color: var(--ink-3); }
+.br-auf { border: 0; background: none; padding: 4px 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; } .br-auf:hover { text-decoration: underline; } .br-auf.busy { opacity: .6; }
+.br-tab .sl { left: 0; } .br-tab tr.br-ich td { background-color: var(--accent-soft); } .br-tab tfoot td { font-size: 13px; padding: 7px 8px; } .br-tab tfoot b { font-weight: 700; } .br-tab tfoot .sl { background: var(--surface-2); }
+.br-leg { margin: 8px 0 0; }
+@media (max-width: 960px) { .br-tab table.grid { min-width: 0; } .br-tab td, .br-tab th { padding-left: 4px; padding-right: 4px; } .br-tab th.br-z { width: 62px; min-width: 62px; -webkit-hyphens: manual; hyphens: manual; } .br-n { min-width: 160px; --e: 12px; } .br-zz { grid-template-columns: 26px 28px; column-gap: 2px; } }
+@media (pointer: coarse) { .segl button { padding: 10px 16px; font-size: 14px; } .br-n .tg { width: 34px; height: 34px; } .br-auf { padding: 9px 0; font-size: 14px; } .br-dat { font-size: 14px; } }
+@media (max-width: 760px) { .aw-tabs { display: flex; } .aw-tabs button { flex: 1; white-space: normal; padding-left: 8px; padding-right: 8px; } .br-blatt { flex: 1; } .br-blatt select.inp { min-width: 0; flex: 1; } }

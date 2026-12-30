@@ -146,6 +146,50 @@
       const o = {}; for (const k of await Cloud.serverKeys(ownerId)) o[k.tbl] = (o[k.tbl] || 0) + 1; return o;
     },
 
+    // ----- Bericht für einen Zeitraum (0.22): nur lesen; die Datenbank liefert nur mich und mein Team (RLS) -----
+    /** alle Seiten einer Abfrage auf records (höchstens 1000 Zeilen je Antwort). Die Spalte rev muss in der Auswahl stehen. */
+    async alleSeiten(pfad) {
+      const out = []; let ab = 0;
+      for (;;) {
+        const rows = await get(`${pfad}&rev=gt.${ab}&order=rev.asc&limit=1000`);
+        out.push(...rows);
+        if (rows.length < 1000) return out;
+        ab = rows[rows.length - 1].rev;
+      }
+    },
+    /** Zahlen je Partner: { zahlen: { <Partner-id>: { neu, empf, eigen, ohne, kunde, termine, ok, aus } }, termine: true | false }.
+     *  von / bis: 'JJJJ-MM-TT' (Ortszeit, beide Tage zählen). termine = false: die Termine ließen sich nicht laden. */
+    async bericht(von, bis, Core) {
+      const tag = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+      const zahlen = {}, fuer = id => zahlen[id] || (zahlen[id] = { neu: 0, empf: 0, eigen: 0, ohne: 0, kunde: 0, termine: 0, ok: 0, aus: 0 });
+      const jePartner = rows => { const m = {}; for (const r of rows) (m[r.owner_id] = m[r.owner_id] || []).push(r); return Object.entries(m); };
+      // created_at ist UTC: einen Tag mehr auf beiden Seiten holen, genau gezählt wird in Ortszeit. Namen der Kontakte werden nicht geholt.
+      const kontakte = Cloud.alleSeiten('records?select=rev,owner_id,created_at:data->>created_at,empf_von:data->>empf_von,eigenkontakt:data->>eigenkontakt,kunde:data->>kunde'
+        + `&tbl=eq.contacts&deleted=is.false&data->>created_at=gte.${tag(von, -1)}&data->>created_at=lt.${tag(bis, 2)}`);
+      // Termine: für ganze Wochen zählt der Server (partner_woche, Migration 0008); angeschnittene Wochen am Rand zählt die App Tag für Tag.
+      // Vor 2026 und mehr als ein Jahr voraus gibt es keinen Wochenplan.
+      const jetzt = new Date().toISOString().slice(0, 10), von2 = von < '2026-01-01' ? '2026-01-01' : von, bis2 = bis > tag(jetzt, 366) ? tag(jetzt, 366) : bis;
+      const wochen = von2 <= bis2 ? Core.berichtWochen(von2, bis2) : [], ganz = wochen.filter(w => w.ganz), rand = wochen.filter(w => !w.ganz);
+      const termine = (async () => {
+        for (let i = 0; i < ganz.length; i += 6) {
+          for (const rows of await Promise.all(ganz.slice(i, i + 6).map(w => rpc('partner_woche', { p_jahr: w.year, p_woche: w.week })))) {
+            for (const r of rows || []) { const z = fuer(r.partner_id); z.termine += +r.termine || 0; z.ok += +r.stattgefunden || 0; z.aus += +r.ausgefallen || 0; }
+          }
+        }
+        if (!rand.length) return true;
+        const rows = await Cloud.alleSeiten('records?select=rev,owner_id,uid,kind:data->>kind,text:data->>text,comment:data->>comment,contact_uid:data->>contact_uid,optionen:data->>optionen,status:data->>status'
+          + `&tbl=eq.wochenplan&deleted=is.false&data->>kind=eq.termine&or=(${rand.map(w => `uid.like.w:${w.year}-${w.week}-*`).join(',')})`);
+        for (const [id, l] of jePartner(rows)) {
+          const n = Core.terminZahlen(l.map(r => { const [, y, w, d, s] = /^w:(\d+)-(\d+)-(\d+)-(\d+)$/.exec(r.uid) || []; return Object.assign({}, r, { year: +y, week: +w, day: +d, slot: +s }); }), von2, bis2);
+          const z = fuer(id); z.termine += n.termine; z.ok += n.ok; z.aus += n.aus;
+        }
+        return true;
+      })().catch(e => { if (e.offline || e.auth) throw e; return false; });
+      const [k, t] = await Promise.all([kontakte, termine]);
+      for (const [id, l] of jePartner(k)) Object.assign(fuer(id), Core.neueKontakte(l, von, bis));
+      return { zahlen, termine: t };
+    },
+
     // ----- Partner, Hinweise -----
     stufen: () => get('stufen?select=*&order=rang'),
     partners: () => get('partners?select=id,vorname,nachname,email,telefon,stufe,betreuer_id,path,status,is_admin,is_owner,betreuer_darf_bearbeiten,bereiche_aus,letzte_sync,created_at,deaktiviert_am,zugang_gesperrt&order=path'),

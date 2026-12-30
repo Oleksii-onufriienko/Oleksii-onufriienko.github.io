@@ -352,6 +352,31 @@
     }
   }
 
+  // ---------- 0.22 (Wunsch Oleksii 30.12.2026): Bericht für einen Zeitraum ----------
+  const ja = v => v === 1 || v === true || v === '1' || v === 'true';
+  /** Wie viele dieser Kontakte sind im Zeitraum dazugekommen (von / bis 'JJJJ-MM-TT', Ortszeit, beide Tage zählen mit)?
+   *  neu = alle; empf = davon mit Eintrag „Empfohlen von“, eigen = davon Eigenkontakt, ohne = keins von beiden, kunde = davon heute schon Kunde */
+  function neueKontakte(liste, von, bis) {
+    const r = { neu: 0, empf: 0, eigen: 0, ohne: 0, kunde: 0 };
+    for (const c of liste || []) {
+      const d = angelegtAm(c); if (!d) continue;
+      const tag = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
+      if (tag < von || tag > bis) continue;
+      const e = !!String(c.empf_von || '').trim(), g = ja(c.eigenkontakt);
+      r.neu++; if (e) r.empf++; if (g) r.eigen++; if (!e && !g) r.ohne++; if (ja(c.kunde)) r.kunde++;
+    }
+    return r;
+  }
+  /** Kalenderwochen (Montag bis Sonntag), die ein Zeitraum berührt: [{ year, week, ganz }] – ganz = alle sieben Tage liegen darin */
+  function berichtWochen(von, bis) {
+    const a = isoTag(von), b = isoTag(bis), out = []; if (a == null || b == null) return out;
+    for (let mo = a - (((a + 3) % 7) + 7) % 7; mo <= b; mo += 7) { // Tag 0 (01.01.1970) war ein Donnerstag
+      const doW = new Date((mo + 3) * 864e5), y = doW.getUTCFullYear(); // die Woche gehört zum Jahr ihres Donnerstags
+      out.push({ year: y, week: 1 + Math.floor((mo + 3 - Date.UTC(y, 0, 1) / 864e5) / 7), ganz: mo >= a && mo + 6 <= b });
+    }
+    return out;
+  }
+
   function Core(db) {
     this.db = db;
     db.run('PRAGMA foreign_keys = ON');
@@ -363,7 +388,7 @@
   Core.SELEKTION = SELEKTION;
   Core.BIS_ORTE = BIS_ORTE;
   Core.umsatzProdukte = umsatzProdukte;
-  Object.assign(Core, { geburtsdatumLesen, alterAus, kontaktAlter, geburtstage, angelegtAm, angelegtZeitraum });
+  Object.assign(Core, { geburtsdatumLesen, alterAus, kontaktAlter, geburtstage, angelegtAm, angelegtZeitraum, neueKontakte, berichtWochen });
 
   Core.prototype.all = function (sql, params) {
     const st = this.db.prepare(sql);
@@ -998,6 +1023,29 @@
     }
     out.sort((a, b) => a.year - b.year || a.week - b.week || a.day - b.day || a.u - b.u);
     return out;
+  };
+
+  /** 0.22: Termine in einem Zeitraum zählen – wie im Wochenplan: gleiche Felder hintereinander sind EIN Termin, eine Viertelstunde
+   *  geht vor der ganzen Stunde, „vor 09:00“ und „nach 20:00“ stehen für sich. rows: gespeicherte Felder {year, week, day, slot, kind, …} */
+  Core.terminZahlen = function (rows, von, bis) {
+    const tage = new Map(), r = { termine: 0, ok: 0, aus: 0 };
+    for (const x of (rows || []).slice().sort((a, b) => a.slot - b.slot)) {
+      if (!(x.day >= 0 && x.day <= 6)) continue;
+      const tag = wpDatum(+x.year, +x.week, +x.day).iso; if (tag < von || tag > bis) continue;
+      if (!tage.has(tag)) tage.set(tag, Array(WP_U).fill(null));
+      const z = wpZelle(x); for (const u of wpSlotEinheiten(x.slot)) tage.get(tag)[u] = z;
+    }
+    for (const tag of tage.values()) tag.forEach((z, u) => {
+      if (!z || z.kind !== 'termine' || (u > 1 && u < WP_U - 1 && wpGleich(tag[u - 1], z))) return;
+      r.termine++; if (z.status === 'ok') r.ok++; else if (z.status === 'aus') r.aus++;
+    });
+    return r;
+  };
+  /** Termine im eigenen Wochenplan zwischen zwei Tagen: { termine, ok, aus } */
+  Core.prototype.berichtTermine = function (von, bis) {
+    const w = berichtWochen(von, bis); if (!w.length) return { termine: 0, ok: 0, aus: 0 };
+    const nr = x => x.year * 100 + x.week;
+    return Core.terminZahlen(this.all('SELECT * FROM wochenplan WHERE year * 100 + week BETWEEN ? AND ?', [nr(w[0]), nr(w[w.length - 1])]), von, bis);
   };
 
   // ---------- Einstellungen ----------

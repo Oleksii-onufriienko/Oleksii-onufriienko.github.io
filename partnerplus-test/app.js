@@ -204,7 +204,7 @@
       await persistNow(); scheduleSync(300);
     };
     const web = {
-      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.21.1' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
+      info: () => ({ dbPath: t('Speicher dieses Geräts (Browser)', 'Память этого устройства (браузер)'), version: '0.22.0' + (TEST ? ' TEST' : ''), schema: core.schemaVersion(), web: true, persisted, pwa: !!window.PP_PWA, cloud: cloudOn, anmeldung: nurAnmeldung }),
       resetDemo: async () => { if (cloudOn || nurAnmeldung) throw new Error(t('Im Cloud-Modus nicht möglich', 'В облачном режиме недоступно')); await store.del('db'); try { localStorage.removeItem(LS('db')); } catch (e) { /* */ } location.reload(); },
       // ---- Cloud ----
       cloudState: () => (cloudOn ? { partner: Cloud.session.partner, email: Cloud.session.email, sync: Object.assign({}, sync) } : null),
@@ -302,6 +302,7 @@
       partnerDeaktivieren: id => Cloud.rpc('partner_deaktivieren', { p_id: id }),
       partnerKennzahlen: () => Cloud.rpc('partner_kennzahlen'), // 0.15 / Migration 0006: Kontakte und Kunden je Partner in meiner Sicht
       partnerWoche: (jahr, woche) => Cloud.rpc('partner_woche', { p_jahr: jahr, p_woche: woche }), // 0.18 / Migration 0008: Wochenplan der Woche je Partner in meiner Sicht
+      berichtTeam: (von, bis) => Cloud.bericht(von, bis, window.Core), // 0.22: Zahlen je Partner in meiner Sicht für einen Zeitraum (nur lesen)
       partnerZugang: (id, gesperrt) => Cloud.rpc('partner_zugang', { p_id: id, p_gesperrt: !!gesperrt }),
       geloeschteKunden: id => Cloud.rpc('geloeschte_kunden', { p_owner: id }),
       kundenWiederherstellen: (id, uids) => Cloud.rpc('kunden_wiederherstellen', { p_owner: id, p_uids: uids }),
@@ -523,9 +524,10 @@
     f: { chips: new Set(), colors: new Set(), ref: '', q: '', vmNur: '', neu: '', von: '', bis: '', sort: null, dir: 1, example: true },
     kb: { last: '', ohne: '', q: '', sort: null, dir: 1 }, ffgS: { q: '', sort: null, dir: 1 },
     year: now.getFullYear(), month: now.getMonth() + 1, umonth: now.getMonth() + 1,
+    br: { tab: '', art: '', tag: '', von: '', bis: '', sort: null, dir: 1, auf: new Set(), zurueck: false }, // 0.22: Auswertung – Bericht für einen Zeitraum
   };
   function renderSide() {
-    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.21.1', 'Прототип 0.21.1');
+    $('#brandSub').textContent = (TEST ? 'TEST · ' : '') + t('Prototyp 0.22.0', 'Прототип 0.22.0');
     $('#lang').innerHTML = `<button data-lang="de" class="${lang === 'de' ? 'on' : ''}" data-tip="Немецкий">DE</button><button data-lang="ru" class="${lang === 'ru' ? 'on' : ''}" data-tip="Russisch">RU</button>`;
     $('#theme').innerHTML = `<button data-theme-set="light" class="${theme === 'light' ? 'on' : ''}"${tipA('Hell', 'Светлая')}>☀<span class="seg-t"> ${esc(t('Hell', 'Светлая'))}</span></button><button data-theme-set="dark" class="${theme === 'dark' ? 'on' : ''}"${tipA('Dunkel', 'Тёмная')}>☾<span class="seg-t"> ${esc(t('Dunkel', 'Тёмная'))}</span></button>`;
     renderSeiteZu();
@@ -3843,6 +3845,7 @@
   // =====================================================================
   const FUNNEL_RU = { 'Kontakte': 'Контакты', 'Kundenseminar': 'Семинар клиентов', 'BIS': 'BIS', 'EFS': 'EFS', 'Kunde': 'Клиент', 'VM': 'VM', 'VIP': 'VIP' };
   async function viewAuswertung() {
+    if (brTab() === 'bericht') return viewBericht(); // 0.22
     // 0.15: Kunden meiner VM zählen mit (nur Kontakte mit „Kunde“, ihre Produkte und Service-Daten)
     const vmK = vmZeilen(), vmKu = vmKundenZeilen();
     const s = await call('stats', state.year, vmK.length ? { contacts: vmK.map(c => Object.assign({}, c, { fremd: undefined })), kunden: vmKu.map(k => ({ products: k.products })) } : undefined);
@@ -3861,6 +3864,7 @@
     $('#main').innerHTML = `
       ${head('Auswertung', 'Анализ', 'Überblick für das Planungsgespräch mit dem Betreuer.', 'Обзор для встречи с Betreuer по планированию.',
         `${yearSel()}${api.mode === 'web' ? '' : `<button class="btn" id="print">${L('Drucken / PDF', 'Печать / PDF')}</button>`}`)}
+      ${brTabs()}
       ${vmK.length ? `<p class="muted small vm-hinweis">${esc(t(`Enthält ${vmK.length} Kunden ${ansicht ? 'der VM von ' + ansicht.name : 'deiner VM'} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`, `Включает клиентов ${ansicht ? 'VM партнёра ' + ansicht.name : 'твоих VM'}: ${vmK.length} (${[...new Set(vmK.map(c => c.fremd.name))].join(', ')}).`))}</p>` : ''}
       <div class="cards">
         ${card('Kontakte', 'Контакты', s.total, ru ? `${s.ohneSel} без селекции` : `${s.ohneSel} ohne Selektion`)}
@@ -3885,9 +3889,201 @@
           ${coverShow.map(lueckeZeile).join('')}
           ${coverKoop.length ? `<div class="hbar hhead luecke-koop"><span>${L('Kooperationspartner', 'Партнёрские компании')}</span></div>${coverKoop.map(lueckeZeile).join('')}` : ''}</div>
       </div>`;
-    bindYear(viewAuswertung);
+    bindYear(viewAuswertung); brTabsBind();
     if ($('#print')) $('#print').onclick = () => window.print();
     document.querySelectorAll('[data-ref]').forEach(a => a.onclick = () => { state.f.ref = a.dataset.ref; state.f.chips.clear(); state.f.colors.clear(); go('kontakte'); });
+  }
+
+  // ---------- 0.22 (Wunsch Oleksii 30.12.2026): Bericht für einen Zeitraum ----------
+  // Zweiter Reiter in der Auswertung; der Überblick bleibt, wie er ist. Woche, Monat oder eigener Zeitraum:
+  // wie viele Kontakte dazukamen, wie viele davon über eine Empfehlung – für mich und als Tabelle für mein ganzes Team.
+  const brMerk = (k, v) => { try { if (v !== undefined) localStorage.setItem(LS(k), v); return localStorage.getItem(LS(k)) || ''; } catch (e) { return ''; } };
+  const brTab = () => state.br.tab || (state.br.tab = brMerk('auswTab') === 'bericht' ? 'bericht' : 'ueberblick');
+  const BR_ARTEN = [['woche', 'Woche', 'Неделя'], ['monat', 'Monat', 'Месяц'], ['zeit', 'Zeitraum', 'Свой период']];
+  const brArt = () => state.br.art || (state.br.art = (BR_ARTEN.find(a => a[0] === brMerk('berichtArt')) || BR_ARTEN[0])[0]);
+  const brTabs = () => `<div class="segl aw-tabs" role="tablist">${[['ueberblick', 'Überblick', 'Обзор'], ['bericht', 'Bericht für einen Zeitraum', 'Отчёт за период']].map(([k, d, r]) => `<button role="tab" data-aw="${k}" aria-selected="${brTab() === k}" class="${brTab() === k ? 'on' : ''}"${tipA(d, r)}>${esc(t(d, r))}</button>`).join('')}</div>`;
+  const brTabsBind = () => document.querySelectorAll('[data-aw]').forEach(b => b.onclick = () => { if (b.dataset.aw === brTab()) return; state.br.tab = b.dataset.aw; brMerk('auswTab', b.dataset.aw); viewAuswertung(); });
+  const isoPlus = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const monPlus = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1 + n, 1)).toISOString().slice(0, 10);
+  /** gewählter Zeitraum { von, bis } – beide Tage gehören dazu */
+  function brZeitraum() {
+    const b = state.br, tag = b.tag || heuteKey();
+    if (brArt() !== 'zeit') return window.Core.angelegtZeitraum(brArt(), tag);
+    return b.von > b.bis ? { von: b.bis, bis: b.von } : { von: b.von, bis: b.bis };
+  }
+  const brSpanne = z => (z.von === z.bis ? fmtDatum(z.von) : `${z.von.slice(0, 4) === z.bis.slice(0, 4) ? kurzTag(z.von) : fmtDatum(z.von)}–${fmtDatum(z.bis)}`);
+  const brName = (art, z) => (art === 'woche' ? `${t('KW', 'Неделя')} ${window.Core.berichtWochen(z.von, z.von)[0].week} · ${brSpanne(z)}` : art === 'monat' ? `${mon(+z.von.slice(5, 7) - 1)} ${z.von.slice(0, 4)}` : brSpanne(z));
+  /** Auswahl der Wochen (ein Jahr zurück, vier voraus) bzw. Monate (zwei Jahre zurück, einer voraus), neueste zuerst */
+  function brListe(art) {
+    const h = heuteKey(), l = [];
+    for (let i = art === 'woche' ? 4 : 1; i >= (art === 'woche' ? -52 : -24); i--) l.push(window.Core.angelegtZeitraum(art, art === 'woche' ? isoPlus(h, i * 7) : monPlus(h, i)));
+    const z = brZeitraum(); if (!l.some(x => x.von === z.von)) { l.push(z); l.sort((a, b) => b.von.localeCompare(a.von)); }
+    return l;
+  }
+  /** Woche / Monat wählen; enthält er den heutigen Tag, gilt „heute“ (beim Wechsel Woche ↔ Monat bleibt es dann die laufende) */
+  const brSetzen = von => { const z = window.Core.angelegtZeitraum(brArt(), von), h = heuteKey(); state.br.tag = z.von <= h && h <= z.bis ? '' : z.von; };
+
+  // Zahlen des Teams vom Server: je Zeitraum kurz gemerkt, damit das Blättern und Neuzeichnen nicht jedes Mal wartet
+  const brNetz = { key: '', zeit: 0, daten: null, fehler: '', laedt: '' };
+  const BR_FRISCH = 60000;
+  const brTeamAn = () => !!(cloud && api.mode === 'web' && window.PPCloud && canPartners());
+  const brBezug = () => (ansicht ? ansicht.id : cloud && cloud.partner ? cloud.partner.id : null);
+  const brKids = p => (pt.kids[p.id] || []).filter(k => k.status !== 'deaktiviert');
+  const BR_NULL = { neu: 0, empf: 0, eigen: 0, ohne: 0, kunde: 0, termine: 0, ok: 0, aus: 0 };
+  const brVon = id => (brNetz.daten && brNetz.daten.zahlen[id]) || BR_NULL;
+  /** Summe aller Partner unter p (ohne p selbst) */
+  function brUnter(p) {
+    const r = Object.assign({ n: 0 }, BR_NULL), st = brKids(p).slice();
+    while (st.length) { const x = st.pop(), z = brVon(x.id); r.n++; for (const k in BR_NULL) r[k] += z[k]; st.push(...brKids(x)); }
+    return r;
+  }
+  async function brTeamLaden(erzwingen) {
+    if (!brTeamAn()) return;
+    const z = brZeitraum(), key = `${z.von}|${z.bis}`;
+    if (!erzwingen && brNetz.key === key && brNetz.daten && Date.now() - brNetz.zeit < BR_FRISCH) return;
+    if (brNetz.laedt === key) return;
+    if (brNetz.key !== key) Object.assign(brNetz, { key, daten: null });
+    brNetz.laedt = key; brNetz.fehler = '';
+    try {
+      if (!pt.me || !(brNetz.baum && Date.now() - brNetz.baum < BR_FRISCH)) { await ptLaden(); brNetz.baum = Date.now(); }
+      const d = await api.call('berichtTeam', z.von, z.bis);
+      if (brNetz.laedt === key) Object.assign(brNetz, { daten: d, zeit: Date.now() });
+    } catch (e) { if (brNetz.laedt === key) brNetz.fehler = errText(e); }
+    if (brNetz.laedt !== key) return; // inzwischen wurde ein anderer Zeitraum gewählt
+    brNetz.laedt = '';
+    if (state.view === 'auswertung' && $('#brTeam')) { brTeamZeichnen(); brTeamSummen(); }
+  }
+
+  async function viewBericht() {
+    const b = state.br, art = brArt();
+    if (art === 'zeit' && !b.von) { const z = window.Core.angelegtZeitraum('monat', heuteKey()); b.von = z.von; b.bis = heuteKey(); }
+    const z = brZeitraum(), liste = art === 'zeit' ? [] : brListe(art), i = liste.findIndex(x => x.von === z.von), heute = heuteKey(), jetzt = z.von <= heute && heute <= z.bis;
+    const wahl = art === 'zeit'
+      ? `<label class="br-dat"><span>${L('von', 'с')}</span><input type="date" class="inp" id="brVon" value="${esc(b.von)}"></label><label class="br-dat"><span>${L('bis', 'по')}</span><input type="date" class="inp" id="brBis" value="${esc(b.bis)}"></label>`
+      : `<div class="br-blatt"><button class="btn" id="brZur" ${i >= liste.length - 1 ? 'disabled' : ''} aria-label="${esc(t('Zeitraum davor', 'Предыдущий период'))}">‹</button>
+          <select class="inp" id="brWahl" aria-label="${esc(t('Zeitraum wählen', 'Выбрать период'))}">${liste.map(x => `<option value="${x.von}" ${x.von === z.von ? 'selected' : ''}>${esc(brName(art, x))}</option>`).join('')}</select>
+          <button class="btn" id="brVor" ${i <= 0 ? 'disabled' : ''} aria-label="${esc(t('Zeitraum danach', 'Следующий период'))}">›</button></div>
+        ${jetzt ? '' : `<button class="btn small" id="brJetzt">${art === 'woche' ? L('Diese Woche', 'Текущая неделя') : L('Dieser Monat', 'Текущий месяц')}</button>`}`;
+    const m = $('#main');
+    m.innerHTML = `
+      ${head('Auswertung', 'Анализ', 'Was in einem Zeitraum dazugekommen ist – bei dir und in deinem Team.', 'Что добавилось за период: у тебя и в твоей команде.')}
+      ${brTabs()}
+      <div class="br-wahl"><div class="segl" role="group" aria-label="${esc(t('Art des Zeitraums', 'Вид периода'))}">${BR_ARTEN.map(([k, d, r]) => `<button data-brart="${k}" aria-pressed="${art === k}" class="${art === k ? 'on' : ''}"${tipA(d, r)}>${esc(t(d, r))}</button>`).join('')}</div>${wahl}</div>
+      <div id="brInhalt"></div>`;
+    brTabsBind();
+    m.querySelectorAll('[data-brart]').forEach(x => x.onclick = () => {
+      const neu = x.dataset.brart; if (neu === art) return;
+      if (neu === 'zeit') { b.von = z.von; b.bis = z.bis; } // eigener Zeitraum beginnt mit dem, was gerade zu sehen ist
+      b.art = neu; brMerk('berichtArt', neu); viewBericht();
+    });
+    if (art !== 'zeit') {
+      const geh = von => { brSetzen(von); viewBericht(); };
+      $('#brWahl').onchange = e => geh(e.target.value);
+      $('#brZur').onclick = async () => { await geh(liste[i + 1].von); const x = $('#brZur'); if (x) x.focus({ preventScroll: true }); };
+      $('#brVor').onclick = async () => { await geh(liste[i - 1].von); const x = $('#brVor'); if (x) x.focus({ preventScroll: true }); };
+      if ($('#brJetzt')) $('#brJetzt').onclick = () => { b.tag = ''; viewBericht(); };
+    } else {
+      const v = $('#brVon'), bb = $('#brBis');
+      v.onchange = bb.onchange = () => { // beim Tippen des Jahres (0002 …) und bei leeren Feldern bleibt der Bericht, wie er ist
+        if ([v, bb].some(x => !x.value || +x.value.slice(0, 4) < 1900 || x.validity.badInput)) return;
+        b.von = v.value; b.bis = bb.value; brInhalt();
+      };
+    }
+    await brInhalt();
+  }
+  /** Karten und Tabelle für den gewählten Zeitraum (die Auswahl darüber bleibt stehen) */
+  async function brInhalt() {
+    const z = brZeitraum(), k = window.Core.neueKontakte(state.contacts, z.von, z.bis), w = await call('berichtTermine', z.von, z.bis);
+    const box = $('#brInhalt'); if (!box) return;
+    const eig = Object.assign({}, k, w); state.br.eig = eig;
+    const pct = n => (k.neu ? Math.round(n / k.neu * 100) : 0);
+    const anteil = n => (k.neu ? t(`${pct(n)} % der neuen Kontakte`, `${pct(n)} % новых контактов`) : '');
+    // Karten mit Kontakten öffnen das Kontakt-Potenzial mit genau diesem Zeitraum
+    const karte = (id, de, ru, wert, unten, chip) => {
+      const innen = `<div class="k">${esc(t(de, ru))}</div><div class="v">${wert}</div><div class="d">${esc(unten) || '&nbsp;'}</div><div class="d br-team" data-brs="${id}"></div>`;
+      return chip !== undefined && viewAn('kontakte') ? `<button class="card br-karte" data-brk="${id}" data-chip2="${chip}" data-tip="${esc(t('Klick zeigt diese Kontakte', 'Нажми, чтобы увидеть эти контакты'))}">${innen}</button>` : `<div class="card" data-brk="${id}" data-tip="${esc(other(de, ru))}">${innen}</div>`;
+    };
+    box.innerHTML = `
+      <div class="cards br-karten">
+        ${karte('neu', 'Neue Kontakte', 'Новые контакты', k.neu, k.ohne ? t(`${k.ohne} ohne Angabe, woher`, `${k.ohne} без указания, откуда`) : t('im Zeitraum angelegt', 'заведены за период'), '')}
+        ${karte('empf', 'Über Empfehlung', 'По рекомендации', k.empf, anteil(k.empf), 'empf')}
+        ${karte('eigen', 'Eigenkontakte', 'Свои контакты', k.eigen, anteil(k.eigen), 'eigen')}
+        ${karte('kunde', 'Schon Kunde', 'Уже клиенты', k.kunde, anteil(k.kunde), 'kunde')}
+        ${karte('termine', 'Termine', 'Встречи', `${w.ok} / ${w.termine}`, t('stattgefunden / vereinbart', 'состоялось / назначено') + (w.aus ? t(` · ${w.aus}\u00A0ausgefallen`, ` · сорвалось\u00A0${w.aus}`) : ''))}
+      </div>
+      <p class="muted small br-hinweis">${esc(t('Es zählt der Tag, an dem der Kontakt eingetragen wurde. Kontakte aus einem Excel-Import zählen am Tag des Imports.', 'Считается день, когда контакт внесли в программу. Контакты из Excel считаются днём импорта.'))}</p>
+      ${brTeamAn() ? '<div class="panel br-panel" id="brTeam"></div>' : ''}`;
+    box.querySelectorAll('[data-chip2]').forEach(c => c.onclick = () => { brFilter(z, c.dataset.chip2); go('kontakte'); });
+    if (!brTeamAn()) return;
+    if (brNetz.key !== `${z.von}|${z.bis}`) Object.assign(brNetz, { key: `${z.von}|${z.bis}`, daten: null, fehler: '' });
+    brTeamZeichnen(); brTeamSummen();
+    brTeamLaden();
+  }
+  /** Kontakt-Potenzial auf den Zeitraum des Berichts stellen (nur eigene Kontakte, wie im Bericht gezählt) */
+  function brFilter(z, chip) {
+    filterLeer(); const f = state.f, a = NEU_ARTEN.find(x => { const y = window.Core.angelegtZeitraum(x[0]); return y.von === z.von && y.bis === z.bis; });
+    if (a) f.neu = a[0]; else Object.assign(f, { neu: 'zeit', von: z.von, bis: z.bis });
+    if (chip) f.chips.add(chip);
+    f.vmNur = 'eigen';
+  }
+  /** in den Karten: Summe mit dem Team */
+  function brTeamSummen() {
+    const ich = pt.byId[brBezug()], u = brNetz.daten && ich && state.br.eig ? brUnter(ich) : null;
+    document.querySelectorAll('[data-brs]').forEach(x => {
+      const k = x.dataset.brs, e = state.br.eig;
+      x.innerHTML = !u || !u.n || (k === 'termine' && !brNetz.daten.termine) ? '' : `${esc(t('mit Team:', 'с командой:'))} <b>${k === 'termine' ? `${e.ok + u.ok} / ${e.termine + u.termine}` : e[k] + u[k]}</b>`;
+    });
+  }
+  const BR_SPALTEN = [
+    ['neu', 'Neue Kontakte', 'Новые контакты', 'Im Zeitraum angelegt', 'Заведены за период'],
+    ['empf', 'über Empfeh\u00ADlung', 'по рекомен\u00ADдации', 'Davon mit Eintrag bei „Empfohlen von“', 'Из них с отметкой, кто рекомендовал'],
+    ['eigen', 'Eigen\u00ADkontakte', 'свои контакты', 'Davon als Eigenkontakt angekreuzt', 'Из них отмечены как свой контакт'],
+    ['kunde', 'schon Kunde', 'уже клиенты', 'Davon heute schon Kunde', 'Из них сегодня уже клиенты'],
+    ['termine', 'Termine vereinbart', 'Встреч назначено', 'Alle Termine im Wochenplan in diesem Zeitraum', 'Все встречи в Wochenplan за период'],
+    ['ok', 'statt\u00ADgefunden', 'состоя\u00ADлось', 'Im Wochenplan als „hat stattgefunden“ markiert', 'Отмечены в Wochenplan как «состоялась»'],
+    ['aus', 'ausge\u00ADfallen', 'сорва\u00ADлось', 'Im Wochenplan als „ist ausgefallen“ markiert', 'Отмечены в Wochenplan как «сорвалась»'],
+  ];
+  /** Tabelle: ich, meine direkten Partner (aufklappbar) und die Summe */
+  function brTeamZeichnen() {
+    const box = $('#brTeam'); if (!box) return;
+    const kopf = `<h3>${ansicht ? esc(t(`${ansicht.name} und Team`, `${ansicht.name} и команда`)) : L('Ich und mein Team', 'Я и моя команда')} <small>${esc(brName(brArt(), brZeitraum()))}</small></h3>`;
+    const ich = pt.byId[brBezug()], S = state.br;
+    if (ich && !brKids(ich).length) { box.hidden = true; box.innerHTML = ''; return; } // noch keine Partner: die Karten sagen schon alles
+    if (!brNetz.daten || !ich) {
+      box.hidden = false;
+      box.innerHTML = kopf + (brNetz.fehler ? `<p class="muted">${esc(brNetz.fehler)}. ${esc(t('Die Zahlen des Teams kommen aus der Cloud.', 'Цифры команды загружаются из облака.'))}</p><button class="btn small" id="brNochmal">${L('Nochmal versuchen', 'Попробовать ещё раз')}</button>` : `<p class="muted">${esc(t('Zahlen des Teams werden geladen …', 'Загружаются цифры команды …'))}</p>`);
+      if ($('#brNochmal')) $('#brNochmal').onclick = () => { brNetz.fehler = ''; brTeamZeichnen(); brTeamLaden(true); };
+      return;
+    }
+    box.hidden = false;
+    const mitT = brNetz.daten.termine, tk = k => k === 'termine' || k === 'ok' || k === 'aus';
+    const unter = new Map(), u = p => { if (!unter.has(p.id)) unter.set(p.id, brUnter(p)); return unter.get(p.id); };
+    const zelle = (k, e, sub) => {
+      if (tk(k) && !mitT) return '<td class="br-z"><span class="null">–</span></td>';
+      const s2 = sub && sub.n ? sub[k] : 0;
+      return `<td class="br-z" data-k="${k}"${s2 ? ` data-tip="${esc(t(`selbst ${e[k]}, Partner darunter ${s2}`, `сам(а) ${e[k]}, партнёры ниже ${s2}`))}"` : ''}><span class="br-zz"><b class="${e[k] ? '' : 'null'}">${e[k]}</b><small>${s2 ? `+ ${s2}` : ''}</small></span></td>`;
+    };
+    const ordnen = l => (S.sort ? sortRows(l, S, (p, k) => brVon(p.id)[k] + u(p)[k]) : l);
+    const zeile = (p, tiefe) => {
+      const kids = brKids(p), auf = S.auf.has(p.id);
+      return `<tr data-brp="${p.id}"><td class="br-name sl"><span class="br-n" style="--t:${tiefe}">${kids.length ? `<button class="tg" data-brt="${p.id}" aria-expanded="${auf}" aria-label="${esc(auf ? t('zuklappen', 'свернуть') : t('aufklappen', 'развернуть'))}">${auf ? '▾' : '▸'}</button>` : '<span class="tg"></span>'}<button class="br-auf" data-bro="${p.id}" data-tip="${esc(t('Klick zeigt die neuen Kontakte dieses Partners', 'Нажми, чтобы увидеть новые контакты этого партнёра'))}">${esc(pname(p))}</button><i data-tip="${esc(sname(p.stufe))}">${esc(p.stufe)}</i></span></td>${BR_SPALTEN.map(c => zelle(c[0], brVon(p.id), u(p))).join('')}</tr>${auf ? ordnen(kids).map(k => zeile(k, tiefe + 1)).join('') : ''}`;
+    };
+    const eig = S.eig || BR_NULL, alle = u(ich), summe = {}; for (const k in BR_NULL) summe[k] = eig[k] + alle[k];
+    const offenbar = brKids(ich).some(p => brKids(p).length), zu = brKids(ich).some(p => brKids(p).length && !S.auf.has(p.id));
+    box.innerHTML = `<div class="br-kopf">${kopf}${offenbar ? `<button class="btn small" id="brAlle">${zu ? L('Alle aufklappen', 'Развернуть всё') : L('Alle zuklappen', 'Свернуть всё')}</button>` : ''}</div>
+      <div class="tablewrap br-tab"><table class="grid"><thead><tr><th class="sl">${L('Partner', 'Партнёр')}</th>${BR_SPALTEN.map(c => `<th class="br-z sortable" data-sort="${c[0]}" data-tip="${esc(t(c[3], c[4]))}">${esc(t(c[1], c[2]))}${sortMark(S, c[0])}</th>`).join('')}</tr></thead>
+        <tbody><tr class="br-ich"><td class="br-name sl"><span class="br-n" style="--t:0"><span class="tg"></span><b>${esc(pname(ich))}</b>${ansicht ? '' : ` <span class="pill">${esc(t('ich', 'я'))}</span>`}</span></td>${BR_SPALTEN.map(c => zelle(c[0], eig, null)).join('')}</tr>
+        ${ordnen(brKids(ich)).map(p => zeile(p, 0)).join('')}</tbody>
+        <tfoot><tr><td class="sl">${esc(t(`Zusammen (${alle.n + 1})`, `Вместе (${alle.n + 1})`))}</td>${BR_SPALTEN.map(c => zelle(c[0], summe, null)).join('')}</tr></tfoot></table></div>
+      ${offenbar ? `<p class="muted small br-leg">${esc(t('„+ Zahl“ = Partner darunter. Pfeil ▸ zeigt sie einzeln.', '«+ число» – партнёры ниже. Стрелка ▸ показывает их по отдельности.'))}</p>` : ''}
+      ${mitT ? '' : `<p class="muted small">${esc(t('Die Termine des Teams konnten nicht geladen werden.', 'Встречи команды загрузить не удалось.'))}</p>`}`;
+    bindSort(box, S, brTeamZeichnen, () => -1);
+    box.querySelectorAll('[data-brt]').forEach(x => x.onclick = () => { const id = x.dataset.brt; if (S.auf.has(id)) S.auf.delete(id); else S.auf.add(id); brTeamZeichnen(); const y = box.querySelector(`[data-brt="${id}"]`); if (y) y.focus({ preventScroll: true }); });
+    box.querySelectorAll('[data-bro]').forEach(x => x.onclick = async () => { const p = pt.byId[x.dataset.bro]; if (!p) return; brFilter(brZeitraum(), ''); await ansichtOeffnen(p, x); if (ansicht && ansicht.id === p.id) state.br.zurueck = true; else filterLeer(); });
+    if ($('#brAlle')) $('#brAlle').onclick = () => {
+      if (zu) { const st = brKids(ich).slice(); while (st.length) { const p = st.pop(), k = brKids(p); if (k.length) S.auf.add(p.id); st.push(...k); } } else S.auf.clear();
+      brTeamZeichnen();
+    };
   }
 
   // =====================================================================
@@ -4165,7 +4361,7 @@
     // beim Neuzeichnen (Sprache, Farbe) bleibt stehen, was schon eingetippt ist
     const alt = $('#loginForm'), mail = email != null && email !== '' ? email : alt ? alt.email.value : '', pw = alt ? alt.password.value : '';
     $('#main').innerHTML = `<div class="anm-wrap"><section class="anm-karte" id="anmeldung" aria-labelledby="anmTitel">
-      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.21.1', 'Прототип 0.21.1'))}</small></div></div>
+      <div class="anm-kopf"><span class="logo">P+</span><div><b>Partner+</b><small>${esc((TEST ? 'TEST · ' : '') + t('Prototyp 0.22.0', 'Прототип 0.22.0'))}</small></div></div>
       <h1 id="anmTitel">${L('Anmelden', 'Вход')}</h1>
       <p class="anm-text">${esc(t('Bitte melde dich mit deinem Konto an. Deine Daten siehst du nach der Anmeldung.', 'Войди под своим аккаунтом. Свои данные ты увидишь после входа.'))}</p>
       <form class="anm-form" id="loginForm" autocomplete="on">
@@ -4958,7 +5154,9 @@
       } else toast(errText(e));
       return;
     }
-    ansicht = null; terminMapDa = false; ansichtLeiste(); state.view = 'partner'; await render();
+    ansicht = null; terminMapDa = false; ansichtLeiste();
+    if (state.br.zurueck) filterLeer(); // 0.22: aus dem Bericht geöffnet → zurück zum Bericht, der Zeitraum-Filter gilt nicht für meine eigene Liste
+    state.view = state.br.zurueck ? 'auswertung' : 'partner'; state.br.zurueck = false; await render();
   }
   function ansichtLeiste() {
     document.body.classList.toggle('nurlesen', !!(ansicht && !ansicht.edit));
